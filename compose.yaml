@@ -7,6 +7,8 @@ services:
       - path: ./backend/app/config/${SPRING_PROFILES_ACTIVE-dev}.env
         required: false
     environment:
+      # 只传递宿主是否设置了 APP_ENV，避免覆盖 env_file 中的同名项。
+      _AGNO_APP_ENV_SET: "${APP_ENV+1}"
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE-dev}"
       AGENT_HOST: 127.0.0.1
       AGENT_PORT: "7777"

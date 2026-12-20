@@ -132,7 +132,7 @@ git check-ignore backend/app/config/dev.env frontend/.env
 
 后端配置按通用 YAML、环境 YAML、环境文件、进程变量的顺序覆盖。本机和 Compose 都使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。未设置时默认 `dev`，显式留空会报错。启动前在终端或部署环境选择环境，不要把选择器写入 `backend/app/config/<环境>.env`。
 
-若旧的终端或 IDE 启动配置中有 `APP_ENV`，先确认原环境，移除该变量，再将相应的短名称写入 `SPRING_PROFILES_ACTIVE`。例如 `production` 对应 `prod`。后端发现 `APP_ENV` 会停止启动。生产设置见第 9 节。
+预检会显示终端选择的 `SPRING_PROFILES_ACTIVE`。如果终端、IDE 或 Compose 项目环境设置了 `APP_ENV`，即使同时指定了新变量，服务也会拒绝启动。先确认原环境，再从配置来源移除 `APP_ENV`。当前 PowerShell 可用 `Remove-Item Env:APP_ENV -ErrorAction SilentlyContinue`，Bash 可用 `unset APP_ENV`。选择正确环境后重新预检，启动后查看 `/api/health` 的 `profile`。生产设置见第 9 节。
 
 ## 3. 启动并确定初始基线
 
@@ -195,7 +195,7 @@ flowchart LR
 
 ### 4.1 先定义输入与输出
 
-[schemas/common.py](../backend/app/schemas/common.py) 的 `TextRequest` 拒绝空白正文、超过 6000 字符的正文、非法业务 ID 和额外字段。工单请求 `TriageRequest` 加入 OpenAPI 样例。业务输出在 [schemas/triage.py](../backend/app/schemas/triage.py) 中定义。
+[schemas/common.py](../backend/app/schemas/common.py) 的 `TextRequest` 和调试台按去除首尾空白后的正文计数，允许 1 至 6000 个 Unicode 码点。可在一段正好 6000 字的正文两端添加空格和换行，计数应保持 6000 且仍可提交。再加一个正文字符，调试台应禁用运行，直接调用 JSON 接口应返回 422。非法业务 ID 和额外字段也会被拒绝。工单请求 `TriageRequest` 加入 OpenAPI 样例。业务输出在 [schemas/triage.py](../backend/app/schemas/triage.py) 中定义。
 
 ```python
 class Triage(BaseModel):
@@ -404,7 +404,7 @@ curl -N http://127.0.0.1:7777/api/triage/agui \
   -d '{"threadId":"training","runId":"vpn-001","messages":[{"id":"m1","role":"user","content":"VPN 连接失败"}],"state":{},"tools":[],"context":[],"forwardedProps":{}}'
 ```
 
-先确认响应类型为 `text/event-stream`。首个事件应是 `RUN_STARTED`，按顺序拼接 `TEXT_MESSAGE_CONTENT` 中的 `delta`。`RUN_FINISHED` 后再解析拼接所得 JSON。`RUN_ERROR`、缺少完成事件或结构不符都算失败。SSE 可能已返回 HTTP 200，不能只靠状态码判断。点击“停止运行”会终止浏览器接收，不能由此推断云端计费已停止。
+先确认响应类型为 `text/event-stream`。首个事件应是 `RUN_STARTED`，按顺序拼接 `TEXT_MESSAGE_CONTENT` 中的 `delta`。短 JSON 可以只有一个分片。`RUN_FINISHED` 后解析完整 JSON，与相同输入的本地 HTTP 结果比对。`RUN_ERROR`、缺少内容或完成事件、结构不符都算失败。SSE 可能已返回 HTTP 200，不能只靠状态码判断。点击“停止运行”会终止浏览器接收，不能由此推断云端计费已停止。
 
 ### 6.3 设置断点与追踪请求
 
@@ -466,7 +466,7 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 | 修改公共工厂 | backend · `uv run --locked pytest -q --cov --cov-report=term-missing tests/test_agent.py tests/test_triage.py` | 普通与流式实例的提示词、输出类型和遥测设置一致，按所选用例报告覆盖率 |
 | 修改后端注册 | backend · `uv run --locked pytest -q tests/test_registry.py` | 三种调用入口可用，冲突会阻止启动 |
 | 修改前端注册 | frontend · `npm test -- tests/agents.test.ts` | 默认顺序、默认路径与自定义路径符合约定 |
-| 修改环境预检 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_environment` | 识别工具缺失、版本错误和可选的容器工具 |
+| 修改环境预检 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_environment` | 识别工具缺失、版本错误和环境冲突，有 Compose 时核对变量传递 |
 | 调整配置 | backend · `uv run --locked pytest -q tests/test_config.py` | 环境隔离、错误参数、覆盖顺序 |
 | 修改云端适配 | backend · `uv run --locked pytest -q tests/test_azure.py` | 使用模拟传输检查 SDK、重试、序列化和生产探测 |
 | 修改前端协议 | frontend · `npm test -- tests/stream.test.ts` | 多字节分片、CRLF、异常、中断 |
@@ -482,7 +482,9 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 
 ### 8.1 在独立端口验证练习版本
 
-Docker 使用根目录作为构建上下文。独立检查阶段验证允许进入镜像的源码，发现越界立即停止。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建，从 `triage.json` 提取分类及处理组。运行阶段带有 Python 依赖、后端代码、提示词、非敏感 YAML、分诊规则表、Nginx 与构建好的页面。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
+Docker 使用根目录作为构建上下文。独立检查阶段验证允许进入镜像的源码，发现越界立即停止。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建，从 `triage.json` 提取分类及处理组。运行阶段带有 Python 依赖、后端代码、提示词、非敏感 JSON 与 YAML 资源、Nginx 和构建好的页面。新增资源按[后端约定](../backend/README.md)放入 `backend/app/resources/`，例如 `knowledge/terms.json`，在容器内检查 `/app/app/resources/knowledge/terms.json`。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
+
+先在验收机按[浏览器准备说明](../tests/README.md#本机平台验收)安装前端依赖。已安装 Chrome 或 Edge 时可直接验收，否则在 `frontend/` 执行 `npx playwright-core install chromium`。浏览器只在验收机运行。
 
 在根目录选择一个空闲端口，下面使用 18777。项目名 `agno-training` 用于隔离练习容器。
 
@@ -503,13 +505,14 @@ export AGENT_HTTP_PORT=18777
 **在同一终端继续**
 
 ```sh
+uv run --python 3.13 python scripts/check_env.py --require-docker
 docker compose -p agno-training config --quiet
 docker compose -p agno-training up --build --wait --wait-timeout 100
 docker compose -p agno-training ps
-uv run --python 3.13 python -m tests smoke --port 18777 --check-page --exercise
+uv run --python 3.13 python -m tests platform --port 18777 --check-page --exercise
 ```
 
-初始主分支版本去掉 `--exercise`。练习版本应同时通过简报、全公司登录故障、VPN 分诊和页面资源校验。打开 [容器调试台](http://127.0.0.1:18777/home/index.html)，确认默认工单和结果。停掉前端开发服务器后，容器中的页面仍然可以使用。
+初始主分支版本去掉 `--exercise`。`config --quiet` 只检查编排配置。容器应为 healthy，健康接口应返回 `profile=dev`。练习版本应通过简报、全公司登录故障、VPN 分诊和页面资源校验。浏览器会打开[容器调试台](http://127.0.0.1:18777/home/index.html)，在实际页面逐个运行两种调用，检查默认示例、结果和完成事件。可停掉 Vite 后手动复核页面布局。离线机仅做接口和静态文件检查时，用 `smoke` 替换 `platform`，单独记录尚未做浏览器验收。
 
 | 观察点 | 预期 |
 | --- | --- |
@@ -598,6 +601,7 @@ git status --short
 | 请求返回 200 但没有结果 | 查 `RUN_ERROR`、末尾 `RUN_FINISHED` 和 `X-Correlation-ID`。再查前端输出契约 |
 | VPN 仍然走服务台 | 确认两个补丁在同一分支，重启后端和 Vite。容器部署需要重新构建，检查代理目标是否正确 |
 | 联调用例显示 skipped | 设置 `AGENT_TEST_PORT` 后在同一终端执行，确认这是本机免令牌 local 服务 |
+| 静态资源正常但浏览器验收失败 | 核对本机浏览器能启动，检查目标端口、页面可选 Agent 数量及默认示例，再从当前分支重建镜像 |
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 
 可通过[项目文件树](../README.md#项目文件树)查看各目录的用途。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。

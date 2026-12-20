@@ -33,7 +33,8 @@
 | 新增字段、枚举、请求形状 | `npm test -- tests/contracts.test.ts` |
 | 新增业务包、默认排序与接口地址 | `npm test -- tests/agents.test.ts` |
 | 页面、选项、取消、令牌 | `npm test -- tests/Workbench.test.tsx` |
-| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。手册练习另设 `TRIAGE_EXERCISE=1` |
+| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。只有 VPN 练习另设 `TRIAGE_EXERCISE=1` |
+| 部署页面与 Agent 列表 | 按[本机平台验收](../tests/README.md#本机平台验收)准备浏览器，在根目录执行 `uv run --python 3.13 python -m tests platform --port <宿主端口> --check-page`，逐个核对真实页面上的两种调用 |
 | 入口、依赖、类型或构建配置 | `npm run build`，包含 `npm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |
 
 没有设置 `AGENT_TEST_PORT` 时联调用例会跳过。组件测试使用 jsdom，交付时说明是否另做了真实浏览器和移动端视觉验收。

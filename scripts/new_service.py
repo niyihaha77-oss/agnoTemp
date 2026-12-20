@@ -6,6 +6,7 @@ import re
 import shutil
 import tempfile
 import tomllib
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 if __package__:
@@ -38,7 +39,10 @@ FILES = (
     "backend/requirements.txt",
     "backend/app/**/*.py",
     "backend/app/config/*.env.example",
-    "backend/app/resources/application*.yml",
+    "backend/app/resources/application.yml",
+    "backend/app/resources/application-dev.yml",
+    "backend/app/resources/application-test.yml",
+    "backend/app/resources/application-prod.yml",
     "backend/app/resources/agent_id.json",
     "backend/app/resources/triage.json",
     "backend/app/prompts/**/*.md",
@@ -76,17 +80,41 @@ FILES = (
     "scripts/docker_archive.py",
 )
 
+LOCAL_RESOURCE_NAMES = (
+    ".*",
+    "*.env*",
+    "*.local.*",
+    "credentials.*",
+    "secret.*",
+    "secrets.*",
+    "secrets",
+    "node_modules",
+    "__pycache__",
+)
+
 
 def sources(root: Path) -> list[Path]:
-    result = []
+    candidates = set()
     for pattern in FILES:
-        files = sorted(root.glob(pattern))
+        files = list(root.glob(pattern))
         if not files:
             raise ValueError(f"缺少模板文件 {pattern}")
-        for path in files:
-            if not path.is_file() or path.is_symlink() or path.resolve() != path:
-                raise ValueError(f"模板包含非本地文件 {path.name}")
-            result.append(path)
+        candidates.update(files)
+    resources = root / "backend/app/resources"
+    for pattern in ("*.json", "*.yaml", "*.yml"):
+        candidates.update(resources.rglob(pattern, case_sensitive=True))
+
+    result = []
+    for path in sorted(candidates):
+        if path.is_relative_to(resources) and any(
+            fnmatchcase(part, pattern)
+            for part in path.relative_to(resources).parts
+            for pattern in LOCAL_RESOURCE_NAMES
+        ):
+            continue
+        if not path.is_file() or path.is_symlink() or path.resolve() != path:
+            raise ValueError(f"模板包含非本地文件 {path.name}")
+        result.append(path)
     return result
 
 

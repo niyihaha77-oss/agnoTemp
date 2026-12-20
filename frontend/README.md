@@ -43,6 +43,8 @@ npm run build
 
 `npm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `npm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
 
+输入框保留原始草稿，计数和发送统一去除首尾 Unicode 空白。正文按 Unicode 码点计数，允许 1 至 6000 个，内部空白计入长度。
+
 真实联调需指定正在运行的本机端口，并让服务使用免令牌的 local 模型。
 
 ```powershell
@@ -52,5 +54,7 @@ Remove-Item Env:AGENT_TEST_PORT
 ```
 
 Bash 可执行 `AGENT_TEST_PORT=5173 npm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
+
+部署验收从项目根目录运行 `uv run --python 3.13 python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对每个 Agent 的示例、请求、预览与两种调用结果。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
 
 [Ant Design 专用规范](AGENTS.md) · [开发操作手册](../documents/Agent开发操作手册.md) · [项目文件树](../README.md#项目文件树)

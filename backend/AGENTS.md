@@ -17,7 +17,8 @@
 ## 运行与配置
 
 - 使用 Python 3.13、`uv sync --locked`、`uv run --locked python -m app.main`。按包导入，禁止依赖当前工作目录解析配置文件。
-- 本地和 Compose 统一使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。环境选择、覆盖规则与凭据校验集中在 `app/core/config.py`。修改字段时同步 YAML、适用的三套 `.env.example` 和手册。生产启用 Azure、服务令牌和启动探测，不做静默回退。
+- 本地和 Compose 统一使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。预检与服务共用 `app/core/profile.py` 选择环境，保持该模块只依赖标准库。覆盖规则与凭据校验集中在 `app/core/config.py`。修改字段时同步 YAML、适用的三套 `.env.example` 和手册。生产启用 Azure、服务令牌和启动探测，不做静默回退。
+- 新增[业务资源](README.md)只放非敏感 JSON 或 YAML，检查独立服务和镜像内相对路径。前端需要共享字段时显式更新 Vite 与 Docker 构建输入，避免把后端资源整体注入页面。
 - 工单分类及顺序由 [resources/triage.json](app/resources/triage.json) 管理。每类写清 `team`、`keywords`、`action`，仅末项使用空关键词列表。Pydantic、离线分类和模型指令共用该表，变更后重启后端并重建前端。
 - Agent 实例不保留跨用户的可变状态、消息或临时凭据。使用请求范围的业务标识和关联 ID。日志只写必要元数据，避免密钥、原始异常消息、提示词、工单、模型输出及原始令牌。
 - 变更依赖后执行 `uv lock` 和 `uv export --locked --no-dev --no-emit-project --no-hashes --no-annotate -o requirements.txt`。提交 `pyproject.toml`、`uv.lock`、`requirements.txt` 的一致变更。

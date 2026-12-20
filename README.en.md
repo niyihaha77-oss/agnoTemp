@@ -14,7 +14,9 @@ Open the [workbench](http://127.0.0.1:7777/home/index.html) and run the sample t
 
 ## Development
 
-Run `uv run --python 3.13 python scripts/check_env.py` before installing dependencies. For container checks, add `--require-docker`. Select `dev`, `test` or `prod` with `SPRING_PROFILES_ACTIVE`. The default is `dev`.
+Run `uv run --python 3.13 python scripts/check_env.py` before installing dependencies. For container checks, add `--require-docker`. Unset `APP_ENV` and select `dev`, `test` or `prod` with `SPRING_PROFILES_ACTIVE`. The default is `dev`.
+
+For a local container without authentication, run `uv run --python 3.13 python -m tests platform --check-page` after `npm ci` in `frontend/`. This opens the deployed page and exercises each Agent in Chromium, Chrome or Edge. See the [browser setup](tests/README.md#本机平台验收).
 
 | Task | Guide |
 | --- | --- |

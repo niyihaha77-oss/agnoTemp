@@ -8,6 +8,13 @@ from unittest.mock import patch
 
 from scripts.new_service import ROOT, create_service, sources
 
+RESOURCES = (
+    "backend/app/resources/knowledge.json",
+    "backend/app/resources/tags.yaml",
+    "backend/app/resources/knowledge/labels.yml",
+    "backend/app/resources/knowledge/zh/terms.json",
+)
+
 LOCAL_ONLY = (
     "documents/archive/notes.md",
     "documents/archive/drafts/outline.txt",
@@ -27,6 +34,12 @@ LOCAL_ONLY = (
     "backend/build/lib/app.py",
     "backend/dist/package.whl",
     "backend/htmlcov/index.html",
+    "backend/app/resources/.private.json",
+    "backend/app/resources/.cache/data.yaml",
+    "backend/app/resources/knowledge/rules.local.yml",
+    "backend/app/resources/knowledge/credentials.json",
+    "backend/app/resources/secrets/token.yaml",
+    "backend/app/resources/application.env.yml",
     "frontend/dist/index.html",
     "frontend/coverage/index.html",
 )
@@ -99,6 +112,7 @@ class TemplateTest(unittest.TestCase):
             subprocess.run(["git", "init", "--quiet"], cwd=root, check=True, timeout=10)
             paths = [
                 *LOCAL_ONLY,
+                *RESOURCES,
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
                 "documents/README.md",
@@ -145,16 +159,19 @@ class TemplateTest(unittest.TestCase):
                 "frontend/node_modules/package/index.ts",
                 "frontend/dist/index.js",
                 "deploy/private.key",
+                "backend/app/resources/raw.txt",
                 "services/unrelated/README.md",
             ]
-            for name in private:
+            for name in (*private, *RESOURCES):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("test-only", encoding="utf-8")
+                path.write_text("{}" if name in RESOURCES else "test-only", encoding="utf-8")
             service = create_service("data-check", root)
             self.assertFalse((service / "documents/archive").exists())
             for name in private:
                 self.assertFalse((service / name).exists(), name)
+            for name in RESOURCES:
+                self.assertEqual((service / name).read_bytes(), (root / name).read_bytes(), name)
             for name in (
                 "README.md",
                 "README.en.md",
@@ -162,6 +179,7 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/agents/triage.py",
                 "backend/app/agents/factory.py",
                 "backend/app/agents/registry.py",
+                "backend/app/core/profile.py",
                 "backend/app/domain/triage_rules.py",
                 "backend/app/resources/agent_id.json",
                 "backend/app/resources/triage.json",
@@ -191,6 +209,9 @@ class TemplateTest(unittest.TestCase):
                 "frontend/tests/vitest.config.ts",
                 "frontend/tests/tsconfig.json",
                 "frontend/tests/agents.test.ts",
+                "frontend/tests/liveService.ts",
+                "frontend/tests/Workbench.live.test.tsx",
+                "frontend/tests/Workbench.deployed.test.ts",
                 "tests/README.md",
                 "documents/Docker打包准则.md",
                 "compose.yaml",

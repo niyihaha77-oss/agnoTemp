@@ -9,7 +9,7 @@
 | 开发环境与服务模板 | [scaffold/](scaffold/) | 工具版本与失败提示、Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
 | 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
 | 后端 | [backend/tests/](../backend/tests/) | pytest 用例、服务夹具、模型模拟、HTTP 和页面集成 |
-| 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约与 React 交互 |
+| 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约、React 交互与浏览器验收 |
 
 ## 在根目录运行
 
@@ -30,18 +30,22 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 ### 本机平台验收
 
-按[快速启动](../README.md)启动免令牌的 `local` 服务。以下命令使用本机 7777 端口，其他端口加 `--port`。启动前的边界检查使用 Git 解析练习补丁，`smoke` 的 HTTP 检查只使用 Python 标准库。`platform` 包含相同的冒烟检查，再调用 [React 联调用例](../frontend/tests/Workbench.live.test.tsx)，运行前需在 `frontend/` 完成 `npm ci`。
+按[快速启动](../README.md)启动免令牌的 `local` 服务。命令从项目根目录执行，默认端口为 7777，其他端口加 `--port`。按目标选一条即可。边界检查使用 Git 解析练习补丁。
 
-```sh
-uv run --python 3.13 python -m tests smoke --check-page
-uv run --python 3.13 python -m tests platform --check-page
-```
+| 目标 | 命令 | 范围 |
+| --- | --- | --- |
+| 只验接口 | `uv run --python 3.13 python -m tests smoke` | Python 标准库检查注册表、HTTP JSON 与 AG-UI |
+| 验收静态资源 | `uv run --python 3.13 python -m tests smoke --check-page` | 另查入口 HTML、脚本、样式及 React、Ant Design、契约分块的引用和响应类型，不执行页面脚本 |
+| Vite 代理联调 | `uv run --python 3.13 python -m tests platform --port 5173` | 接口检查加 [jsdom 组件联调](../frontend/tests/Workbench.live.test.tsx)，使用当前源码 |
+| 部署验收 | `uv run --python 3.13 python -m tests platform --check-page` | 接口、静态资源、组件联调及[部署页面浏览器测试](../frontend/tests/Workbench.deployed.test.ts) |
 
-第二条适合交付验收，选它时无须重复执行第一条。期望看到简报、工单、页面资源通过，且 React 组件能切换 Agent、读取真实分片和 JSON。组件运行在 jsdom 中，浏览器视觉验收仍需在目标设备进行。使用 Vite 时执行 `uv run --python 3.13 python -m tests platform --port 5173`，开发服务器不检查生产静态文件。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
+`platform` 运行前先在 `frontend/` 执行 `npm ci`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `npx playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
+
+部署验收直接打开目标端口的 `/home/index.html`，逐个选择 Agent，核对默认示例、实际 POST 路径、结果预览、JSON 和流式完成事件。若接口和资源正常但页面选项或示例过期，检查镜像中的前端版本并重新构建。目标设备上的布局和键盘体验仍需人工确认。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
 
 `smoke` 在发送业务请求前核对 `GET /agents` 和 [SAMPLES](integration/smoke.py)。重复 ID、缺失服务或未配置样例都会失败。新增 Agent 必须提供独立的合成输入与预期输出，默认使用 `/api/<id>` 和 `/api/<id>/agui`，路径例外由 `Sample` 指定。`platform` 还会比对本地前端与服务端 ID，核对 OpenAPI 中的 POST 路径和页面选择器。调试台联调需要可访问的 `/openapi.json`。
 
-冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、分片不完整和 JSON 内容不一致。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。
+短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。
 
 ## 越界确认
 

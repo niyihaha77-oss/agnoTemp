@@ -61,7 +61,7 @@ cd ..
 | `POST /api/summary/agui` | AG-UI 消息体 | 从开始事件到唯一完成事件，拼接分片所得 JSON 一致 |
 | 调试台「文档摘要」 | 点击「填入示例」再运行 | 显示标题与两条要点，切换协议后结果一致 |
 
-业务 JSON 继承 `TextRequest`。去除首尾空白后正文长度为 1 至 6000，空白、超长、非法业务 ID 或多余字段返回 422。原生表单和 AG-UI 有各自的协议。三种输出共用严格结构，拒绝空标题、空要点、超过三条要点和额外字段。单行正文同时充当标题和首条要点。云端可改写内容，验收原文事实和结构时不要要求与本地规则逐字相同。
+业务 JSON 继承 `TextRequest`。去除首尾空白后正文长度为 1 至 6000 个 Unicode 码点，调试台按相同规则计数和提交。空白、超长、非法业务 ID 或多余字段返回 422。原生表单和 AG-UI 有各自的协议。三种输出共用严格结构，拒绝空标题、空要点、超过三条要点和额外字段。单行正文同时充当标题和首条要点。云端可改写内容，验收原文事实和结构时不要要求与本地规则逐字相同。
 
 ## 3. 先增加测试，确认功能还不存在
 
@@ -309,16 +309,17 @@ $env:AGENT_HTTP_PORT = '18777'
 export SPRING_PROFILES_ACTIVE=dev AGENT_HTTP_PORT=18777
 ```
 
-在同一终端按顺序执行。任何一步失败均停止，先查看 `docker compose -p agno-summary-lab logs --tail 100 agent`。
+验收机需要 Chromium、Chrome 或 Edge。若没有可用浏览器，在已完成 `npm ci` 的 `frontend/` 目录执行 `npx playwright-core install chromium`，再回到根目录。确认终端没有设置 `APP_ENV`。预检应显示 `SPRING_PROFILES_ACTIVE=dev`。在同一终端按顺序执行，容器启动失败时查看 `docker compose -p agno-summary-lab logs --tail 100 agent`。
 
 ```sh
+uv run --python 3.13 python scripts/check_env.py --require-docker
 docker compose -p agno-summary-lab config --quiet
 docker compose -p agno-summary-lab up --build --wait --wait-timeout 100
 docker compose -p agno-summary-lab ps
 uv run --python 3.13 python -m tests platform --port 18777 --check-page
 ```
 
-容器应为 healthy。停掉本机 Vite 后，直接打开[容器调试台](http://127.0.0.1:18777/home/index.html)，确认「文档摘要」仍可运行。平台检查的 React 部分加载本地源码，浏览器这一步用于确认容器里的实际前端版本。
+容器应为 healthy，`/api/health` 返回 `profile=dev`。平台检查会验证三个 Agent 的 HTTP 与流式结果、静态文件和本地 React 组件，还会用浏览器打开[容器调试台](http://127.0.0.1:18777/home/index.html)，逐个选择工单分诊、会议简报和文档摘要，检查默认示例、结果预览、JSON 和结束事件。若服务已注册 `summary`，页面仍只有两个选项，检查前端业务包是否提交、镜像是否重建。此步可以停掉 Vite。
 
 离线交付使用[打包准则](Docker打包准则.md)第 1 节的连续命令，检查成功后按[操作手册](Agent开发操作手册.md)第 8.2 节回灌，在 18779 端口执行 `uv run --python 3.13 python -m tests smoke --port 18779 --check-page`。需要接入 Azure 时，按第 9 节在获准环境配置模型与服务令牌，另验提示词、结构化响应和流式事件。不要把本地固定样例验收发往云端。
 

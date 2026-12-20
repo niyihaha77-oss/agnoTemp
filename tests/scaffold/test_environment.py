@@ -1,15 +1,21 @@
-"""模拟外部工具的只读版本响应，不安装软件或连到真实 Docker 引擎。"""
+"""模拟工具版本，并在 Compose 可用时只读解析编排，不连接 Docker 引擎。"""
 
 import io
+import json
+import os
+import shutil
 import subprocess
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.app.core.profile import select_profile
+
 
 class EnvironmentTest(unittest.TestCase):
-    def run_checks(self, *args, python="3.13.4", missing="", **overrides):
+    def run_checks(self, *args, python="3.13.4", missing="", environ=None, **overrides):
         from scripts import check_env
 
         versions = {
@@ -35,6 +41,7 @@ class EnvironmentTest(unittest.TestCase):
 
         report = io.StringIO()
         with (
+            patch.object(os, "environ", environ or {}),
             patch("platform.python_version", return_value=python),
             patch("shutil.which", side_effect=lambda name: None if name == missing else name),
             patch("subprocess.run", side_effect=execute),
@@ -42,6 +49,24 @@ class EnvironmentTest(unittest.TestCase):
         ):
             status = check_env.main(list(args))
         return status, report.getvalue()
+
+    def test_preflight_validates_the_active_profile_without_showing_values_on_error(self):
+        for profile in (None, "dev", "test", "prod"):
+            env = {} if profile is None else {"SPRING_PROFILES_ACTIVE": profile}
+            status, report = self.run_checks(environ=env)
+            self.assertEqual(status, 0)
+            self.assertIn(f"SPRING_PROFILES_ACTIVE={profile or 'dev'}", report)
+        for env in (
+            {"APP_ENV": "prod"},
+            {"APP_ENV": "", "SPRING_PROFILES_ACTIVE": "test"},
+            {"SPRING_PROFILES_ACTIVE": ""},
+            {"SPRING_PROFILES_ACTIVE": "private-value"},
+        ):
+            with self.subTest(env=env):
+                status, report = self.run_checks("--require-docker", environ=env)
+                self.assertEqual(status, 1)
+                self.assertIn("SPRING_PROFILES_ACTIVE", report)
+                self.assertNotIn("private-value", report)
 
     def test_supported_versions_and_windows_git(self):
         for node in ("v22.22.2", "v24.15.0"):
@@ -86,3 +111,59 @@ class EnvironmentTest(unittest.TestCase):
                 status, report = self.run_checks("--require-docker", **change)
                 self.assertEqual(status, 1)
                 self.assertIn("[失败]", report)
+
+
+class ComposeProfileTest(unittest.TestCase):
+    def test_rejects_legacy_selector_from_host_or_environment_file(self):
+        docker = shutil.which("docker")
+        if (
+            not docker
+            or subprocess.run(
+                [docker, "compose", "version"], capture_output=True, timeout=10
+            ).returncode
+        ):
+            self.skipTest("需要 Docker Compose 解析编排")
+        template = (Path(__file__).resolve().parents[2] / "compose.yaml").read_bytes()
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith("COMPOSE_") and k not in {"APP_ENV", "SPRING_PROFILES_ACTIVE"}
+        }
+        command = [
+            docker,
+            "compose",
+            "-p",
+            "profile-check",
+            "-f",
+            "-",
+            "config",
+            "--format",
+            "json",
+        ]
+        for case, source in (
+            ({}, None),
+            ({"SPRING_PROFILES_ACTIVE": "test"}, None),
+            ({"APP_ENV": "prod"}, None),
+            ({"APP_ENV": "", "SPRING_PROFILES_ACTIVE": "dev"}, None),
+            ({}, ".env"),
+            ({}, "backend/app/config/dev.env"),
+        ):
+            with self.subTest(case=case, source=source), tempfile.TemporaryDirectory() as tmp:
+                if source:
+                    file = Path(tmp) / source
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_text("APP_ENV=prod\n", encoding="utf-8")
+                config = subprocess.check_output(
+                    command, cwd=tmp, input=template, env={**env, **case}, timeout=10
+                )
+                actual = json.loads(config)["services"]["agent"]["environment"]
+                profile = case.get("SPRING_PROFILES_ACTIVE", "dev")
+                self.assertEqual(actual["SPRING_PROFILES_ACTIVE"], profile)
+                effective = {key: value for key, value in actual.items() if value is not None}
+                if source != "backend/app/config/dev.env":
+                    self.assertNotIn("APP_ENV", effective)
+                if "APP_ENV" in case or source:
+                    with self.assertRaisesRegex(ValueError, "APP_ENV.*SPRING_PROFILES_ACTIVE"):
+                        select_profile(effective)
+                else:
+                    self.assertEqual(select_profile(effective), profile)

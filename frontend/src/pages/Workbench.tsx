@@ -25,9 +25,11 @@ export function Workbench() {
   const text = drafts.get(agent.id) ?? agent.example
   const running = run.status === 'running'
   const auth = connection.state === 'ready' && connection.health.auth_required
-  const length = Array.from(text).length
+  // 对齐 TextRequest 的 Unicode 空白规则，保留编辑器中的原始草稿。
+  const content = text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+  const length = Array.from(content).length
   const canRun = connection.state === 'ready' && (!auth || !!token.trim())
-    && !!text.trim() && length <= MAX_INPUT && !running
+    && length > 0 && length <= MAX_INPUT && !running
 
   function clearOutput() {
     reset()
@@ -41,7 +43,7 @@ export function Workbench() {
 
   function submit() {
     if (!canRun) return
-    void start(agent, mode, text.trim(), auth ? token.trim() : '')
+    void start(agent, mode, content, auth ? token.trim() : '')
   }
 
   return (
@@ -91,7 +93,7 @@ export function Workbench() {
             <div className="editor">
               <Input.TextArea id="source" placeholder={agent.placeholder}
                 value={text} readOnly={running} aria-describedby="counter"
-                count={{ max: MAX_INPUT, strategy: (value) => Array.from(value).length }}
+                count={{ max: MAX_INPUT, strategy: () => length }}
                 onChange={(event) => edit(event.target.value)}
                 onKeyDown={(event) => {
                   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) {

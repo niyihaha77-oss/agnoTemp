@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import platform
 import re
 import shutil
@@ -9,10 +10,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-if __package__:
-    from .docker_archive import check_engine
-else:
-    from docker_archive import check_engine
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from backend.app.core.profile import select_profile
+from scripts.docker_archive import check_engine
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -87,6 +89,13 @@ def main(argv: list[str] | None = None) -> int:
         ("Compose", ("docker", "compose", "version", "--short"), "安装 Compose 2.24.0 或更高版本"),
     ]
     failed = False
+    try:
+        profile = select_profile(os.environ)
+    except ValueError as exc:
+        print(f"[失败] 环境选择 · {exc}")
+        failed = True
+    else:
+        print(f"[通过] SPRING_PROFILES_ACTIVE={profile}")
     for name, command, hint in checks:
         optional = name in {"Docker", "Compose"} and not args.require_docker
         try:

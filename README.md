@@ -92,7 +92,7 @@ npm run dev
 | Agent | 公共工厂与独立业务入口、Markdown 提示词、结构化输出、本地模型与 Azure OpenAI | [后端注册表](backend/app/agents/registry.py) · [前端业务包发现](frontend/src/features/agents.ts) |
 | 页面 | React 19、TypeScript 5.9 严格模式、Ant Design 6、Vite 7、Zod 4 | [frontend/src/main.tsx](frontend/src/main.tsx) |
 | Node.js | `^22.22.2` 或 `^24.15.0`，使用 npm 和 `package-lock.json` 锁定依赖 | [frontend/package.json](frontend/package.json) |
-| 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest 和 jsdom | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
+| 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest、jsdom 和 Playwright | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
 | 部署 | 多阶段 Docker 构建，Nginx 同源提供页面和代理，Bash 管理两个主进程 | [Dockerfile](Dockerfile) · [compose.yaml](compose.yaml) |
 
 ### 项目文件树
@@ -130,7 +130,9 @@ agnoTemp/
 
 ## 3. 环境与配置
 
-本地与 Docker Compose 统一用 `SPRING_PROFILES_ACTIVE` 选择环境，只接受 `dev`、`test` 或 `prod`。未设置时使用 `dev`，显式留空会阻止启动。后端依次加载以下配置，后面的值覆盖前面的同名项。
+本地与 Docker Compose 统一用 `SPRING_PROFILES_ACTIVE` 选择环境，只接受 `dev`、`test` 或 `prod`，默认 `dev`。显式留空、使用其他值或设置 `APP_ENV` 都会阻止启动。预检只核对当前终端的环境变量，不读取环境文件。启动后通过 `/api/health` 的 `profile` 确认实际环境。
+
+后端依次加载以下配置，后面的值覆盖前面的同名项。
 
 1. 公共配置 [application.yml](backend/app/resources/application.yml)
 2. 环境配置 `backend/app/resources/application-<环境>.yml`
@@ -154,7 +156,7 @@ Azure 需要 `AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_O
 | `triage` 工单分诊 | `POST /api/triage` | `POST /api/triage/agui` | `POST /agents/triage/runs` |
 | `brief` 会议简报 | `POST /api/briefs` | `POST /agui` | `POST /agents/brief/runs` |
 
-JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个字符。`biz_id` 可选，须匹配 `^[a-zA-Z0-9._-]{1,64}$` 且不得包含敏感信息。接口不接受其他字段。
+JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 Unicode 码点。调试台按相同规则计数和提交，保留编辑框里的原始草稿。`biz_id` 可选，须匹配 `^[a-zA-Z0-9._-]{1,64}$` 且不得包含敏感信息。接口不接受其他字段。
 
 **工单分诊请求** · `POST /api/triage`
 
@@ -196,6 +198,8 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 
 扩展工单分类时，在[分诊规则表](backend/app/resources/triage.json)维护分类、处理组、关键词和排查建议。后端和前端构建共用该文件，发布时一起更新。详见[VPN 练习](documents/Agent开发操作手册.md)。
 
+新增非敏感规则或字典放在 `backend/app/resources/`，支持子目录和小写的 `.json`、`.yaml`、`.yml`。镜像和独立服务都会保留相对路径。凭据及业务原文不得放入资源目录，详见[后端资源规范](backend/README.md)。
+
 需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。生成的 `services/agent-data-review-service/` 包含两端源码、配置样例、文档和部署文件，重名会中止。根目录的 `services/` 和 `cache/` 不进 Git，业务包中的同名目录可正常提交。按副本 README 建立独立仓库，打包和验包使用副本中的名称。
 
 | 任务 | 目录 | 定向命令 |
@@ -211,7 +215,7 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 | 测试边界检查 | 根目录 | `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog` |
 | 冒烟判定回归 | 根目录 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke` |
 | 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run --python 3.13 python -m tests smoke --check-page` |
-| 平台联调 | 根目录 | 安装前端依赖并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page` |
+| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page`，包含冒烟、React 联调和浏览器逐个运行 Agent |
 | 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
 离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。

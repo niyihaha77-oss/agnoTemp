@@ -5,16 +5,18 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from email.message import Message
+from pathlib import Path
 from unittest.mock import patch
 
-from tests.integration.smoke import check
+from tests.__main__ import main
+from tests.integration.smoke import Sample, check
 
 
-def response(data):
+def response(data, content_type="text/event-stream"):
     body = data if isinstance(data, bytes) else json.dumps(data).encode()
     stream = io.BytesIO(body)
     stream.headers = Message()
-    stream.headers["Content-Type"] = "text/event-stream"
+    stream.headers["Content-Type"] = content_type
     stream.headers["X-Correlation-ID"] = "example"
     return stream
 
@@ -86,3 +88,117 @@ class SmokeTest(unittest.TestCase):
         for advice in ("提供操作指引", "检查 VPN 客户端", "排查支付网关"):
             with self.subTest(advice=advice), self.assertRaisesRegex(RuntimeError, "VPN 网关"):
                 self.run_exercise(advice=advice)
+
+
+class ShortOutputTest(unittest.TestCase):
+    def run_flag(self, chunks, site=None, *, value=True):
+        result = {"ok": True}
+
+        def request(req, timeout):
+            if site and req.selector in site:
+                return response(*site[req.selector])
+            if req.selector == "/api/health":
+                return response({"status": "ok", "provider": "local", "auth_required": False})
+            if req.selector == "/agents":
+                return response([{"id": "flag"}])
+            if req.selector == "/api/flag":
+                return response({"ok": value})
+            self.assertEqual(req.selector, "/api/flag/agui")
+            run_id = json.loads(req.data)["runId"]
+            events = [
+                {"type": "RUN_STARTED", "runId": run_id},
+                *({"type": "TEXT_MESSAGE_CONTENT", "delta": part} for part in chunks),
+                {"type": "RUN_FINISHED", "runId": run_id},
+            ]
+            return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+
+        with (
+            patch("tests.integration.smoke.SAMPLES", {"flag": Sample("检查", result)}),
+            patch("tests.integration.smoke.build_opener") as client,
+            redirect_stdout(io.StringIO()),
+        ):
+            client.return_value.open.side_effect = request
+            check(7777, check_page=site is not None)
+
+    def test_one_complete_delta_is_as_valid_as_two(self):
+        self.run_flag(['{"ok":true}'])
+        self.run_flag(['{"ok":', "true}"])
+
+    def test_incomplete_or_different_output_still_fails(self):
+        for chunks in ([], [""], [None], ['{"ok":'], ['{"ok":false}'], ['{"ok":1}']):
+            with self.subTest(chunks=chunks), self.assertRaisesRegex(RuntimeError, "流式内容"):
+                self.run_flag(chunks)
+
+    def test_numeric_result_cannot_replace_a_boolean_in_both_protocols(self):
+        with self.assertRaisesRegex(RuntimeError, "验收样例"):
+            self.run_flag(['{"ok":1}'], value=1)
+
+    def test_page_requires_the_built_entry_and_its_real_chunks(self):
+        chunks = [f"/home/assets/{name}-a1B2.js" for name in ("react", "antd", "contracts")]
+        html = (
+            '<title>工单分诊助手</title><div id="root"></div>'
+            '<script type="module" src="/home/index.js"></script>'
+            '<link rel="stylesheet" href="/home/index.css">'
+        )
+        links = "".join(f'<link rel="modulepreload" href="{path}">' for path in chunks)
+        imports = "".join(f'import ".{path[5:]}";' for path in chunks)
+        js = "text/javascript"
+        site = {
+            "/home/index.html": ((html + links).encode(), "text/html"),
+            "/home/index.js": (imports.encode(), js),
+            "/home/index.css": (b"body{margin:0}", "text/css"),
+            **{path: (b"export{}", js) for path in chunks},
+        }
+        self.run_flag(['{"ok":true}'], site)
+        for path, data, mime in (
+            ("/home/index.html", html.encode(), "text/html"),
+            ("/home/index.js", b'import "./assets/stale.js"', js),
+            ("/home/index.css", b"body{}", "text/plain"),
+            (chunks[0], b"<html>not found</html>", js),
+            (chunks[1], b"x", js),
+            (chunks[2], b"export{}", "text/html"),
+        ):
+            with self.subTest(path=path), self.assertRaises(RuntimeError):
+                self.run_flag(['{"ok":true}'], {**site, path: (data, mime)})
+
+
+class PlatformTest(unittest.TestCase):
+    def test_missing_frontend_tests_cannot_pass_as_a_partial_run(self):
+        with (
+            patch("sys.argv", ["tests", "platform", "--check-page"]),
+            patch("tests.__main__.check"),
+            patch("tests.__main__.shutil"),
+            patch("tests.__main__.subprocess") as process,
+            patch("tests.__main__.ROOT", Path(__file__).parent),
+            self.assertRaisesRegex(SystemExit, "缺少联调用例"),
+        ):
+            main()
+        process.run.assert_not_called()
+
+    def test_deployed_browser_is_required_only_for_platform_with_check_page(self):
+        for mode, flags in (
+            ("smoke", ["--check-page"]),
+            ("platform", []),
+            ("platform", ["--check-page"]),
+        ):
+            with (
+                self.subTest(mode=mode, flags=flags),
+                patch("sys.argv", ["tests", mode, "--port", "8177", *flags]),
+                patch("tests.__main__.check") as probe,
+                patch("tests.__main__.shutil") as tools,
+                patch("tests.__main__.subprocess") as process,
+            ):
+                tools.which.return_value = "npm"
+                run = process.run
+                run.return_value.returncode = 1
+                status = main()
+                probe.assert_called_once_with(8177, check_page=bool(flags), exercise=False)
+                if mode == "smoke":
+                    run.assert_not_called()
+                    self.assertEqual(status, 0)
+                    continue
+                self.assertEqual(status, 1)
+                command = run.call_args.args[0]
+                self.assertIn("tests/Workbench.live.test.tsx", command)
+                self.assertEqual("tests/Workbench.deployed.test.ts" in command, bool(flags))
+                self.assertEqual(run.call_args.kwargs["env"]["AGENT_TEST_PORT"], "8177")

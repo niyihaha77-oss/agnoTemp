@@ -92,6 +92,13 @@ def test_request_constraints(text):
         BriefRequest(text=text)
 
 
+def test_request_length_counts_normalized_unicode_characters():
+    body = "🚀\n" + "工" * 5998
+    assert BriefRequest(text="\u3000\t" + body + "\n\u0085").text == body
+    with pytest.raises(ValidationError):
+        BriefRequest(text=body + "多\n")
+
+
 def test_typed_output_rejects_bad_actions():
     with pytest.raises(ValidationError):
         Brief(title="例会", summary="周五发布", actions=["  "])

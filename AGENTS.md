@@ -53,7 +53,7 @@
 | 构建脚本 | `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive`，需要 Bash |
 | 测试隔离与弹窗 | `uv run --python 3.13 python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
 | 平台验收规则 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |
-| 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests smoke --port <宿主端口> --check-page`，检查容器停止状态 |
+| 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
 | 练习与操作手册 | 分别在干净副本先加测试复现缺口，再加实现并验收。`summary` 必须验证三个 Agent，只有 `triage` 的 VPN 练习加 `--exercise` |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。

@@ -7,6 +7,12 @@
 !.env.example
 *.pem
 *.key
+/backend/app/resources/**/.*
+/backend/app/resources/**/*.local.*
+/backend/app/resources/**/credentials.*
+/backend/app/resources/**/secret.*
+/backend/app/resources/**/secrets.*
+/backend/app/resources/**/secrets/
 
 # Local reference material and personal tool settings
 /documents/archive/

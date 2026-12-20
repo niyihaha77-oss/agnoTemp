@@ -24,7 +24,11 @@ def main() -> int:
     ):
         command = commands.add_parser(mode, help=help_text)
         command.add_argument("--port", type=int, default=7777, help="本机端口")
-        command.add_argument("--check-page", action="store_true", help="检查构建后的页面和分块")
+        command.add_argument(
+            "--check-page",
+            action="store_true",
+            help="校验构建资源，platform 另用浏览器操作部署页面",
+        )
         command.add_argument("--exercise", action="store_true", help="检查手册中的 VPN 练习")
     args = parser.parse_args()
     if not authorize(scan(), "执行平台测试"):
@@ -54,8 +58,14 @@ def main() -> int:
     npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
     if npm is None:
         parser.error("平台联调需要 npm，请先在 frontend/ 完成 npm ci")
+    files = ["tests/Workbench.live.test.tsx"]
+    if args.check_page:
+        files.append("tests/Workbench.deployed.test.ts")
+    for file in files:
+        if not (ROOT / "frontend" / file).is_file():
+            raise SystemExit(f"缺少联调用例 frontend/{file}，请检查开发包是否完整")
     return subprocess.run(
-        [npm, "test", "--", "tests/Workbench.live.test.tsx"],
+        [npm, "test", "--", *files],
         cwd=ROOT / "frontend",
         env={
             **os.environ,

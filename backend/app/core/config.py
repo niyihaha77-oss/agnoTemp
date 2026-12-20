@@ -9,6 +9,8 @@ import yaml
 from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_validator
 
+from .profile import select_profile
+
 APP_DIR = Path(__file__).resolve().parents[1]
 _OVERRIDES = {
     "AGENT_HOST": "host",
@@ -69,18 +71,9 @@ class Settings(BaseModel):
         return self
 
 
-def _profile(env: Mapping[str, str]) -> str:
-    if "APP_ENV" in env:
-        raise ValueError("环境变量冲突，移除 APP_ENV 并使用 SPRING_PROFILES_ACTIVE 选择环境")
-    profile = env.get("SPRING_PROFILES_ACTIVE", "dev")
-    if profile not in {"dev", "test", "prod"}:
-        raise ValueError("SPRING_PROFILES_ACTIVE 只支持 dev、test、prod")
-    return profile
-
-
 def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if environ is None else environ
-    profile = _profile(env)
+    profile = select_profile(env)
     data = {}
     for filename in ("application.yml", f"application-{profile}.yml"):
         path = app_dir / "resources" / filename

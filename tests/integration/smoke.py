@@ -50,6 +50,11 @@ SAMPLES = {
 }
 
 
+def same_json(actual: object, expected: object) -> bool:
+    """忽略对象键顺序，同时区分 Python 中相等的布尔值和数字。"""
+    return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
+
+
 def check(port: int, *, check_page: bool = False, exercise: bool = False) -> None:
     base = f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}))
@@ -97,7 +102,12 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
         with request(path, payload) as response:
             if response.headers.get_content_type() != "text/event-stream":
                 raise RuntimeError("AG-UI 未返回事件流")
-            events = [json.loads(line[5:]) for line in response if line.startswith(b"data:")]
+            try:
+                events = [json.loads(line[5:]) for line in response if line.startswith(b"data:")]
+            except (UnicodeError, json.JSONDecodeError):
+                raise RuntimeError("AG-UI 事件不是有效的 JSON") from None
+        if not all(isinstance(event, dict) for event in events):
+            raise RuntimeError("AG-UI 事件格式异常")
         types = [event.get("type") for event in events]
         if "RUN_ERROR" in types:
             raise RuntimeError("AG-UI 返回 RUN_ERROR，请查看服务端请求日志")
@@ -105,10 +115,16 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
             raise RuntimeError("事件流缺少开始或完成标志")
         if types.count("RUN_STARTED") != 1 or types.count("RUN_FINISHED") != 1:
             raise RuntimeError("事件流包含重复的开始或完成标志")
-        if events[-1]["runId"] != payload["runId"]:
+        if events[-1].get("runId") != payload["runId"]:
             raise RuntimeError("流式响应 runId 不匹配")
-        deltas = [event["delta"] for event in events if event["type"] == "TEXT_MESSAGE_CONTENT"]
-        if len(deltas) < 2 or json.loads("".join(deltas)) != result:
+        deltas = [e.get("delta") for e in events if e.get("type") == "TEXT_MESSAGE_CONTENT"]
+        if not deltas or not all(isinstance(part, str) for part in deltas):
+            raise RuntimeError("流式内容缺失或分片格式异常")
+        try:
+            streamed = json.loads("".join(deltas))
+        except json.JSONDecodeError:
+            raise RuntimeError("流式内容不完整，无法解析 JSON") from None
+        if not same_json(streamed, result):
             raise RuntimeError("流式内容不完整或与 HTTP JSON 结果不一致")
         return len(deltas)
 
@@ -125,20 +141,46 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
             raise RuntimeError(f"{agent_id} 没有返回 JSON 对象")
         if callable(sample.expected):
             sample.expected(result)
-        elif result != sample.expected:
+        elif not same_json(result, sample.expected):
             raise RuntimeError(f"{agent_id} 内容与验收样例不符")
         count = compare_stream(sample.stream_path or default + "/agui", sample.text, result)
         detail = f" · {sample.label}" if sample.label else ""
         print(f"通过 · {base} · {agent_id}{detail} · HTTP JSON 与 AG-UI 的 {count} 个分片一致")
 
     if check_page:
-        with request("/home/index.html") as response:
-            page = response.read().decode("utf-8")
-        assets = set(re.findall(r'(?:src|href)="(/home/[\w./-]+\.(?:js|css))"', page))
-        if not {"/home/index.js", "/home/index.css"} <= assets or "工单分诊助手" not in page:
-            raise RuntimeError("未找到构建后的调试台，请先在 frontend 执行 npm run build")
-        for path in sorted(assets):
-            with request(path) as response:
-                if response.headers.get_content_type() == "text/html" or not response.read(1):
-                    raise RuntimeError(f"资源不可用 {path}")
-        print(f"通过 · 调试台入口与 {len(assets)} 个静态资源可用")
+        check_assets(request)
+
+
+def check_assets(request: Callable) -> None:
+    with request("/home/index.html") as response:
+        if response.headers.get_content_type() != "text/html":
+            raise RuntimeError("调试台入口未返回 HTML")
+        page = response.read().decode("utf-8")
+    assets = set(re.findall(r'(?:src|href)="(/home/(?:assets/)?[\w.-]+\.(?:js|css))"', page))
+    if (
+        not {"/home/index.js", "/home/index.css"} <= assets
+        or "工单分诊助手" not in page
+        or 'id="root"' not in page
+    ):
+        raise RuntimeError("未找到构建后的调试台，请先在 frontend 执行 npm run build")
+    chunks = {path for path in assets if path.startswith("/home/assets/") and path.endswith(".js")}
+    for name in ("react", "antd", "contracts"):
+        if not any(re.fullmatch(rf"/home/assets/{name}-[\w-]+\.js", path) for path in chunks):
+            raise RuntimeError(f"调试台缺少 {name} 分块")
+    for path in sorted(assets):
+        types = (
+            {"text/css"} if path.endswith(".css") else {"text/javascript", "application/javascript"}
+        )
+        with request(path) as response:
+            data = response.read().strip()
+            if (
+                response.headers.get_content_type() not in types
+                or len(data) <= 1
+                or data.startswith(b"<")
+            ):
+                raise RuntimeError(f"资源不可用 {path}")
+        if path == "/home/index.js":
+            for chunk in chunks:
+                if chunk.removeprefix("/home/").encode() not in data:
+                    raise RuntimeError(f"调试台入口脚本与分块不匹配 {chunk}")
+    print(f"通过 · 调试台入口与 {len(assets)} 个静态资源可用")

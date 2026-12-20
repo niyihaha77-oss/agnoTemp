@@ -110,6 +110,26 @@ describe('Agent 调试台', () => {
     expect(screen.queryByText('API 文档')).toBeNull()
   })
 
+  it('按去掉两端空白后的 Unicode 字符计数，提交时保留正文和原始草稿', async () => {
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(Response.json(ticket))
+    const user = await setup()
+    await user.click(screen.getByText('HTTP JSON'))
+    const source = screen.getByLabelText('工单内容') as HTMLTextAreaElement
+    const button = screen.getByRole('button', { name: /运行 Agent/ }) as HTMLButtonElement
+    const body = '🚀\n' + '工'.repeat(5998)
+    const draft = '\u3000\t' + body + '\n\u0085'
+    fireEvent.change(source, { target: { value: draft } })
+    expect(screen.getByText('6000 / 6000')).toBeTruthy()
+    expect(button.disabled).toBe(false)
+    await user.click(button)
+    await screen.findByText('已完成')
+    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ text: body })
+    expect(source.value).toBe(draft)
+    fireEvent.change(source, { target: { value: body + '多\n' } })
+    expect(screen.getByText('6001 / 6000')).toBeTruthy()
+    expect(button.disabled).toBe(true)
+  })
+
   it('空内容和超长内容不提交，停止后忽略迟到的响应', async () => {
     let finish!: (value: Response) => void
     request.mockResolvedValueOnce(Response.json(health)).mockReturnValueOnce(
