@@ -71,4 +71,4 @@ Read the [test package guide](tests/README.md) before enabling the repository's 
 
 ## Offline image
 
-Run `bash build_.sh dist` with Docker, Bash and Python 3.13. The current platform requires a Docker server version of at least 1.11.2 and a legacy Docker archive with `manifest.json` at its root. Use a current Docker installation for the multi-stage build. Upload only `dist/agno-starter.tar`. Retain the SHA-256 and verification report locally. Follow the [packaging guide](documents/Docker打包准则.md) and switch the export and validation steps when the user requests a different method.
+Run `bash build_.sh dist` with Docker, Bash and Python 3.13. The upload platform requires a Docker server version of at least 1.11.2 and a legacy Docker archive with `manifest.json` at its root. Use a current Docker installation for the multi-stage build. Upload only `dist/agno-starter.tar`. Keep the SHA-256 checksum and verification report locally. See the [packaging guide](documents/Docker打包准则.md) for verification steps.

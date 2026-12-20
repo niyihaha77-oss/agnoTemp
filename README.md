@@ -1,10 +1,10 @@
 # 中航 Agent 开发包
 
-用 Agno AgentOS 开发 Agent，用 React + TypeScript + Ant Design 6 调试和展示结果。仓库自带两个可运行的 Agent、三套环境配置、定向测试、部署镜像和团队协作规范。默认使用离线规则模型，首次安装依赖需要网络或已有缓存，运行示例无需云密钥。
+基于 Agno AgentOS 的开发脚手架，包含工单分诊和会议简报两个示例 Agent。前端调试台使用 React、TypeScript 和 Ant Design 6，支持 HTTP JSON 和 AG-UI 流式响应。
 
-**第一次开发请从[开发操作手册](documents/Agent开发操作手册.md)开始。** 手册以工单分诊为例，从克隆、配置、改代码到部署和回退，提供可执行的测试与实现补丁。
+示例默认使用本地规则模型，无需云端密钥。首次安装依赖需要网络或本地缓存。
 
-[完整项目文件树](PROJECT_TREE.md) · [后端分包](backend/README.md) · [前端分包](frontend/README.md) · [团队协作](AGENTS.md) · [测试工作包](tests/README.md) · [Docker 打包准则](documents/Docker打包准则.md) · [文档索引](documents/README.md) · [English](README.en.md)
+[开发操作手册](documents/Agent开发操作手册.md) · [项目文件树](PROJECT_TREE.md) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
 
 ## 1. 拉取与启动
 
@@ -13,7 +13,7 @@ git clone https://github.com/zhouyuanxinand/agnoTemp.git
 cd agnoTemp
 ```
 
-### 用 Docker 体验完整链路
+### Docker 快速启动
 
 需要 Docker 和支持 `env_file.required` 的 Compose。以下命令在仓库根执行。
 
@@ -23,17 +23,16 @@ docker compose up --build --wait --wait-timeout 100
 docker compose ps
 ```
 
-打开 [调试台](http://127.0.0.1:7777/home/index.html)，保留工单示例并点击「运行 Agent」。预期显示 **账号访问、P1、身份与权限组**。切换「事件流」查看 `RUN_FINISHED`。可再切换「会议简报」和「HTTP JSON」验证第二条链路。
+打开[调试台](http://127.0.0.1:7777/home/index.html)，直接点击「运行 Agent」。默认工单的分诊结果应为 **账号访问、P1、身份与权限组**。「事件流」中的 `RUN_FINISHED` 表示本次运行完成。
 
-- [存活探针](http://127.0.0.1:7777/api/health) 返回 `status=ok`、`profile=dev`、`provider=local`。完整注册列表在 [/agents](http://127.0.0.1:7777/agents)。
-- 已安装 uv 时，可执行 `uv run --python 3.13 python -m tests smoke --check-page`，比对两个 Agent 的 HTTP JSON 与 AG-UI 分片，并请求生产页面及其静态资源。
-- 停止用 `docker compose down`。切换到本机开发前，先释放 7777 或修改容器的 `AGENT_HTTP_PORT`。
+- [健康检查](http://127.0.0.1:7777/api/health)默认返回 `status=ok`、`profile=dev`、`provider=local`。[Agent 列表](http://127.0.0.1:7777/agents)显示已注册的 Agent。
+- 执行 `docker compose down` 停止服务。若要同时运行本机后端，可通过 `AGENT_HTTP_PORT` 更改容器映射端口。
 
-### 用两个终端开发
+### 本地开发
 
-需要 Git、uv、Python 3.13、Node.js 和 npm。Python 可由 uv 安装。首次开发先按[测试工作包](tests/README.md)启用仓库级提交检查，使用 Codex 时审阅项目钩子。两个终端均从仓库根开始。
+准备 Git、uv、Python 3.13、Node.js 和 npm。可用 `uv python install 3.13` 安装 Python。在仓库根目录打开两个终端。
 
-**终端一 · 后端**
+**终端一 · [后端](backend/README.md)**
 
 ```sh
 cd backend
@@ -41,7 +40,7 @@ uv sync --locked
 uv run --locked python -m app.main
 ```
 
-**终端二 · 前端**
+**终端二 · [前端](frontend/README.md)**
 
 ```sh
 cd frontend
@@ -49,17 +48,17 @@ npm ci
 npm run dev
 ```
 
-访问 [Vite 调试台](http://127.0.0.1:5173/home/) 和 [FastAPI 文档](http://127.0.0.1:7777/docs)。Vite 将 API 代理到 `127.0.0.1:7777`。开发期无需先构建页面。仅使用后端时可以省略第二个终端。
+打开 [Vite 调试台](http://127.0.0.1:5173/home/) 或 [FastAPI 文档](http://127.0.0.1:7777/docs)。Vite 默认将 API 请求转发至 `127.0.0.1:7777`。
 
 ## 2. 技术规范与目录边界
 
 | 模块 | 技术与约束 | 入口 |
 | --- | --- | --- |
 | 服务 | Python 3.13、Agno 2.5.5、AgentOS、FastAPI、Pydantic 2、uv | [backend/app/main.py](backend/app/main.py) |
-| Agent | 独立工厂、可评审的 Markdown 提示词、结构化输出、离线与 Azure 两种适配 | [backend/app/application.py](backend/app/application.py) |
+| Agent | 独立工厂、Markdown 提示词、结构化输出、本地模型与 Azure OpenAI | [backend/app/application.py](backend/app/application.py) |
 | 页面 | React 19、TypeScript 5.9 严格模式、Ant Design 6、Vite 7、Zod 4 | [frontend/src/main.tsx](frontend/src/main.tsx) |
-| Node | `^22.22.2` 或 `^24.15.0`。使用 npm 和 `package-lock.json`。本次验证使用 Node 22.23.2、npm 10.9.8 | [frontend/package.json](frontend/package.json) |
-| 测试 | 根目录 unittest 与平台验收、后端 pytest、前端 Vitest 和 jsdom，按改动选文件 | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
+| Node.js | `^22.22.2` 或 `^24.15.0`，使用 npm 和 `package-lock.json` 锁定依赖 | [frontend/package.json](frontend/package.json) |
+| 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest 和 jsdom | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
 | 部署 | 多阶段 Docker 构建，Nginx 同源提供页面和代理，Bash 管理两个主进程 | [Dockerfile](Dockerfile) · [compose.yaml](compose.yaml) |
 
 ```text
@@ -81,28 +80,31 @@ agnoTemp/
 │   ├── packaging/          Docker 归档与构建失败回归
 │   ├── scaffold/           服务复制、命名与防覆盖
 │   └── governance/         目录边界与单次确认回归
-├── .codex/                 Codex 写入前检查定义，需用户审阅信任
+├── .codex/                 Codex 写入前检查
 ├── .githooks/              Git 暂存区提交前检查
 ├── deploy/                 Nginx 与进程入口
 ├── scripts/                服务生成、边界检查与镜像归档工具
 ├── examples/triage/        可在练习分支应用的需求补丁
-├── documents/              开发操作手册与原始资料归档
+├── documents/              开发操作手册与部署规范
 ├── Dockerfile              前端构建与 Python 运行镜像
 ├── compose.yaml            本地编排
 └── build_.sh               构建、校验和回灌 legacy 镜像
 ```
 
-旧的 `zhonghang-service/agent-aaa-service/basic-service` 已移至 `backend/`，原 `web/app` 页面由 `frontend/` 的 React 应用接替。构建脚本移到根目录。旧版会议简报 URL 和 `/home/index.html` 保持可用，新的前端默认选中工单分诊。
-
 ### 测试隔离和越界确认
 
-只在 `tests/`、`backend/tests/` 和 `frontend/tests/` 写测试、夹具、模拟和测试专用配置。正式代码禁止反向依赖测试。**发现越界须先暂停并弹窗，用户明确同意后才能执行该次操作。** 拒绝、关闭、超时或无法确认时停止。CI 和 Docker 构建阶段遇到越界直接失败。
+测试代码、夹具、模拟和测试专用配置仅放在 `tests/`、`backend/tests/` 或 `frontend/tests/`。业务代码禁止导入测试模块。
 
-在仓库根执行 `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog` 可独立检查。按[启用说明](tests/README.md)接入 Git 暂存区检查和 Codex 写入前检查。新克隆需自行启用，规则同时适用于无法自动拦截的编辑器和脚本。
+本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。启用步骤见[测试工作包说明](tests/README.md)。
 
 ## 3. 环境与配置
 
-后端读取 `backend/app/resources/application.yml`、`application-<环境>.yml`、`backend/app/config/<环境>.env`、进程环境变量，优先级依次升高。环境通过 `SPRING_PROFILES_ACTIVE` 选择，兼容 `APP_ENV`。本地两个选择器同时设置时应一致。Compose 统一使用 `SPRING_PROFILES_ACTIVE`。
+使用 `SPRING_PROFILES_ACTIVE` 选择环境。本地也可使用 `APP_ENV`，同时设置时两者必须一致。后端依次加载以下配置，后面的值覆盖前面的同名项。
+
+1. 公共配置 [application.yml](backend/app/resources/application.yml)
+2. 环境配置 `backend/app/resources/application-<环境>.yml`
+3. 本地配置 `backend/app/config/<环境>.env`
+4. 进程环境变量
 
 | 环境 | 默认模型 | 文件与行为 |
 | --- | --- | --- |
@@ -121,11 +123,15 @@ Azure 需要 `AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_O
 | `triage` 工单分诊 | `POST /api/triage` | `POST /api/triage/agui` | `POST /agents/triage/runs` |
 | `brief` 会议简报 | `POST /api/briefs` | `POST /agui` | `POST /agents/brief/runs` |
 
-业务 JSON 接受必填 `text`，去掉两端空白后为 1 至 6000 字符。可选 `biz_id` 匹配 `^[a-zA-Z0-9._-]{1,64}$`，不接收其他字段。不要在 `biz_id` 中包含敏感信息。下例发送到 `POST /api/triage`。
+JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个字符。`biz_id` 可选，须匹配 `^[a-zA-Z0-9._-]{1,64}$` 且不得包含敏感信息。接口不接受其他字段。
+
+**工单分诊请求** · `POST /api/triage`
 
 ```json
 {"text":"全公司用户无法登录审批系统，提示验证码失效。","biz_id":"demo-001"}
 ```
+
+**本地模型响应**
 
 ```json
 {
@@ -142,7 +148,7 @@ Azure 需要 `AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_O
 
 - 简报输出 `title`、`summary`、`actions`。离线模型只提取明确以“待办”“行动项”或“TODO”标注的任务。工单分诊只提供建议，不会执行派单。
 - AG-UI 使用单独请求体。调试台的「请求示例」可复制当前协议样本。拼接 `TEXT_MESSAGE_CONTENT.delta`，在 `RUN_FINISHED` 后解析并校验。`RUN_ERROR` 或中途断流视为失败。
-- 原生接口使用表单 `message` 和 `stream=false`，结果位于 `content`。`GET /api/health` 的 `agent=brief` 为兼容字段。`GET /health`、`GET /api/hello` 继续可用。
+- 原生接口使用表单字段 `message` 和 `stream=false`，结果位于 `content`。
 - 启用服务令牌时，页面和健康检查公开，其余服务接口需要 `Authorization: Bearer <服务令牌>`。业务 JSON 常见错误为 401、422 和 502。使用响应头 `X-Correlation-ID` 关联后端日志。
 
 ## 5. 开发和交付
@@ -157,10 +163,9 @@ Azure 需要 `AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_O
 | 前端测试类型 | `frontend` | `npm run typecheck:tests` |
 | 生产前端构建 | `frontend` | `npm run build` |
 | 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
-| 容器交付 | 根目录 | `docker compose up --build --wait --wait-timeout 100`，再执行 `uv run --python 3.13 python -m tests smoke --check-page` |
-| 平台联调 | 根目录 | 已安装前端依赖并启动容器后，执行 `uv run --python 3.13 python -m tests platform --check-page`，包含上一行的冒烟检查 |
+| 测试边界检查 | 根目录 | `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog` |
+| 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run --python 3.13 python -m tests smoke --check-page` |
+| 平台联调 | 根目录 | 安装前端依赖并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page` |
 | 离线镜像归档 | 根目录 | 在 Bash 执行 `bash build_.sh dist`，只上传 `dist/agno-starter.tar` |
 
-默认上传格式为顶层含 `manifest.json` 的 legacy Docker archive，Docker 服务端须至少为 1.11.2。随包生成 SHA-256 和复验报告。若用户另行指定打包方式，按新方式调整脚本、验证和交付。详见[Docker 打包准则](documents/Docker打包准则.md)。
-
-若需调整依赖、接入 Azure、调试流式异常、验证 VPN 练习或回退部署，请继续阅读[团队开发操作手册](documents/Agent开发操作手册.md)。
+离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。
