@@ -1,16 +1,21 @@
-# 规范索引
+# 项目文档入口
 
-正在使用的技术约定见根目录 [README](../README.md)，协作流程见 [AGENTS.md](../AGENTS.md)，源码位置见 [项目文件树](../PROJECT_TREE.md)。
-
-## 原始资料与当前选择
-
-以下文件保留原始内容。它们混合了不同业务背景与早期选型，供需求追溯使用。
-
-| 原稿 | 本开发包如何使用 |
+| 目标 | 阅读顺序 |
 | --- | --- |
-| [协作规范原稿](archive/协作规范原稿.md) | 原文件名为 AGENTS.md。沿用 Python 3.13、Agno 2.5.5、AgentOS、Azure 与结构化输出要求。研发工具以根目录协作规范为准。 |
-| [完整版](archive/技术要求规范-完整版.md) | 保留三套环境、流式协议、测试和日志约定。环境入口统一使用 SPRING_PROFILES_ACTIVE。 |
-| [技术规约简版](archive/技术要求规范-技术规约简版.md) | 文档解析、模板库、导出与溯源属于后续业务示例的候选需求。 |
-| [代码结构](archive/技术要求规范-代码结构.md) | 保留单服务独立部署和前后端分离。原稿中的 MySQL 示例不能直接用于 PostgreSQL。 |
-| [技术选项](archive/技术要求规范-技术选项.md) | 本期提供 FastAPI、Pydantic、Agno 和轻量调试页。数据库、任务队列和产品前端由业务服务按需引入。 |
-| [功能要求](archive/技术要求规范-功能要求.md) | 原文仅有标题。具体业务服务需要补充用户场景、输入输出、权限和验收样例。 |
+| 第一次拉取和运行 | [根 README](../README.md) → [开发操作手册](Agent开发操作手册.md) |
+| 查找代码 | [文件树](../PROJECT_TREE.md) → [后端分包](../backend/README.md) 或 [前端分包](../frontend/README.md) |
+| 规范与评审 | [根规范](../AGENTS.md) → [Agno 专用](../backend/AGENTS.md) 或 [React 与 Ant Design 6 专用](../frontend/AGENTS.md) |
+| 给工单增加 VPN 分类 | [测试补丁](../examples/triage/01-tests.patch) → [实现补丁](../examples/triage/02-implementation.patch)，按手册在练习分支执行 |
+
+## 历史原稿
+
+`archive/` 保存迁移前的资料，供需求追溯。当前前端统一使用 React、TypeScript、Ant Design 6。历史文件中的框架候选、旧路径、数据库和业务设想不作为本脚手架的实现要求。
+
+| 原稿 | 保留用途 |
+| --- | --- |
+| [协作规范原稿](archive/协作规范原稿.md) | 追溯 Python、Agno、AgentOS、Azure 与结构化输出约定 |
+| [技术要求完整版](archive/技术要求规范-完整版.md) | 环境、日志、流式协议与质量要求的背景 |
+| [技术规约简版](archive/技术要求规范-技术规约简版.md) | 文档解析、模板、导出与溯源方向 |
+| [代码结构](archive/技术要求规范-代码结构.md) | 了解早期服务分离设想 |
+| [技术选项](archive/技术要求规范-技术选项.md) | 了解早期技术候选与讨论 |
+| [功能要求](archive/技术要求规范-功能要求.md) | 原文件只有标题，业务验收条件以当前需求为准 |

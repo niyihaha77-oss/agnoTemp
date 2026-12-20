@@ -1,0 +1,33 @@
+# 后端分包与运行路径
+
+从仓库根执行 `cd backend`。开发配置默认是 `dev + local`，不依赖前端构建、数据库或模型密钥。
+
+```sh
+uv sync --locked
+uv run --locked python -m app.main
+```
+
+打开 [健康检查](http://127.0.0.1:7777/api/health)、[已注册 Agent](http://127.0.0.1:7777/agents) 或 [接口文档](http://127.0.0.1:7777/docs)。需要热更新时，停止上面的进程并执行 `uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 7777 --no-access-log`。编辑提示词或 YAML 后重启进程。
+
+## 一条工单怎样经过后端
+
+| 顺序 | 文件 | 责任 |
+| --- | --- | --- |
+| 启动 | [app/main.py](app/main.py)、[app/application.py](app/application.py) | 读取配置，创建两组 Agent，装配路由、AG-UI 与中间件 |
+| 请求进入 | [core/observability.py](app/core/observability.py) | 校验服务令牌，创建或透传 `X-Correlation-ID` |
+| HTTP | [api/router.py](app/api/router.py)、[schemas/triage.py](app/schemas/triage.py) | `POST /api/triage` 将 JSON 解析成 `TriageRequest` |
+| 执行 | [services/runs.py](app/services/runs.py)、[agents/triage.py](app/agents/triage.py) | 以 `agent.arun` 执行，检查运行状态和 `Triage` 输出 |
+| 离线 | [infrastructure/local.py](app/infrastructure/local.py)、[domain/triage.py](app/domain/triage.py) | `LocalTriageModel.render` 调用确定性分诊规则 |
+| Azure | [infrastructure/models.py](app/infrastructure/models.py)、[prompts/triage.md](app/prompts/triage.md) | 使用部署名、提示词与输出结构请求远端模型 |
+| 流式 | [agents/streaming.py](app/agents/streaming.py) | `POST /api/triage/agui` 走 AG-UI 适配器，逐片传输，完成前校验输出 |
+
+业务 HTTP、Agno 原生 `/agents/triage/runs` 和 AG-UI 是三个并列入口。原生接口接受表单，AG-UI 接受带 `messages` 的事件请求。只有业务 HTTP 入口应用 `TextRequest` 与 `run_structured`。共享约束放在模型输出、公共中间件或各入口都能到达的位置。
+
+## 常见修改
+
+- 增加分类时，同步 `schemas/triage.py`、`domain/triage.py`、`prompts/triage.md` 和前端 `features/triage/contract.ts`。Azure 不执行本地关键词函数。
+- 增加一个 Agent 时，复制一条完整的垂直路径。参照 [Agno 专用规范](AGENTS.md)，先定义输出，再实现工厂和模型适配，最后注册三种入口。
+- 调整环境或默认值时，查看 [core/config.py](app/core/config.py)、[resources](app/resources) 和 [config](app/config)。环境文件含真实值时不可提交。
+- 只做后端开发可运行 `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py`。静态页面测试单列在 `tests/test_ui_assets.py`，需要先构建前端。
+
+[项目技术规范](../README.md) · [完整练习](../documents/Agent开发操作手册.md) · [文件树](../PROJECT_TREE.md)

@@ -39,6 +39,11 @@ wandb/
 cache/
 unsloth_compiled_cache/
 node_modules/
+coverage/
+*.tsbuildinfo
+.vite/
+*.bundle
+.*.tar.*
 target/
 
 # Editors

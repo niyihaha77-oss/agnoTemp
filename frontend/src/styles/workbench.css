@@ -1,0 +1,192 @@
+/* 页面布局与业务视图。Ant Design 的颜色、字号和控件尺寸统一由 app/theme.ts 管理。 */
+:root {
+  --ink: #1d3035;
+  --muted: #62737c;
+  --line: #e2e8ea;
+  --teal: #126e61;
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+body { background: #f4f7f8; }
+h1, h3, h4, p, dl, dd, ol { margin: 0; }
+button, a, input, textarea { -webkit-tap-highlight-color: transparent; }
+code, pre, kbd { font-family: var(--mono); }
+pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; }
+.frame { max-width: 1160px; width: calc(100% - 88px); margin-inline: auto; }
+.topbar { background: white; border-bottom: 1px solid var(--line); }
+.nav, .intro, .input-header, .mode-row, .endpoint, .submit-row, .auth-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nav { min-height: 72px; }
+.brand, .connection, .environment, .docs-link, .decision, .run-meta, .processing {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand strong { font-size: 19px; letter-spacing: -.3px; white-space: nowrap; }
+.nav-label, .docs-link { padding-left: 20px; border-left: 1px solid var(--line); margin-left: 10px; }
+.nav-label, .connection, .muted, .intro p, .auth-row small { color: var(--muted); }
+.connection { font-size: 13px; }
+.environment { gap: 9px; }
+.dot { height: 7px; width: 7px; border-radius: 50%; background: #139165; box-shadow: 0 0 0 4px #e6f5ef; }
+.docs-link { color: var(--ink); gap: 7px; }
+.docs-link:hover { color: var(--teal); }
+.workspace { padding-block: clamp(32px, 6vh, 68px) 48px; }
+.intro { margin-bottom: 26px; }
+.intro h1 { font-size: 30px; line-height: 1.35; letter-spacing: -.7px; font-weight: 650; }
+.intro p { margin-top: 9px; font-size: 15px; line-height: 1.7; }
+.agent-switch.ant-segmented { flex-shrink: 0; padding: 5px; background: #e5ecee; }
+.agent-switch .ant-segmented-item-label { padding-inline: 18px; font-weight: 550; font-size: 15px; }
+.workspace > .ant-alert, .auth-row { margin-bottom: 18px; }
+.auth-row { padding: 14px 20px; background: white; border: 1px solid var(--line); border-radius: 12px; justify-content: flex-start; }
+.auth-row .ant-input-affix-wrapper { width: min(390px, 50%); }
+.auth-row small { font-size: 13px; }
+
+.panels { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 22px; }
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 484px;
+  min-width: 0;
+  background: white;
+  border: 1px solid #dfe7ea;
+  border-radius: 16px;
+  box-shadow: 0 3px 8px #1e3e4c04, 0 12px 30px #1e3e4c03;
+}
+.input-panel { padding: 0 24px; }
+.input-header { min-height: 68px; }
+.input-header label { font-size: 16px; font-weight: 600; }
+.input-header > div, .endpoint .ant-btn { margin-right: -9px; }
+.input-header .ant-btn { color: var(--muted); padding-inline: 8px; font-size: 13px; }
+.input-header .ant-btn:disabled { color: #aab4b8; }
+.editor { position: relative; flex: 1; display: flex; min-height: 194px; }
+.editor textarea.ant-input {
+  width: 100%;
+  height: 100%;
+  min-height: 194px;
+  background: #fbfcfd;
+  padding: 16px 16px 36px;
+  font-size: 15px;
+  line-height: 1.9;
+  resize: none;
+  border-radius: 10px;
+}
+.editor textarea.ant-input:focus { background: white; }
+.editor #counter {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.editor #counter.over { color: #b42318; }
+.mode-row { margin-top: 20px; font-weight: 500; }
+.endpoint { margin-block: 10px 18px; }
+.endpoint code { font-size: 13px; color: #495c65; }
+.endpoint code b { color: var(--teal); margin-right: 3px; }
+.endpoint .ant-btn { font-size: 13px; padding-inline: 8px; }
+.submit-row, .run-meta { min-height: 86px; border-top: 1px solid var(--line); }
+.shortcut, .run-meta, .run-meta .trace { font-size: 12px; color: var(--muted); }
+kbd { border: 1px solid var(--line); padding: 2px 5px; border-radius: 5px; background: #fafbfc; }
+.submit-row .ant-btn { min-width: 154px; font-size: 15px; font-weight: 550; }
+
+.output-panel > .ant-tabs .ant-tabs-nav { padding-inline: 25px; min-height: 68px; }
+.output-panel .ant-tabs-tab { font-size: 15px; font-weight: 500; }
+.output-panel .ant-tabs-extra-content { margin-right: -6px; }
+.output-body {
+  display: flex;
+  flex-direction: column;
+  padding: 24px 26px;
+  flex: 1;
+  max-height: 480px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.output-body pre, .request-code { padding: 15px; border-radius: 10px; background: #f4f7f8; color: #334e54; }
+.output-body .ant-alert { margin-bottom: 14px; }
+.empty { text-align: center; margin: auto; padding: 24px 0; }
+.empty strong { display: block; font-size: 16px; margin: 14px 0 6px; }
+.empty p { font-size: 14px; color: var(--muted); }
+.processing { margin: auto; color: var(--teal); padding-top: 16px; }
+.result-content h3 { font-weight: 650; font-size: 21px; line-height: 1.45; }
+.decision .ant-tag { font-weight: 600; border: none; }
+.summary { font-size: 15px; line-height: 1.8; margin: 12px 0 18px; color: #41565f; }
+.owner { padding: 13px 15px; background: #eff7f5; border-radius: 9px; color: #135c51; display: flex; gap: 18px; }
+.owner dd { font-weight: 600; }
+.actions { margin-top: 20px; }
+.actions h4 { font-size: 15px; margin-bottom: 10px; }
+.actions ol { padding: 0; list-style: none; counter-reset: step; }
+.actions li { display: flex; gap: 10px; line-height: 1.65; }
+.actions li + li { margin-top: 10px; }
+.actions li::before {
+  counter-increment: step;
+  content: counter(step);
+  flex: 0 0 21px;
+  height: 21px;
+  margin-top: 1px;
+  border-radius: 6px;
+  text-align: center;
+  background: #eff3f5;
+  font-size: 12px;
+  color: #48606a;
+}
+.event-log { padding: 0; list-style: none; font-size: 13px; }
+.event-log li { padding-block: 9px; border-bottom: 1px solid var(--line); }
+.event-log code { display: block; color: var(--teal); }
+.event-log span { white-space: pre-wrap; }
+.run-meta { min-height: 58px; padding-inline: 26px; gap: 16px; flex-wrap: wrap; }
+.run-meta .trace { margin-left: auto; font-family: var(--mono); }
+.succeeded { color: var(--teal); }
+.request-code { margin-bottom: 18px; }
+
+@media (max-width: 960px) {
+  .frame { width: calc(100% - 48px); }
+  .panels { gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .input-panel, .output-body, .run-meta, .output-panel > .ant-tabs .ant-tabs-nav { padding-inline: 18px; }
+  .intro p { max-width: 30em; }
+  .shortcut { display: none; }
+  .submit-row .ant-btn { width: 100%; }
+}
+@media (max-width: 780px) {
+  .frame { width: min(100% - 32px, 580px); }
+  .nav { min-height: 60px; }
+  .nav-label { display: none; }
+  .brand { gap: 7px; }
+  .brand strong { font-size: 16px; }
+  .brand svg { width: 29px; height: 29px; }
+  .intro { align-items: stretch; flex-direction: column; margin-bottom: 18px; gap: 16px; }
+  .intro h1 { font-size: 25px; }
+  .intro p { font-size: 14px; }
+  .agent-switch .ant-segmented-item { flex: 1; }
+  .agent-switch .ant-segmented-item-label { padding-inline: 6px; }
+  .workspace { padding-block: 24px; }
+  .panels { grid-template-columns: minmax(0, 1fr); }
+  .panel { min-height: 0; border-radius: 13px; }
+  .input-header, .output-panel > .ant-tabs .ant-tabs-nav { min-height: 58px; }
+  .input-header .ant-btn { padding-inline: 6px; }
+  .editor, .editor textarea.ant-input { min-height: 160px; }
+  .editor textarea.ant-input { font-size: 16px; }
+  .submit-row { min-height: 72px; }
+  .output-body { min-height: 260px; }
+  .auth-row { flex-direction: column; align-items: flex-start; }
+  .auth-row .ant-input-affix-wrapper { width: 100%; }
+}
+@media (max-width: 500px) {
+  .connection { font-size: 12px; }
+  .docs-link { display: none; }
+  .input-panel, .output-body, .run-meta, .output-panel > .ant-tabs .ant-tabs-nav { padding-inline: 15px; }
+  .input-header label { font-size: 15px; }
+  .mode-row, .endpoint, .run-meta { gap: 6px; }
+  .mode-row .ant-segmented-item-label { padding-inline: 7px; font-size: 13px; }
+  .endpoint code { font-size: 12px; }
+}
+@media (max-width: 360px) {
+  .mode-row, .endpoint { align-items: flex-start; flex-direction: column; }
+  .endpoint .ant-btn { padding: 0; }
+  .input-header .ant-btn .anticon { display: none; }
+  .output-panel .ant-tabs-tab { font-size: 13px; }
+}

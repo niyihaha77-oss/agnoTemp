@@ -1,0 +1,26 @@
+diff --git a/backend/tests/test_triage.py b/backend/tests/test_triage.py
+--- a/backend/tests/test_triage.py
++++ b/backend/tests/test_triage.py
+@@ -16,4 +16,5 @@
+         ("报销付款失败", "支付结算", "P2", "财务系统组"),
+         ("打开工作台白屏", "系统故障", "P2", "平台运维组"),
++        pytest.param("VPN 连接失败", "网络连接", "P2", "网络运维组", id="vpn"),
+         ("在哪里修改字号？", "使用咨询", "P3", "服务台"),
+     ],
+diff --git a/frontend/tests/contracts.test.ts b/frontend/tests/contracts.test.ts
+--- a/frontend/tests/contracts.test.ts
++++ b/frontend/tests/contracts.test.ts
+@@ -26,4 +26,13 @@
+   })
+
++  it('VPN 工单应交给网络运维组', () => {
++    const vpn = {
++      category: '网络连接', priority: 'P2', team: '网络运维组',
++      summary: 'VPN 连接失败', next_steps: ['检查 VPN 网关'],
++    }
++    expect(triageSchema.parse(vpn)).toEqual(vpn)
++    expect(triageSchema.safeParse({ ...vpn, team: '服务台' }).success).toBe(false)
++  })
++
+   it('简报允许零条行动项，拒绝空白标题或行动项', () => {
+     const output = { title: '项目例会', summary: '无后续任务', actions: [] }

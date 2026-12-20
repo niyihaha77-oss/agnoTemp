@@ -1,0 +1,29 @@
+# 前端协作规范 · Ant Design 6
+
+继承[根规范](../AGENTS.md)。从 `frontend/` 执行命令，分包示例见 [README](README.md)。
+
+## 技术边界
+
+- React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `npm ci` 复现锁文件。新增依赖同步 `package.json` 和 `package-lock.json`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
+- `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
+- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，再登记到 `src/features/agents.ts`。
+- API 地址用同源相对路径。开发期由 `vite.config.ts` 代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
+
+## 契约与交互
+
+- 将网络响应视为 `unknown`。先用 Zod 严格校验，再交给类型化结果组件。接口枚举、处理组映射及空值规则与后端保持一致。避免 `any`、非必要类型断言或关闭编译检查。
+- 使用 `fetch` 与 `AbortController`。按 UTF-8 字节流和 SSE 空行解码，按顺序拼接 `delta`。缺少开始或完成事件、解析失败、`RUN_ERROR`、已取消请求均不得展示为成功。
+- 令牌仅存在页面内存并放入 `Authorization`。禁止写入前端环境变量、地址、日志、浏览器持久存储或示例。用户正文与模型结果以文本展示，不使用 `dangerouslySetInnerHTML`。
+- 处理等待、空输入、离线重试、鉴权、超长、运行中、停止、异常及成功状态。表单提供关联标签，图标按钮提供可访问名称。核对键盘操作、中文输入法、窄屏、长文本及错误反馈。
+
+## 定向验证
+
+| 修改 | 命令 |
+| --- | --- |
+| SSE、分片和错误事件 | `npm test -- tests/stream.test.ts` |
+| 新增字段、枚举、请求形状 | `npm test -- tests/contracts.test.ts` |
+| 页面、选项、取消、令牌 | `npm test -- tests/Workbench.test.tsx` |
+| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。手册练习另设 `TRIAGE_EXERCISE=1` |
+| 入口、依赖、类型或构建配置 | `npm run build`，包含 `npm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |
+
+没有设置 `AGENT_TEST_PORT` 时联调用例会跳过。组件测试使用 jsdom，交付时说明是否另做了真实浏览器和移动端视觉验收。

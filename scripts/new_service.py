@@ -1,63 +1,116 @@
-"""从仓库中的基线服务创建可单独启动的开发副本。只复制源码和样例配置。"""
+"""创建包含完整前后端和部署文件的独立服务副本，只复制源文件和配置样例。"""
 
 import argparse
+import json
 import re
 import shutil
+import tempfile
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SERVICES = ROOT / "zhonghang-service"
-TEMPLATE = SERVICES / "agent-aaa-service"
-# 不递归复制项目目录，避免带入 .env、虚拟环境、日志和本机归档。
+# 不遍历仓库根或虚拟环境，避免把开发机日志、凭据和构建产物带入新项目。
 FILES = (
-    "Dockerfile",
+    "AGENTS.md",
+    "README.md",
+    "README.en.md",
+    "PROJECT_TREE.md",
     ".dockerignore",
+    ".gitattributes",
+    ".gitignore",
+    "Dockerfile",
+    "compose.yaml",
     "build_.sh",
-    "entrypoint.sh",
-    "basic-service/.python-version",
-    "basic-service/pyproject.toml",
-    "basic-service/uv.lock",
-    "basic-service/requirements.txt",
-    "basic-service/app/main.py",
-    "basic-service/app/src/**/*.py",
-    "basic-service/app/config/*.env.example",
-    "basic-service/app/resources/application*.yml",
-    "basic-service/app/prompts/**/*.md",
-    "basic-service/tests/**/*.py",
-    "web/app/**/*.html",
-    "web/app/**/*.css",
-    "web/app/**/*.js",
-    "web/nginx/nginx.conf",
+    "deploy/entrypoint.sh",
+    "deploy/nginx.conf",
+    "backend/AGENTS.md",
+    "backend/README.md",
+    "backend/.python-version",
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+    "backend/requirements.txt",
+    "backend/app/**/*.py",
+    "backend/app/config/*.env.example",
+    "backend/app/resources/application*.yml",
+    "backend/app/prompts/**/*.md",
+    "backend/tests/**/*.py",
+    "frontend/AGENTS.md",
+    "frontend/README.md",
+    "frontend/.nvmrc",
+    "frontend/.env.example",
+    "frontend/index.html",
+    "frontend/package.json",
+    "frontend/package-lock.json",
+    "frontend/tsconfig.json",
+    "frontend/vite.config.ts",
+    "frontend/src/**/*.ts",
+    "frontend/src/**/*.tsx",
+    "frontend/src/**/*.css",
+    "frontend/tests/**/*.ts",
+    "frontend/tests/**/*.tsx",
+    "documents/README.md",
+    "documents/Agent开发操作手册.md",
+    "documents/archive/*.md",
+    "examples/triage/*.patch",
+    "scripts/new_service.py",
+    "scripts/smoke.py",
+    "scripts/tests/*.py",
 )
 
 
-def create_service(slug: str) -> Path:
+def sources(root: Path) -> list[Path]:
+    result = []
+    for pattern in FILES:
+        files = sorted(root.glob(pattern))
+        if not files:
+            raise ValueError(f"缺少模板文件 {pattern}")
+        for path in files:
+            if not path.is_file() or path.is_symlink() or path.resolve() != path:
+                raise ValueError(f"模板包含非本地文件 {path.name}")
+            result.append(path)
+    return result
+
+
+def create_service(slug: str, root: Path = ROOT) -> Path:
     if len(slug) > 40 or not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", slug):
         raise ValueError("名称应在 40 字符以内，以小写字母开头，单词间可用短横线")
-    service = SERVICES / f"agent-{slug}-service"
-    sources = [file for pattern in FILES for file in TEMPLATE.glob(pattern)]
-    for file in sources:
-        if file.is_symlink() or not file.resolve().is_relative_to(TEMPLATE):
-            raise ValueError(f"模板包含非本地文件 {file.name}")
-    service.mkdir(exist_ok=False)
-    for file in sources:
-        target = service / file.relative_to(TEMPLATE)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if file.name == "build_.sh":
-            text = file.read_text(encoding="utf-8").replace(TEMPLATE.name, service.name)
-        elif file.name in {"pyproject.toml", "uv.lock"}:
-            text = file.read_text(encoding="utf-8").replace("zhonghang-agent-starter", service.name)
-        elif file.name == "application.py":
-            text = file.read_text(encoding="utf-8").replace("zhonghang-starter", service.name)
-        else:
-            shutil.copy(file, target)
-            continue
-        target.write_text(text, encoding="utf-8", newline="\n")
-        if target.suffix == ".sh":
-            shutil.copymode(file, target)
-    compose = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    compose = compose.replace(f"./zhonghang-service/{TEMPLATE.name}", ".")
-    (service / "compose.yaml").write_text(compose, encoding="utf-8", newline="\n")
+    root = root.resolve()
+    services = root / "services"
+    name = f"agent-{slug}-service"
+    service = services / name
+    if services.resolve() != services or services.is_symlink():
+        raise ValueError("services 必须是项目内的普通目录")
+    if service.exists() or service.is_symlink():
+        raise FileExistsError(service)
+    files = sources(root)
+    backend = tomllib.loads((root / "backend/pyproject.toml").read_text(encoding="utf-8"))
+    frontend = json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))
+    original = backend["project"]["name"]
+    agent_id = "zhonghang-starter" if original == "zhonghang-agent-starter" else original
+    image = "agno-starter" if original == "zhonghang-agent-starter" else original
+    changes = {
+        "backend/pyproject.toml": (f'name = "{original}"', f'name = "{name}"'),
+        "backend/uv.lock": (f'name = "{original}"', f'name = "{name}"'),
+        "backend/app/application.py": (f'id="{agent_id}"', f'id="{name}"'),
+        "frontend/package.json": (f'"name": "{frontend["name"]}"', f'"name": "{name}-ui"'),
+        "frontend/package-lock.json": (f'"name": "{frontend["name"]}"', f'"name": "{name}-ui"'),
+        "build_.sh": (image, name),
+    }
+    services.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=services) as staging:
+        folder = Path(staging) / name
+        for file in files:
+            relative = file.relative_to(root)
+            output = folder / relative
+            output.parent.mkdir(exist_ok=True, parents=True)
+            edit = changes.get(relative.as_posix())
+            if edit is None:
+                shutil.copy(file, output)
+            else:
+                text = file.read_text(encoding="utf-8").replace(*edit)
+                output.write_text(text, encoding="utf-8", newline="\n")
+                shutil.copymode(file, output)
+        folder.rename(service)
     return service
 
 

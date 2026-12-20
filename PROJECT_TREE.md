@@ -1,85 +1,165 @@
 # 项目文件树
 
-从根目录的 [README.md](README.md) 开始。研发或代码助手修改项目前，阅读 [AGENTS.md](AGENTS.md)。
+本清单覆盖 Git 中的 107 个文件。首次使用可先读[技术规范](README.md)与[开发操作手册](documents/Agent开发操作手册.md)。应用、服务和测试都使用真实源码目录。运行时生成的文件见末尾。
+
+| 想修改什么 | 先看哪里 |
+| --- | --- |
+| 新增工单类别 | `backend/app/schemas/triage.py`、`domain/triage.py`、`prompts/triage.md` 和 `frontend/src/features/triage/contract.ts` |
+| 注册新 Agent | [后端装配入口](backend/app/application.py)和[前端注册表](frontend/src/features/agents.ts) |
+| 修改前端界面 | [工作台](frontend/src/pages/Workbench.tsx)、`components/` 和 `features/<id>/` |
+| 排查端口或代理 | `backend/app/core/config.py`、`frontend/vite.config.ts`、`compose.yaml`、`deploy/nginx.conf` |
+| 独立服务与离线镜像 | `scripts/new_service.py`、`Dockerfile`、`build_.sh` |
 
 ```text
 agnoTemp/
-├── AGENTS.md                              # Harness 平台与团队协作、代码开发和验证规范
-├── README.md                              # 技术基线、启动、配置、接口与交付
-├── PROJECT_TREE.md                        # 本文件，按路径标注职责
-├── README.en.md                           # 英文快速入口
-├── compose.yaml                           # 根目录一键启动基线服务
-├── .gitattributes                         # 源码与容器脚本换行符
-├── .gitignore                             # 排除凭据、环境、缓存和归档
-├── scripts/
-│   ├── new_service.py                     # 生成独立服务，拒绝重名与非法路径
-│   └── smoke.py                           # 本机验证 Agent 注册及两种响应的一致性
-├── documents/
-│   ├── README.md                          # 规范索引与选型说明
-│   └── archive/                           # 原始资料，供追溯
-│       ├── 协作规范原稿.md
-│       ├── 技术要求规范-代码结构.md
-│       ├── 技术要求规范-功能要求.md
-│       ├── 技术要求规范-技术规约简版.md
-│       ├── 技术要求规范-技术选项.md
-│       └── 技术要求规范-完整版.md
-└── zhonghang-service/
-    ├── readme.md                          # 服务命名与复制流程
-    └── agent-aaa-service/                 # 可独立构建的基线项目
-        ├── .dockerignore                  # 限定镜像构建上下文
-        ├── Dockerfile                     # Python 3.13、Nginx 与健康检查
-        ├── entrypoint.sh                  # 双进程管理、信号转发与超时退出
-        ├── build_.sh                      # 构建成功后原子替换镜像归档
-        ├── basic-service/                 # Python 项目，uv 命令工作目录
-        │   ├── .python-version            # 解释器版本
-        │   ├── pyproject.toml             # 直接依赖、开发工具和测试配置
-        │   ├── uv.lock                    # 跨平台锁定依赖
-        │   ├── requirements.txt           # 从锁文件导出，供 Docker 与 pip 安装
-        │   ├── app/
-        │   │   ├── main.py                # Python 进程入口
-        │   │   ├── config/                # 复制所需样例，去掉 .example 后填写
-        │   │   │   ├── dev.env.example
-        │   │   │   ├── test.env.example
-        │   │   │   └── prod.env.example
-        │   │   ├── resources/
-        │   │   │   ├── application.yml    # 公共非敏感默认值
-        │   │   │   ├── application-dev.yml
-        │   │   │   ├── application-test.yml
-        │   │   │   └── application-prod.yml
-        │   │   ├── prompts/
-        │   │   │   └── brief.md           # 会议简报提示词
-        │   │   └── src/
-        │   │       ├── __init__.py
-        │   │       ├── application.py      # 装配 FastAPI、AgentOS、AG-UI 与启动检查
-        │   │       ├── config.py           # 环境选择、配置合并与强校验
-        │   │       ├── api.py              # HTTP 业务路由和健康探针
-        │   │       ├── schemas.py          # 结构化输入输出
-        │   │       ├── observability.py    # 请求关联、访问令牌和日志
-        │   │       ├── agents/
-        │   │       │   ├── __init__.py
-        │   │       │   └── brief.py        # Agent 工厂与流式输出校验
-        │   │       ├── services/
-        │   │       │   ├── __init__.py
-        │   │       │   └── brief.py        # 异步业务调用及异常映射
-        │   │       └── infrastructure/
-        │   │           ├── __init__.py
-        │   │           ├── local.py        # 离线规则与本地模型适配
-        │   │           └── models.py       # 统一创建本地或 Azure 模型
-        │   └── tests/
-        │       ├── conftest.py             # 隔离配置，避免读取真实密钥
-        │       ├── test_config.py          # 环境、优先级与非法配置
-        │       ├── test_agent.py           # Agno 调用、结构与会话隔离
-        │       ├── test_http.py            # API、鉴权、页面与 AG-UI
-        │       └── test_azure.py           # 模拟 Azure SDK 请求及生产启动
-        └── web/
-            ├── nginx/
-            │   └── nginx.conf              # 同源静态资源、反向代理和无缓冲 SSE
-            └── app/
-                ├── index.html              # 静态首页跳转
-                └── home/
-                    ├── index.html          # 调试页布局
-                    ├── index.css           # 响应式样式
-                    └── index.js            # HTTP、流式解析、取消和结果展示
+├── AGENTS.md                                     # 团队与 Harness 的仓库级协作规范
+├── README.md                                     # 技术规范、启动、配置和接口说明
+├── README.en.md                                  # 英文快速开始与接口概览
+├── PROJECT_TREE.md                               # 文件树与任务索引（本文）
+├── backend/                                      # Agno 与 Python 运行工程
+│   ├── .python-version                           # Python 3.13 版本选择
+│   ├── AGENTS.md                                 # Agno 开发、配置、安全与定向验证规范
+│   ├── README.md                                 # 后端分包、入口与调用链
+│   ├── app/                                      # 服务源码包
+│   │   ├── __init__.py                           # 声明 Python 包
+│   │   ├── agents/                               # 每个 Agent 的 Agno 工厂
+│   │   │   ├── __init__.py                       # 声明 Python 包
+│   │   │   ├── brief.py                          # 会议简报工厂与提示词装载
+│   │   │   ├── streaming.py                      # AG-UI 分片输出、完成校验与异常脱敏
+│   │   │   └── triage.py                         # 工单分诊工厂与提示词装载
+│   │   ├── api/                                  # 业务 HTTP 入口
+│   │   │   ├── __init__.py                       # 声明 Python 包
+│   │   │   └── router.py                         # 健康、兼容接口、简报与工单路由
+│   │   ├── application.py                        # 组装 AgentOS、AG-UI、FastAPI 和中间件
+│   │   ├── config/                               # 本机与部署环境文件样例
+│   │   │   ├── dev.env.example                   # 开发配置样例，默认 local
+│   │   │   ├── prod.env.example                  # Azure 部署与服务令牌占位
+│   │   │   └── test.env.example                  # 隔离测试配置样例
+│   │   ├── core/                                 # 跨模块基础能力
+│   │   │   ├── __init__.py                       # 声明 Python 包
+│   │   │   ├── config.py                         # 环境选择、配置合并与生产校验
+│   │   │   └── observability.py                  # 服务鉴权、请求 ID 与结构化日志
+│   │   ├── domain/                               # 不依赖 Agno 的业务规则
+│   │   │   ├── __init__.py                       # 声明 Python 包
+│   │   │   ├── brief.py                          # 离线摘要和行动项提取
+│   │   │   └── triage.py                         # 离线关键词、优先级与建议
+│   │   ├── infrastructure/                       # 本机与外部模型适配
+│   │   │   ├── __init__.py                       # 声明 Python 包
+│   │   │   ├── local.py                          # Agno 本地模型及流式分片
+│   │   │   └── models.py                         # local / Azure 模型选择与客户端参数
+│   │   ├── main.py                               # Python 模块入口与 Uvicorn 启动
+│   │   ├── prompts/                              # 人工可审阅的 Agent 指令
+│   │   │   ├── brief.md                          # 简报提取指令
+│   │   │   └── triage.md                         # 分诊分类、处理组和等级约定
+│   │   ├── resources/                            # 非敏感应用参数
+│   │   │   ├── application-dev.yml               # 开发环境覆盖项
+│   │   │   ├── application-prod.yml              # 生产环境覆盖项
+│   │   │   ├── application-test.yml              # 测试环境覆盖项
+│   │   │   └── application.yml                   # 所有环境的默认值
+│   │   ├── schemas/                              # Pydantic 输入与结构化输出
+│   │   │   ├── __init__.py                       # 声明 Python 包
+│   │   │   ├── brief.py                          # 简报请求、标题、摘要和行动项
+│   │   │   ├── common.py                         # 共用正文长度和业务 ID 校验
+│   │   │   └── triage.py                         # 工单请求、分类、处理组和输出校验
+│   │   └── services/                             # 业务用例与模型调用
+│   │       ├── __init__.py                       # 声明 Python 包
+│   │       └── runs.py                           # 执行、状态、类型校验、耗时和错误映射
+│   ├── pyproject.toml                            # Python 依赖、pytest、Ruff 与 Black 配置
+│   ├── requirements.txt                          # 镜像使用的锁定运行依赖
+│   ├── tests/                                    # 定向后端验证
+│   │   ├── conftest.py                           # 隔离配置与异步 HTTP 客户端
+│   │   ├── test_agent.py                         # 简报规则和真实 Agno 调用
+│   │   ├── test_azure.py                         # Azure SDK 模拟传输与生产探测
+│   │   ├── test_config.py                        # 环境覆盖、隔离与失败策略
+│   │   ├── test_http.py                          # 简报 API、鉴权、日志和流式兼容
+│   │   ├── test_triage.py                        # 工单规则、结构和 Agno 运行
+│   │   ├── test_triage_api.py                    # 分诊 JSON、原生、AG-UI 与异常路径
+│   │   └── test_ui_assets.py                     # 构建页面、重定向与分块检查
+│   └── uv.lock                                   # uv 完整依赖锁
+├── frontend/                                     # React 与 npm 工程
+│   ├── .env.example                              # Vite 本机 API 代理目标样例
+│   ├── .nvmrc                                    # Node.js 22 系列选择
+│   ├── AGENTS.md                                 # TypeScript 与 Ant Design 6 开发规范
+│   ├── README.md                                 # 前端分包、调试和联调说明
+│   ├── index.html                                # Vite HTML 入口
+│   ├── package-lock.json                         # npm 跨平台依赖锁
+│   ├── package.json                              # 前端依赖与运行脚本
+│   ├── src/                                      # 前端源码
+│   │   ├── api/                                  # 网络与协议
+│   │   │   ├── client.ts                         # 请求头、令牌、状态码与请求 ID
+│   │   │   ├── protocol.ts                       # 请求体、健康响应和传输类型
+│   │   │   └── stream.ts                         # UTF-8、SSE 拆帧和完成标记
+│   │   ├── app/                                  # 应用级配置
+│   │   │   ├── App.tsx                           # 中文 ConfigProvider 与 App 上下文
+│   │   │   └── theme.ts                          # Ant Design 6 主题 token
+│   │   ├── components/                           # 跨 Agent 的界面组件
+│   │   │   ├── ActionList.tsx                    # 步骤与行动项列表
+│   │   │   ├── Connection.tsx                    # 环境、重连和 API 文档入口
+│   │   │   ├── OutputPanel.tsx                   # 预览、JSON、事件、耗时和请求 ID
+│   │   │   └── RequestExample.tsx                # 按协议展示可复制的示例请求体
+│   │   ├── features/                             # 按 Agent 分包
+│   │   │   ├── agents.ts                         # Agent 列表与顺序
+│   │   │   ├── brief/                            # 会议简报
+│   │   │   │   ├── contract.ts                   # 简报输出 Zod 契约
+│   │   │   │   └── index.tsx                     # 简报元数据、示例和结果组件
+│   │   │   ├── defineAgent.tsx                   # 绑定接口、校验器与类型化结果组件
+│   │   │   └── triage/                           # 工单分诊
+│   │   │       ├── contract.ts                   # 分类、等级与处理组一致性校验
+│   │   │       └── index.tsx                     # 工单元数据、示例与分诊结果组件
+│   │   ├── hooks/                                # 请求生命周期和状态
+│   │   │   ├── useAgentRun.ts                    # 运行、取消、迟到响应隔离及耗时
+│   │   │   └── useHealth.ts                      # 连接检查和重试
+│   │   ├── main.tsx                              # React 根节点与样式入口
+│   │   ├── pages/                                # 页面编排
+│   │   │   └── Workbench.tsx                     # 调试台选择器、输入、运行和结果区
+│   │   └── styles/                               # 布局样式
+│   │       └── workbench.css                     # 桌面、窄屏、长文本与结果视图
+│   ├── tests/                                    # 前端定向验证
+│   │   ├── Workbench.live.test.tsx               # React 组件与本机真实服务联调
+│   │   ├── Workbench.test.tsx                    # 草稿、令牌、取消和异常交互
+│   │   ├── contracts.test.ts                     # 接口形状和前端契约
+│   │   ├── dom.ts                                # jsdom 布局 API 适配
+│   │   └── stream.test.ts                        # 分片边界和流式错误
+│   ├── tsconfig.json                             # 严格类型与编译范围
+│   └── vite.config.ts                            # 基路径、代理、构建分块与 Vitest 配置
+├── deploy/                                       # 容器部署配置
+│   ├── entrypoint.sh                             # AgentOS 和 Nginx 进程管理
+│   └── nginx.conf                                # 静态文件、缓存、同源代理与 SSE
+├── examples/                                     # 可复现实操示例
+│   └── triage/                                   # VPN 分类需求的两个开发阶段
+│       ├── 01-tests.patch                        # 增加会失败的前后端用例
+│       └── 02-implementation.patch               # 补齐规则、指令、前端契约与示例
+├── documents/                                    # 团队开发文档
+│   ├── Agent开发操作手册.md                      # 工单分诊从克隆到部署与回退的完整练习
+│   ├── README.md                                 # 当前规范和历史材料索引
+│   └── archive/                                  # 原始资料，仅供追溯
+│       ├── 协作规范原稿.md                       # 历史原稿
+│       ├── 技术要求规范-代码结构.md              # 历史原稿
+│       ├── 技术要求规范-功能要求.md              # 历史原稿
+│       ├── 技术要求规范-完整版.md                # 历史原稿
+│       ├── 技术要求规范-技术规约简版.md          # 历史原稿
+│       └── 技术要求规范-技术选项.md              # 历史原稿
+├── scripts/                                      # 开发与交付辅助工具
+│   ├── new_service.py                            # 按源码白名单创建独立服务
+│   ├── smoke.py                                  # 本机双 Agent、页面和 VPN 冒烟
+│   └── tests/                                    # 脚本回归检查
+│       ├── test_build.py                         # 构建失败、导出失败与成功替换
+│       └── test_template.py                      # 模板复制范围、命名和防覆盖
+├── Dockerfile                                    # Node 构建阶段及 Python 运行镜像
+├── compose.yaml                                  # 服务编排、环境文件与宿主端口
+├── build_.sh                                     # 构建镜像并原子替换离线归档
+├── .dockerignore                                 # 镜像构建白名单，排除凭据与本机依赖
+├── .gitattributes                                # 跨平台文本与 LF 换行约定
+└── .gitignore                                    # 本机配置、缓存、虚拟环境和归档排除规则
 ```
 
-生成业务副本后，`zhonghang-service/agent-<业务名>-service/` 还会包含一份独立的 `compose.yaml`。虚拟环境、真实环境文件、构建产物和缓存不属于交付源码。
+## 本机生成，不入版本库
+
+| 目录或文件 | 来源 |
+| --- | --- |
+| `backend/.venv/` | `uv sync --locked` |
+| `backend/app/config/*.env`、`frontend/.env` | 从样例创建的本地配置 |
+| `frontend/node_modules/`、`frontend/dist/` | `npm ci`、`npm run build` |
+| `dist/` 与 `*.tar` | 源码交付 ZIP、校验值与离线镜像 |
+
+`scripts/new_service.py` 可额外在 `services/agent-<名称>-service/` 生成独立工程。生成内容由使用者决定如何纳入后续版本管理。

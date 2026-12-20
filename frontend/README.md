@@ -1,0 +1,48 @@
+# 前端分包与调试入口
+
+从仓库根执行 `cd frontend`，使用 Node.js 22.22.2 以上的 22.x 或 24.15 以上的 24.x。先按[后端说明](../backend/README.md)启动本地服务，再运行以下命令。
+
+```sh
+npm ci
+npm run dev
+```
+
+打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。
+
+## 从点击到展示
+
+| 层 | 入口 | 适合修改的内容 |
+| --- | --- | --- |
+| 启动与主题 | [main.tsx](src/main.tsx)、[app/](src/app) | React 根节点、Ant Design 6 的中文区域和主题 |
+| 页面 | [pages/Workbench.tsx](src/pages/Workbench.tsx) | Agent 切换、输入草稿、运行方式、快捷键和提交 |
+| 业务包 | [features/triage/](src/features/triage)、[features/brief/](src/features/brief) | 每个 Agent 的示例、地址、Zod 输出约定和独立结果组件 |
+| 注册 | [features/agents.ts](src/features/agents.ts)、[features/defineAgent.tsx](src/features/defineAgent.tsx) | 选择器顺序、把校验后的值交给业务组件 |
+| 请求状态 | [hooks/](src/hooks) | 健康检查、运行与取消、迟到响应隔离、错误及耗时 |
+| 网络 | [api/](src/api) | `protocol.ts` 组织请求，`client.ts` 发送请求，`stream.ts` 处理 SSE |
+| 共用视图 | [components/](src/components) | 连接状态、接口示例、输出选项卡、行动列表 |
+| 页面样式 | [styles/workbench.css](src/styles/workbench.css) | 响应式布局、长文本与业务结果样式 |
+| 测试 | [tests/](tests) | 流式字节边界、服务契约、组件交互及真实后端联调 |
+
+新增 Agent 时可参考 `features/triage/`。在 `contract.ts` 声明严格的 Zod 结构，`index.tsx` 用 `defineAgent` 绑定展示组件和两个 URL，再将导出对象加入 `features/agents.ts`。共用调试台会自动生成入口。只改某个 Agent 的结果展示时，无需修改通用网络层。
+
+## 定向检查
+
+```sh
+npm test -- tests/contracts.test.ts
+npm test -- tests/Workbench.test.tsx
+npm run build
+```
+
+`npm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `npm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
+
+真实联调需指定正在运行的本机端口，并让服务使用免令牌的 local 模型。
+
+```powershell
+$env:AGENT_TEST_PORT = "5173"
+npm test -- tests/Workbench.live.test.tsx
+Remove-Item Env:AGENT_TEST_PORT
+```
+
+Bash 可执行 `AGENT_TEST_PORT=5173 npm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
+
+[Ant Design 专用规范](AGENTS.md) · [开发操作手册](../documents/Agent开发操作手册.md) · [项目文件树](../PROJECT_TREE.md)
