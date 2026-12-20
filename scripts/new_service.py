@@ -14,7 +14,7 @@ else:
     import check_boundaries
 
 ROOT = Path(__file__).resolve().parents[1]
-# 不遍历仓库根或虚拟环境，避免把开发机日志、凭据和构建产物带入新项目。
+# 文档和钩子逐个列出，避免把本机资料或个人配置带入新项目。
 FILES = (
     "AGENTS.md",
     "README.md",
@@ -61,7 +61,6 @@ FILES = (
     "documents/README.md",
     "documents/Agent开发操作手册.md",
     "documents/Docker打包准则.md",
-    "documents/archive/*.md",
     "examples/triage/*.patch",
     "scripts/new_service.py",
     "scripts/check_boundaries.py",

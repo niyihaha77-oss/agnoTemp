@@ -1,11 +1,20 @@
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.new_service import ROOT, create_service, sources
+
+LOCAL_ONLY = (
+    "documents/archive/notes.md",
+    "documents/archive/drafts/outline.txt",
+    ".codex/config.toml",
+    ".codex/local/state.json",
+    ".githooks/pre-push",
+)
 
 
 class TemplateTest(unittest.TestCase):
@@ -29,6 +38,29 @@ class TemplateTest(unittest.TestCase):
             prompt.assert_called_once_with(["violation"], "生成 services/agent-review-service/")
             self.assertEqual(list(root.iterdir()), [])
 
+    @unittest.skipUnless(shutil.which("git"), "需要 Git 检查忽略规则")
+    def test_git_ignores_local_files_but_keeps_team_hooks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shutil.copy(ROOT / ".gitignore", root)
+            subprocess.run(["git", "init", "--quiet"], cwd=root, check=True, timeout=10)
+            paths = [
+                *LOCAL_ONLY,
+                ".codex/hooks.json",
+                ".githooks/pre-commit",
+                "documents/README.md",
+            ]
+            # 只验证项目的规则，避免开发机的全局忽略清单影响结果。
+            result = subprocess.run(
+                ["git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "--", *paths],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=10,
+            )
+            self.assertCountEqual(result.stdout.splitlines(), LOCAL_ONLY)
+
     def test_standalone_copy_omits_local_data_and_rejects_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
@@ -37,6 +69,7 @@ class TemplateTest(unittest.TestCase):
                 copy.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy(source, copy)
             private = [
+                *LOCAL_ONLY,
                 "backend/app/config/dev.env",
                 "backend/.venv/ignore.py",
                 "frontend/.env.local",
@@ -50,6 +83,7 @@ class TemplateTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("test-only", encoding="utf-8")
             service = create_service("data-check", root)
+            self.assertFalse((service / "documents/archive").exists())
             for name in private:
                 self.assertFalse((service / name).exists(), name)
             for name in (

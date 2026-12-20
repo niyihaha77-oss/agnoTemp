@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 平台验收 | [integration/](integration/) | 两个 Agent 注册、HTTP 与 AG-UI 内容一致、部署页面和静态资源 |
 | 镜像交付 | [packaging/](packaging/) | 构建中止、保留旧包、legacy 目录、逐层校验、损坏归档 |
-| 服务模板 | [scaffold/](scaffold/) | 复制清单、名称替换、隐私文件排除与拒绝覆盖 |
+| 服务模板 | [scaffold/](scaffold/) | Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
 | 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
 | 后端 | [backend/tests/](../backend/tests/) | pytest 用例、服务夹具、模型模拟、HTTP 和页面集成 |
 | 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约与 React 交互 |

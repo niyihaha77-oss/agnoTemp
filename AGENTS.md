@@ -16,13 +16,14 @@
 2. 常规业务在当前服务中按 Agent 分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。
 3. 跨端任务先约定 Agent ID、JSON 路由、AG-UI 路由、输入输出字段及错误语义。由一位成员合并配置和锁文件。按可回退的变更安排提交。
 4. 新增外部依赖前核对锁定版本和调用方式。Python 或 Agno 升级需单独评估兼容性、流式事件和模型行为，并取得项目负责人确认。
-5. `documents/archive/` 是历史资料。当前规范由三层 AGENTS、README 与可执行测试共同维护。历史资料中的其他前端选型不用于新代码。
+5. 技术约定以根目录和两端的 AGENTS、README 与可执行测试为准。README 只描述当前项目的配置、接口和使用方法。
 
 ## 交付边界
 
 - 后端运行 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html`、`/api/briefs`、`/agui` 可用。
 - 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册和练习补丁。
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
+- 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 修改目录或入口时更新 [PROJECT_TREE.md](PROJECT_TREE.md)、两端分包说明、Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。
 

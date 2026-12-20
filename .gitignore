@@ -8,6 +8,13 @@
 *.pem
 *.key
 
+# Local reference material and personal tool settings
+/documents/archive/
+**/.codex/*
+!/.codex/hooks.json
+**/.githooks/*
+!/.githooks/pre-commit
+
 # Python and tools
 .venv/
 __pycache__/

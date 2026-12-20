@@ -447,7 +447,7 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 | 修改调试台交互 | frontend · `npm test -- tests/Workbench.test.tsx` | 令牌、取消、快捷键、错误、草稿、事件 |
 | 修改镜像脚本 | 根目录 · `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive` | 构建失败跳过导出，验证 legacy 格式与旧包保留 |
 | 修改边界检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.governance.test_boundaries` | 拒绝、超时、无交互、跨目录移动和单次批准 |
-| 修改独立服务生成 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_template` | 三处测试目录和钩子都在新副本，凭据与依赖均排除 |
+| 修改独立服务生成或忽略规则 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_template` | 新副本包含三处测试目录和两个团队钩子，排除本机资料、个人配置、凭据与已安装的依赖 |
 
 失败时记录命令、文件、用例名和请求 ID。先复现失败点，再定点修改并复验对应文件。只因依赖关系明确时扩大范围，保留原始断言与超时。
 
@@ -571,4 +571,4 @@ git status --short
 | 联调用例显示 skipped | 设置 `AGENT_TEST_PORT` 后在同一终端执行，确认这是本机免令牌 local 服务 |
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 
-完成后回到[技术规范](../README.md)与[文件树](../PROJECT_TREE.md)。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。副本会复制源码、依赖锁、样例、测试、文档和部署脚本，不携带本机配置或缓存。
+完成后回到[技术规范](../README.md)与[文件树](../PROJECT_TREE.md)。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。
