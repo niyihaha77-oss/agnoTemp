@@ -22,6 +22,14 @@ def find_bash() -> str | None:
 
 
 BASH = find_bash()
+MOVE = """#!/bin/bash
+set -eu
+case "$FAIL:${!#}" in
+    publish-tar:*.tar|publish-report:*.verification.json)
+        exit 18 ;;
+esac
+exec "$REAL_MV" "$@"
+"""
 DOCKER = """#!/bin/bash
 set -eu
 case "$1" in
@@ -81,7 +89,7 @@ esac
 
 @unittest.skipUnless(BASH, "需要 Bash，Windows 可使用 Git Bash")
 class BuildTest(unittest.TestCase):
-    def run_script(self, stage: str, expected: int, calls: list[str]):
+    def run_script(self, stage: str, expected: int, calls: list[str], *, existing=True):
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             project = work / "project with spaces"
@@ -95,7 +103,8 @@ class BuildTest(unittest.TestCase):
                 if line.startswith("archive=")
             )
             archive = project / name
-            archive.write_text("previous archive", encoding="utf-8")
+            if existing:
+                archive.write_text("previous archive", encoding="utf-8")
             fake = work / "bin/docker"
             fake.parent.mkdir()
             fake.write_text(DOCKER, encoding="utf-8", newline="\n")
@@ -103,17 +112,22 @@ class BuildTest(unittest.TestCase):
             packer = work / "bin/fake-packer"
             packer.write_text(PACKER, encoding="utf-8", newline="\n")
             packer.chmod(0o755)
+            move = work / "bin/mv"
+            move.write_text(MOVE, encoding="utf-8", newline="\n")
+            move.chmod(0o755)
             (project / "calls").touch()
             checksum = project / f"{name}.sha256"
             report = project / f"{name}.verification.json"
-            for path in (checksum, report):
-                path.write_text("previous", encoding="utf-8")
+            if existing:
+                for path in (checksum, report):
+                    path.write_text("previous", encoding="utf-8")
             completed = subprocess.run(
                 [
                     BASH,
                     "--noprofile",
                     "--norc",
                     "-c",
+                    'export REAL_MV="$(command -v mv)"; '
                     'export PATH="$PWD/bin:$PATH"; '
                     '[[ "$(command -v docker)" == "$PWD/bin/docker" ]] || exit 99; '
                     'bash "project with spaces/build_.sh"',
@@ -127,6 +141,10 @@ class BuildTest(unittest.TestCase):
             )
             self.assertEqual(completed.returncode, expected, completed.stderr)
             self.assertEqual((project / "calls").read_text().splitlines(), calls)
+            if not existing:
+                self.assertEqual(list(project.glob(f"{name}*")), [])
+                self.assertEqual(list(project.glob(f".{name}.*")), [])
+                return
             self.assertEqual(
                 archive.read_text(encoding="utf-8").strip(),
                 "previous archive" if stage else "new archive",
@@ -158,3 +176,11 @@ class BuildTest(unittest.TestCase):
 
     def test_load_id_mismatch_preserves_archive(self):
         self.run_script("mismatch", 1, ["build", "save"])
+
+    def test_failed_publication_restores_previous_trio(self):
+        for stage in ("publish-report", "publish-tar"):
+            with self.subTest(stage=stage):
+                self.run_script(stage, 18, ["build", "save"])
+
+    def test_first_publication_failure_leaves_no_sidecars(self):
+        self.run_script("publish-tar", 18, ["build", "save"], existing=False)

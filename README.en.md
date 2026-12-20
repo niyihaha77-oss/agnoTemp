@@ -4,9 +4,9 @@ The [Chinese technical guide](README.md) is the primary reference. The [hands-on
 
 ## Start with Docker
 
+Follow [source setup](README.md#获取源码) first. Run the following commands at the project root.
+
 ```sh
-git clone https://github.com/zhouyuanxinand/agnoTemp.git
-cd agnoTemp
 docker compose config --quiet
 docker compose up --build --wait --wait-timeout 100
 ```
@@ -43,6 +43,7 @@ The [Vite app](http://127.0.0.1:5173/home/) proxies requests to [AgentOS](http:/
 | UI | React 19, TypeScript, Ant Design 6, Zod, Vite | `frontend/src/pages/Workbench.tsx`, `frontend/src/features/` |
 | Deployment | Docker, Nginx, Bash supervisor | `Dockerfile`, `compose.yaml`, `deploy/` |
 | Exercise | Add VPN routing to ticket triage | `examples/triage/01-tests.patch` and `examples/triage/02-implementation.patch` |
+| New agent | Build a document summary agent on a separate branch | [Step-by-step guide](documents/从零开发文档摘要Agent.md) and [patches](examples/summary/) |
 
 ## Interfaces and environments
 
@@ -71,4 +72,4 @@ Read the [test package guide](tests/README.md) before enabling the repository's 
 
 ## Offline image
 
-Run `bash build_.sh dist` with Docker, Bash and Python 3.13. The upload platform requires a Docker server version of at least 1.11.2 and a legacy Docker archive with `manifest.json` at its root. Use a current Docker installation for the multi-stage build. Upload only `dist/agno-starter.tar`. Keep the SHA-256 checksum and verification report locally. See the [packaging guide](documents/Docker打包准则.md) for verification steps.
+Use Docker, Bash, uv and Python 3.13. Follow the [packaging guide](documents/Docker打包准则.md) to build the image and verify its ID. Stop on any failure. A previous archive may still exist. The upload platform requires Docker Server 1.11.2 or newer and a legacy Docker archive with `manifest.json` at its root. Use a current Docker installation for the multi-stage build. Upload only `dist/agno-starter.tar` after verification. Keep the SHA-256 checksum and verification report locally.

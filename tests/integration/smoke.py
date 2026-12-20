@@ -44,8 +44,13 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
             if response.headers.get_content_type() != "text/event-stream":
                 raise RuntimeError("AG-UI 未返回事件流")
             events = [json.loads(line[5:]) for line in response if line.startswith(b"data:")]
-        if not events or events[0]["type"] != "RUN_STARTED" or events[-1]["type"] != "RUN_FINISHED":
+        types = [event.get("type") for event in events]
+        if "RUN_ERROR" in types:
+            raise RuntimeError("AG-UI 返回 RUN_ERROR，请查看服务端请求日志")
+        if not events or types[0] != "RUN_STARTED" or types[-1] != "RUN_FINISHED":
             raise RuntimeError("事件流缺少开始或完成标志")
+        if types.count("RUN_STARTED") != 1 or types.count("RUN_FINISHED") != 1:
+            raise RuntimeError("事件流包含重复的开始或完成标志")
         if events[-1]["runId"] != payload["runId"]:
             raise RuntimeError("流式响应 runId 不匹配")
         deltas = [event["delta"] for event in events if event["type"] == "TEXT_MESSAGE_CONTENT"]
@@ -69,14 +74,19 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
             if not response.headers.get("X-Correlation-ID"):
                 raise RuntimeError("缺少 X-Correlation-ID")
             result = json.load(response)
+        steps = result.get("next_steps")
         if (
             result.get("category") != category
             or result.get("priority") != priority
             or result.get("team") != team
             or result.get("summary") != text
-            or not result.get("next_steps")
+            or not isinstance(steps, list)
+            or len(steps) != (2 if priority == "P1" else 1)
+            or not all(isinstance(step, str) and step.strip() for step in steps)
         ):
             raise RuntimeError(f"工单未按预期分诊为 {category} · {priority} · {team}")
+        if category == "网络连接" and not any(re.search(r"VPN\s*网关", step) for step in steps):
+            raise RuntimeError("VPN 工单缺少 VPN 网关排查建议")
         count = compare_stream("/api/triage/agui", text, result)
         print(f"通过 · triage · {category} · {priority} · {team} · {count} 个分片与 JSON 一致")
 

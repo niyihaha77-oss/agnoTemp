@@ -1,6 +1,13 @@
 # Agent 开发操作手册
 
-**面向第一次拉取仓库的前端、后端和联调成员。** 本文以 `triage` 工单分诊助手为例，先跑通一个可工作的 Agent，再完成一项真实的跨端需求。所有示例使用合成文本，不需要 Azure 账号，不创建真实工单。
+**面向第一次拉取仓库的前端、后端和联调成员。** 示例使用合成文本，不需要 Azure 账号，不创建真实工单。按目标选择一条练习路径。
+
+| 目标 | 路径 | 验收 |
+| --- | --- | --- |
+| 从零开发新 Agent | [文档摘要 Agent 完整操作手册](从零开发文档摘要Agent.md)，使用 `practice/summary` 分支 | 新增三种调用入口、调试台组件和三个 Agent 的联调检查 |
+| 扩展已有 Agent | 本文以 `triage` 工单分诊助手为例，使用 `practice/triage-vpn` 分支 | 新增 VPN 分类，保持两个 Agent 的现有接口 |
+
+两条练习分别从干净的 `main` 开始，各自使用同名目录下的两份补丁。只需跑通基线时，阅读本文第 1 至 3 节。
 
 [技术规范](../README.md) · [项目文件树](../README.md#项目文件树) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md) · [平台测试](../tests/README.md) · [Docker 打包准则](Docker打包准则.md)
 
@@ -26,10 +33,10 @@
 
 | 工具 | 用途 | 本次使用的版本或条件 |
 | --- | --- | --- |
-| Git | 克隆、分支及练习补丁 | 能运行 `git switch` 和 `git apply` |
+| Git | 克隆、分支、钩子及练习补丁 | 2.36 及以上，支持 `git hook run` |
 | uv、Python | 运行后端、生成独立服务和冒烟 | uv 0.11.25，Python 3.13.14。项目允许 3.13.x |
 | Node.js、npm | 前端安装、开发、测试、生产构建 | Node 22.23.2，npm 10.9.8。支持 22.22.2 以上的 22.x 或 24.15 以上的 24.x |
-| Docker 与 Compose | 本地部署验证 | Docker 守护进程可用，Compose 支持 `--wait` 与可选 `env_file` |
+| Docker 与 Compose | 本地部署验证 | Docker 守护进程可用，Compose 2.24.0 及以上，支持 `--wait` 与可选 `env_file` |
 | Bash | 仅离线归档和脚本测试需要 | Windows 可用 Git Bash，容器内使用 Bash |
 
 已有 Docker、只想体验的成员可先用[根目录快速启动](../README.md)。做代码练习时要有 Git、uv、Node 和 npm。首次安装需要访问 Python、npm 与 Docker 镜像源或团队镜像。依赖安装后，`local` 模型在本机运行。
@@ -46,19 +53,17 @@ docker compose version
 
 如果机器尚未安装工具，可从 [Git](https://git-scm.com/downloads)、[uv](https://docs.astral.sh/uv/getting-started/installation/)、[Node.js](https://nodejs.org/en/download) 和 [Docker](https://docs.docker.com/get-started/get-docker/) 的安装入口选择所在平台。Windows 推荐 PowerShell 7，中文请求在 Windows PowerShell 5.1 下使用后文的 UTF-8 字节写法。
 
-### 1.2 克隆、确认版本、建立分支
+### 1.2 获取源码与建立分支
 
-在你存放代码的父目录运行以下命令。
+在存放代码的父目录按 [README 的获取源码步骤](../README.md#获取源码)操作。已有工作副本时，先确认分支、未提交修改和团队的更新方式。需要干净练习环境时，请使用独立目录。以下命令从已有初始提交的项目根目录执行。
 
 ```sh
-git clone --branch main https://github.com/zhouyuanxinand/agnoTemp.git
-cd agnoTemp
 git status --short --branch
 git log -1 --oneline
 git switch -c practice/triage-vpn
 ```
 
-第一次克隆应看到 `main...origin/main` 且没有本地变更。记录 `git log` 显示的提交号，便于排查版本差异。已经有工作副本时，先确认分支、未提交修改和团队的更新方式。需要干净练习环境时，可用独立目录克隆，不要覆盖原有工作。
+首次克隆应看到 `main...origin/main` 且没有本地变更。新建的独立仓库未关联远端时只显示 `main`。记录 `git log` 显示的提交号，便于排查版本差异。
 
 **下文所有命令块都从仓库根开始，除非明确写了别的目录。** 多个终端分别打开根目录。若上一步使用过 `cd backend` 或 `cd frontend`，下一步先执行 `cd ..` 回到根目录。命令标明 PowerShell 或 Bash 时选择与你的终端匹配的一组。
 
@@ -260,7 +265,7 @@ async def classify(request: TriageRequest) -> Triage:
 3. [features/agents.ts](../frontend/src/features/agents.ts) 控制选择器顺序。新 Agent 在这里注册。修改现有分类无需新增菜单。
 4. [useAgentRun.ts](../frontend/src/hooks/useAgentRun.ts) 控制请求、取消与迟到响应。`api/stream.ts` 解析 UTF-8 和 SSE，`OutputPanel.tsx` 提供预览、JSON 和事件视图。页面不存储令牌，不把模型内容当 HTML 执行。
 
-新增第三个 Agent 时，沿用这四节的顺序，换成自己的 ID、输出模型、规则、提示词与地址。对照 [Agno AG-UI](https://docs.agno.com/agent-os/interfaces/ag-ui/introduction)、[Agno 结构输出](https://docs.agno.com/faq/structured-outputs)、[React TypeScript](https://react.dev/learn/typescript) 和 [Ant Design 配合 Vite](https://ant.design/docs/react/use-with-vite-cn/) 的官方说明，同时核对已安装版本的类型和行为。
+新增第三个 Agent 时，按[从零开发文档摘要 Agent](从零开发文档摘要Agent.md)分步实现和验证。对照 [Agno AG-UI](https://docs.agno.com/agent-os/interfaces/ag-ui/introduction)、[Agno 结构输出](https://docs.agno.com/faq/structured-outputs)、[React TypeScript](https://react.dev/learn/typescript) 和 [Ant Design 配合 Vite](https://ant.design/docs/react/use-with-vite-cn/) 的官方说明，同时核对已安装版本的类型和行为。
 
 ## 5. 开发练习 · 新增网络连接分类
 
@@ -448,6 +453,7 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 | 修改镜像脚本 | 根目录 · `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive` | 构建失败跳过导出，验证 legacy 格式与旧包保留 |
 | 修改边界检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.governance.test_boundaries` | 拒绝、超时、无交互、跨目录移动和单次批准 |
 | 修改独立服务生成或忽略规则 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_template` | 新副本包含三处测试目录和两个团队钩子，排除本机资料、个人配置、凭据与已安装的依赖 |
+| 修改冒烟检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.integration.test_smoke` | 流式错误、重复标志或缺少 VPN 网关建议时不能通过 |
 
 失败时记录命令、文件、用例名和请求 ID。先复现失败点，再定点修改并复验对应文件。只因依赖关系明确时扩大范围，保留原始断言与超时。
 
@@ -498,19 +504,21 @@ Nginx 和 AgentOS 由 `deploy/entrypoint.sh` 管理。任一主进程意外退�
 
 在装有 Docker、uv 和 Python 3.13 的构建机使用 Bash 或 Git Bash。当前上传平台要求制作端 Docker Server ≥ 1.11.2、标准 legacy Docker archive、顶层含 `manifest.json`。本项目的多阶段构建使用现代 Docker 环境。用户指定新打包方式时，按[打包准则](Docker打包准则.md)切换方法并更新验证条件。
 
+在项目根目录整段执行。`&&` 使任一步失败后停止，最后一步会将本地构建的镜像 ID 与 TAR 中的镜像 ID 比对。
+
 ```bash
-bash build_.sh dist
-uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest
-docker image inspect agno-starter:latest --format '{{.Id}}'
+bash build_.sh dist &&
+image_id=$(docker image inspect agno-starter:latest --format '{{.Id}}') &&
+uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest --image-id "$image_id"
 ```
 
-构建、导出、转换、逐层验证和回灌比对成功后才能替换 `dist/agno-starter.tar`。只上传这个 TAR。保留同目录下的 `agno-starter.tar.sha256` 和 `agno-starter.tar.verification.json`，交接时记录 Git 提交号，核对镜像 ID、目标架构和校验值。失败时不要把旧包当作新版本。服务生成器创建的独立副本使用自己的镜像和归档名称。
+整段命令退出码为 0 且最终报告显示 `"validation": "passed"` 后，只上传 `dist/agno-starter.tar`。保留同目录下的 `agno-starter.tar.sha256` 和 `agno-starter.tar.verification.json`，交接时记录 Git 提交号，核对镜像 ID、目标架构和校验值。任何一步失败均停止交付，磁盘上可能保留了旧包。处理方法见[打包准则](Docker打包准则.md)。
 
 在兼容 `linux/amd64` 的目标机器进入存放 TAR 的目录，核对摘要后在另一个本地端口验证离线镜像。若有同名旧镜像需保留，先为其单独打标签。
 
-```sh
-docker load -i agno-starter.tar
-docker run -d --name agno-training-offline -p 127.0.0.1:18779:80 -e SPRING_PROFILES_ACTIVE=dev agno-starter:latest
+```bash
+docker load -i agno-starter.tar &&
+docker run -d --name agno-training-offline -p 127.0.0.1:18779:80 -e SPRING_PROFILES_ACTIVE=dev agno-starter:latest &&
 docker inspect --format '{{.State.Health.Status}}' agno-training-offline
 ```
 

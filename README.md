@@ -4,18 +4,45 @@
 
 示例默认使用本地规则模型，无需云端密钥。首次安装依赖需要网络或本地缓存。
 
-[开发操作手册](documents/Agent开发操作手册.md) · [项目文件树](#项目文件树) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
+[开发操作手册](documents/Agent开发操作手册.md) · [从零开发新 Agent](documents/从零开发文档摘要Agent.md) · [项目文件树](#项目文件树) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
 
 ## 1. 拉取与启动
 
+### 获取源码
+
 ```sh
-git clone https://github.com/zhouyuanxinand/agnoTemp.git
+git clone --branch main https://github.com/zhouyuanxinand/agnoTemp.git
 cd agnoTemp
 ```
 
+使用 ZIP 开发包时，先核对配套的 SHA-256，解压后进入 `agnoTemp/` 即可启动。ZIP 不含 Git 历史，做分支练习前先按下方步骤建立本地仓库。
+
+<details>
+<summary>从源码目录建立独立 Git 仓库（已克隆项目跳过）</summary>
+
+将完整源码目录（含隐藏文件）放在其他 Git 工作区之外。从源码根目录执行，使用 Git 2.36 及以上版本，并确认已配置提交身份。
+
+```sh
+git init -b main
+git status --short --untracked-files=all
+```
+
+Linux 或 macOS 解压后如丢失可执行权限，先执行 `chmod +x .githooks/pre-commit build_.sh deploy/entrypoint.sh`。按[测试工作包说明](tests/README.md)审阅并启用钩子。确认文件清单中只有源码、文档和示例配置后再暂存。以下命令也会为 Windows 首次建库记录脚本的可执行权限。
+
+```sh
+git add -- .
+git update-index --chmod=+x .githooks/pre-commit build_.sh deploy/entrypoint.sh
+git diff --cached --check
+git diff --cached --stat
+```
+
+确认检查通过且没有真实配置、凭据或构建产物后，执行 `git commit -m "Initial project"`。本地练习不需要配置远端。
+
+</details>
+
 ### Docker 快速启动
 
-需要 Docker 和支持 `env_file.required` 的 Compose。以下命令在仓库根执行。
+需要 Docker 和 Compose 2.24.0 及以上。以下命令在仓库根执行。
 
 ```sh
 docker compose config --quiet
@@ -74,10 +101,11 @@ agnoTemp/
 ├── tests/              跨端联调、打包、脚手架与测试隔离检查
 ├── deploy/             Nginx 配置与容器启动入口
 ├── scripts/            独立服务生成、边界检查与镜像归档
-├── examples/triage/    工单分诊练习补丁
+├── examples/           summary 新建 Agent，triage 扩展工单分类
 ├── documents/          开发操作手册与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
+├── .github/workflows/  推送与合并请求的测试边界检查
 ├── AGENTS.md           跨端协作规范
 ├── README.md           技术规范与启动说明
 ├── Dockerfile          镜像构建
@@ -149,7 +177,9 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 
 ## 5. 开发和交付
 
-常规扩展按业务分别修改 `backend/app/` 和 `frontend/src/features/<id>/`。需要独立部署单元时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，得到 `services/agent-data-review-service/`。它带有自己的前后端、配置样例、文档和部署文件，重名会中止。
+首次开发可在独立分支完成[文档摘要 Agent](documents/从零开发文档摘要Agent.md)，从定义输出到注册三个接口、接入调试台、容器验收和回退。修改已有 Agent 可参考[工单分诊练习](documents/Agent开发操作手册.md)。两条练习分别从干净的主分支开始。
+
+常规扩展按业务分别修改 `backend/app/` 和 `frontend/src/features/<id>/`。需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。生成的 `services/agent-data-review-service/` 包含两端源码、配置样例、文档和部署文件，重名会中止。按副本 README 建立独立仓库，打包和验包使用副本中的名称。
 
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |
@@ -160,8 +190,9 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 | 生产前端构建 | `frontend` | `npm run build` |
 | 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
 | 测试边界检查 | 根目录 | `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog` |
+| 冒烟判定回归 | 根目录 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke` |
 | 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run --python 3.13 python -m tests smoke --check-page` |
 | 平台联调 | 根目录 | 安装前端依赖并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page` |
-| 离线镜像归档 | 根目录 | 在 Bash 执行 `bash build_.sh dist`，只上传 `dist/agno-starter.tar` |
+| 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
 离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。

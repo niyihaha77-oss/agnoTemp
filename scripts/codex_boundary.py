@@ -49,11 +49,24 @@ def inspect_write(cwd: Path, target: str, content: str, source: str = "") -> str
 def patch_problems(cwd: Path, command: str) -> list[str]:
     problems = []
     target = source = ""
+    updating = False
     added = []
+    removed_targets = set()
 
     def inspect():
-        if target and (added or source):
-            problem = inspect_write(cwd, target, "\n".join(added), source)
+        if target and (added or source or removed_targets):
+            name = relative(cwd, target)
+            content = "\n".join(added)
+            if updating and not source and name and policy.is_exercise_patch(name):
+                # 局部修改通常不重复补丁的目标行。保留未删除的目标，再检查新增内容。
+                current = (policy.ROOT / name).read_text(encoding="utf-8-sig")
+                kept = [
+                    line
+                    for line in current.splitlines()
+                    if line.startswith("+++ ") and line not in removed_targets
+                ]
+                content = "\n".join(kept + added)
+            problem = inspect_write(cwd, target, content, source)
             if problem:
                 problems.append(problem)
 
@@ -65,9 +78,13 @@ def patch_problems(cwd: Path, command: str) -> list[str]:
                 continue
             inspect()
             target = "" if operation == "Delete File" else name
+            updating = operation == "Update File"
             source, added = "", []
+            removed_targets.clear()
         elif target and line.startswith("+"):
             added.append(line[1:])
+        elif target and line.startswith("-+++ "):
+            removed_targets.add(line[1:])
     inspect()
     return problems
 

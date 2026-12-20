@@ -28,6 +28,37 @@ PROPOSAL = (
 
 
 class SourceTest(unittest.TestCase):
+    def test_exercise_patches_must_only_target_test_roots(self):
+        name = "examples/triage/01-tests.patch"
+        patch_text = (policy.ROOT / name).read_text(encoding="utf-8")
+        self.assertIsNone(policy.violation(name, patch_text))
+        for target in ("backend/app/one.py", "frontend/src/one.ts", "tests/../app.py"):
+            with self.subTest(target=target):
+                self.assertIsNotNone(policy.violation(name, patch_text + f"+++ b/{target}\n"))
+        self.assertIsNotNone(policy.violation(name, "no targets"))
+
+    def test_test_data_names_are_checked_before_writes_and_on_disk(self):
+        for name in (
+            "frontend/src/sample.test.json",
+            "backend/app/fixture.json",
+            "backend/app/report.mock.csv",
+            "services/agent-billing-service/frontend/src/login.spec.yaml",
+        ):
+            with self.subTest(name=name):
+                self.assertIsNotNone(policy.violation(name, ""))
+                command = f"*** Begin Patch\n*** Add File: {name}\n+{{}}\n*** End Patch"
+                self.assertTrue(hook.patch_problems(policy.ROOT, command))
+        for name in (
+            "frontend/tests/sample.test.json",
+            "backend/tests/fixture.json",
+            "backend/app/resources/application-test.yml",
+            "backend/app/config/test.env.example",
+            "backend/app/config/test.env",
+            "frontend/src/contest.json",
+        ):
+            with self.subTest(name=name):
+                self.assertIsNone(policy.violation(name, ""))
+
     def test_allowed_test_roots_and_generated_service(self):
         for folder in policy.TEST_ROOTS:
             for prefix in ("", "services/agent-billing-service/"):
@@ -124,6 +155,13 @@ class SourceTest(unittest.TestCase):
         self.assertIn("frontend/tests/dom.ts", problems[0])
         self.assertIn("frontend/src/layout.ts", problems[0])
 
+    def test_moving_unmarked_test_data_is_checked_before_extension_filter(self):
+        changed = b"R100\0frontend/tests/data.json\0frontend/src/data.json\0"
+        with patch.object(subprocess, "check_output", return_value=changed):
+            problems = policy.scan(index=True)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("frontend/tests/data.json", problems[0])
+
 
 class ConfirmationTest(unittest.TestCase):
     def setUp(self):
@@ -177,6 +215,15 @@ class ConfirmationTest(unittest.TestCase):
 
 
 class PreToolUseTest(unittest.TestCase):
+    def test_partial_exercise_edits_preserve_and_recheck_patch_targets(self):
+        begin = "*** Begin Patch\n*** Update File: examples/triage/01-tests.patch\n@@\n"
+        end = "\n*** End Patch"
+        self.assertEqual(hook.patch_problems(policy.ROOT, begin + "++    assert result" + end), [])
+        replacement = "-+++ b/backend/tests/test_triage.py\n++++ b/backend/app/triage.py"
+        self.assertTrue(hook.patch_problems(policy.ROOT, begin + replacement + end))
+        empty = "-+++ b/backend/tests/test_triage.py\n-+++ b/frontend/tests/contracts.test.ts"
+        self.assertTrue(hook.patch_problems(policy.ROOT, begin + empty + end))
+
     def test_patch_paths_multiple_files_and_normalized_traversal(self):
         command = (
             "*** Begin Patch\n"

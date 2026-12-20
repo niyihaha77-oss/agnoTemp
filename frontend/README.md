@@ -23,7 +23,7 @@ npm run dev
 | 页面样式 | [styles/workbench.css](src/styles/workbench.css) | 响应式布局、长文本与业务结果样式 |
 | 测试 | [tests/](tests) | 流式字节边界、服务契约、组件交互及真实后端联调 |
 
-新增 Agent 时可参考 `features/triage/`。在 `contract.ts` 声明严格的 Zod 结构，`index.tsx` 用 `defineAgent` 绑定展示组件和两个 URL，再将导出对象加入 `features/agents.ts`。共用调试台会自动生成入口。只改某个 Agent 的结果展示时，无需修改通用网络层。
+新增 Agent 时可参考[文档摘要练习](../documents/从零开发文档摘要Agent.md)与 `features/triage/`。在 `contract.ts` 声明严格的 Zod 结构，`index.tsx` 用 `defineAgent` 绑定展示组件和两个 URL，再将导出对象加入 `features/agents.ts`。共用调试台会自动生成入口。只改某个 Agent 的结果展示时，无需修改通用网络层。
 
 ## 定向检查
 

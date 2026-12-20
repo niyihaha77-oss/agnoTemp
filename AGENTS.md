@@ -8,7 +8,7 @@
 | React 页面、交互、数据校验 | `frontend/src/pages/Workbench.tsx` | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | 部署、构建、模板复制 | `Dockerfile`、`deploy/`、`scripts/` | [技术规范](README.md)和本文件 |
 | 跨端联调、镜像与脚手架回归 | `tests/__main__.py` | [测试工作包](tests/README.md) |
-| 新人上手、需求演练 | `examples/triage/` | [开发操作手册](documents/Agent开发操作手册.md)和[项目文件树](README.md#项目文件树) |
+| 新人上手、需求演练 | `examples/summary/`、`examples/triage/` | [新建 Agent](documents/从零开发文档摘要Agent.md)、[扩展工单分诊](documents/Agent开发操作手册.md)和[项目文件树](README.md#项目文件树) |
 
 ## 接手任务
 
@@ -22,6 +22,7 @@
 
 - 后端运行 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html`、`/api/briefs`、`/agui` 可用。
 - 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册和练习补丁。
+- 新增 Agent 时核对业务 JSON、原生表单、AG-UI 与前端注册表。把新 ID 和合成样例加入平台冒烟及 React 联调，确保缺失注册时验收会失败。
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
@@ -33,6 +34,7 @@
 - 写入、复制、移动、生成、运行、提交和打包前先核对范围。发现要把测试写入正式代码、混用测试配置或已有越界时，立即暂停相关操作。**必须弹窗，用户明确同意后才能执行本次动作。** 弹窗列出目标路径、拟执行动作、违规原因、影响和推荐测试目录。Codex 优先使用 `request_user_input_async` 或宿主等效确认弹窗。没有弹窗能力时保持阻止。
 - 拒绝、关闭、超时、无回复、无交互条件均不得视为同意。不得预选同意、自行点选、记住授权、绕过钩子或更换工具执行同一动作。一次同意只覆盖弹窗列明的路径和操作。优先把测试移回合规目录，修复后复查。用户同意修复某处不等于允许其他越界。
 - 修改优先使用可审阅补丁。按[启用说明](tests/README.md)配置项目级写入前检查和 Git 提交前检查。自动检查未覆盖的工具、外部编辑器和动态生成也受本规范约束。CI 与 Docker 构建阶段遇到越界直接失败，禁止将测试带入运行镜像。
+- 练习按 `examples/<主题>/01-tests.patch` 与 `02-implementation.patch` 分开提交。前者的所有写入目标必须位于三处测试目录。GitHub 在拉取请求和推送到 `main` 时执行[边界检查](.github/workflows/boundaries.yml)。
 
 ## 镜像打包
 
@@ -47,8 +49,9 @@
 | 模板复制与忽略规则 | `uv run --python 3.13 python -m tests check tests.scaffold.test_template` |
 | 构建脚本 | `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive`，需要 Bash |
 | 测试隔离与弹窗 | `uv run --python 3.13 python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
+| 平台验收规则 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests smoke --port <宿主端口> --check-page`，检查容器停止状态 |
-| 练习与操作手册 | 在干净副本按手册应用两份补丁，先验证新增用例能复现缺口，再检查实现及 `--exercise` |
+| 练习与操作手册 | 分别在干净副本先加测试复现缺口，再加实现并验收。`summary` 必须验证三个 Agent，只有 `triage` 的 VPN 练习加 `--exercise` |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。
 

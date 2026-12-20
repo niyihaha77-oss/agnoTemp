@@ -24,6 +24,7 @@ FILES = (
     ".gitignore",
     ".codex/hooks.json",
     ".githooks/pre-commit",
+    ".github/workflows/boundaries.yml",
     "Dockerfile",
     "compose.yaml",
     "build_.sh",
@@ -59,8 +60,11 @@ FILES = (
     "tests/**/*.py",
     "documents/README.md",
     "documents/Agent开发操作手册.md",
+    "documents/从零开发文档摘要Agent.md",
     "documents/Docker打包准则.md",
     "examples/triage/*.patch",
+    "examples/summary/01-tests.patch",
+    "examples/summary/02-implementation.patch",
     "scripts/new_service.py",
     "scripts/check_boundaries.py",
     "scripts/codex_boundary.py",
@@ -79,6 +83,26 @@ def sources(root: Path) -> list[Path]:
                 raise ValueError(f"模板包含非本地文件 {path.name}")
             result.append(path)
     return result
+
+
+def service_guide(path: str, text: str, image: str, name: str) -> str:
+    """生成服务自己的交付命令，保留提示词和业务示例的原文。"""
+    text = text.replace(f"{image}.tar", f"{name}.tar").replace(f"{image}:latest", f"{name}:latest")
+    if path == "README.md":
+        start = text.index("### 获取源码\n")
+        end = text.index("<details>\n", start)
+        setup = """### 获取源码
+
+此目录已包含独立服务的全部源码，可直接启动和构建。首次建库按下方步骤操作。
+已有独立仓库时，使用团队提供的地址克隆并跳过初始化。
+
+"""
+        text = text[:start] + setup + text[end:]
+        text = re.sub(r"(?m)^(```text\n)[^\n/]+/\n", rf"\g<1>{name}/\n", text, count=1)
+    if path in {"README.md", "README.en.md", "AGENTS.md"}:
+        title = f"{name} 协作规范" if path == "AGENTS.md" else name
+        text = f"# {title}\n" + text.split("\n", 1)[1]
+    return text
 
 
 def create_service(slug: str, root: Path = ROOT) -> Path:
@@ -116,11 +140,19 @@ def create_service(slug: str, root: Path = ROOT) -> Path:
             relative = file.relative_to(root)
             output = folder / relative
             output.parent.mkdir(exist_ok=True, parents=True)
-            edit = changes.get(relative.as_posix())
-            if edit is None:
+            path = relative.as_posix()
+            edit = changes.get(path)
+            guide = path in {"README.md", "README.en.md", "AGENTS.md"} or path.startswith(
+                "documents/"
+            )
+            if edit is None and not guide:
                 shutil.copy(file, output)
             else:
-                text = file.read_text(encoding="utf-8").replace(*edit)
+                text = file.read_text(encoding="utf-8")
+                if guide:
+                    text = service_guide(path, text, image, name)
+                else:
+                    text = text.replace(*edit)
                 output.write_text(text, encoding="utf-8", newline="\n")
                 shutil.copymode(file, output)
         folder.rename(service)

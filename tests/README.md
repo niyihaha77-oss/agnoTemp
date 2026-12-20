@@ -17,6 +17,7 @@
 
 ```sh
 uv run --python 3.13 python -m tests check tests.governance.test_boundaries
+uv run --python 3.13 python -m tests check tests.integration.test_smoke
 uv run --python 3.13 python -m tests check tests.packaging.test_build
 uv run --python 3.13 python -m tests check tests.packaging.test_docker_archive
 uv run --python 3.13 python -m tests check tests.scaffold.test_template
@@ -35,6 +36,8 @@ uv run --python 3.13 python -m tests platform --check-page
 
 第二条适合交付验收，选它时无须重复执行第一条。期望看到简报、工单、页面资源通过，且 React 组件能切换 Agent、读取真实分片和 JSON。组件运行在 jsdom 中，浏览器视觉验收仍需在目标设备进行。使用 Vite 时执行 `uv run --python 3.13 python -m tests platform --port 5173`，开发服务器不检查生产静态文件。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
 
+冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、分片不完整和 JSON 内容不一致。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。
+
 ## 越界确认
 
 1. **写入前**，团队成员和 Harness 先确认目的目录。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
@@ -44,6 +47,8 @@ uv run --python 3.13 python -m tests platform --check-page
 交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。
 
 ### 新克隆启用保护
+
+Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子。[GitHub Actions](../.github/workflows/boundaries.yml) 对拉取请求及推送到 `main` 的提交运行无交互检查与边界回归。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 设为必需检查。
 
 先审阅 [Git 钩子](../.githooks/pre-commit)、[Codex 钩子定义](../.codex/hooks.json)、[写入检查](../scripts/codex_boundary.py)和[边界检查](../scripts/check_boundaries.py)。确认 uv 可用，检查机器上是否已有 Git 钩子配置和本地 `.git/hooks/pre-commit`。
 
@@ -65,3 +70,5 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 使用 Codex CLI 时，在可信 Git 工作区打开 `/hooks`，审阅并信任本仓库的 `PreToolUse` 定义。新定义或变更后需再次审阅。详见 [Codex Hooks](https://developers.openai.com/codex/hooks/)。未信任时钩子不会执行，Harness 仍必须遵守[根规范](../AGENTS.md)的事前确认规则。
 
 写入检查识别 `apply_patch` 和部分直接指定目标路径的 shell 写入或移动。静态检查识别测试文件名、目录、Python 测试类与函数、常用测试框架导入、前端用例与模拟调用。它无法拦截所有外部编辑器、动态拼接路径或任意脚本，也无法判定每段普通业务代码的用途。优先使用可审阅补丁，在执行和提交时再次检查。
+
+测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。练习材料 `examples/<主题>/01-tests.patch` 按实际目标路径检查。没有测试标识的普通数据文件需要人工复核用途。

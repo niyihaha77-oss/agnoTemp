@@ -14,6 +14,7 @@ LOCAL_ONLY = (
     ".codex/config.toml",
     ".codex/local/state.json",
     ".githooks/pre-push",
+    "services/agent-sample-service/backend/app/application.py",
 )
 
 
@@ -22,6 +23,44 @@ class TemplateTest(unittest.TestCase):
         for value in ("", "Team", "../outside", "a--b", "x" * 41):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 create_service(value)
+
+    def test_service_guides_match_its_own_archive_and_repository(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for source in sources(ROOT):
+                copy = root / source.relative_to(ROOT)
+                copy.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(source, copy)
+            for slug in ("data-review", "support"):
+                service = create_service(slug, root)
+                name = f"agent-{slug}-service"
+                for doc in (
+                    "README.md",
+                    "README.en.md",
+                    "documents/Agent开发操作手册.md",
+                    "documents/Docker打包准则.md",
+                ):
+                    text = (service / doc).read_text(encoding="utf-8")
+                    with self.subTest(service=name, doc=doc):
+                        self.assertNotIn("zhouyuanxinand/agnoTemp", text)
+                        self.assertNotIn("agno-starter.tar", text)
+                        self.assertNotIn("agno-starter:latest", text)
+                        self.assertIn(f"dist/{name}.tar", text)
+                        if doc.startswith("documents/"):
+                            self.assertIn(f"{name}:latest", text)
+                readme = (service / "README.md").read_text(encoding="utf-8")
+                self.assertIn(f"# {name}\n", readme)
+                self.assertIn(f"\n{name}/\n", readme)
+                self.assertIn("git init -b main", readme)
+                self.assertIn(
+                    "git update-index --chmod=+x .githooks/pre-commit build_.sh deploy/entrypoint.sh",
+                    readme,
+                )
+                self.assertFalse((service / ".git").exists())
+                # 独立服务有自己的 AgentOS ID，练习补丁不能依赖脚手架的固定 ID。
+                example = service / "examples/summary/02-implementation.patch"
+                self.assertNotIn('id="zhonghang-starter"', example.read_text(encoding="utf-8"))
+                root = service
 
     def test_boundary_declined_before_writing_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -49,6 +88,7 @@ class TemplateTest(unittest.TestCase):
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
                 "documents/README.md",
+                "backend/app/services/runs.py",
             ]
             # 只验证项目的规则，避免开发机的全局忽略清单影响结果。
             result = subprocess.run(
@@ -101,8 +141,10 @@ class TemplateTest(unittest.TestCase):
                 "scripts/codex_boundary.py",
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
+                ".github/workflows/boundaries.yml",
                 "tests/__main__.py",
                 "tests/integration/smoke.py",
+                "tests/integration/test_smoke.py",
                 "tests/packaging/test_build.py",
                 "tests/governance/test_boundaries.py",
                 "tests/scaffold/test_template.py",
@@ -113,6 +155,9 @@ class TemplateTest(unittest.TestCase):
                 "documents/Docker打包准则.md",
                 "compose.yaml",
                 "documents/Agent开发操作手册.md",
+                "documents/从零开发文档摘要Agent.md",
+                "examples/summary/01-tests.patch",
+                "examples/summary/02-implementation.patch",
             ):
                 self.assertTrue((service / name).is_file(), name)
             self.assertFalse((service / "scripts/tests").exists())

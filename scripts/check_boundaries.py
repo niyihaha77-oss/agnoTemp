@@ -12,6 +12,12 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST_ROOTS = ("tests/", "backend/tests/", "frontend/tests/")
+# test 是可独立部署的运行环境，配置文件并非用例或夹具。
+PROFILE_FILES = {
+    "backend/app/resources/application-test.yml",
+    "backend/app/config/test.env",
+    "backend/app/config/test.env.example",
+}
 SKIP = {
     ".git",
     ".venv",
@@ -60,14 +66,20 @@ def is_test_root(name: str) -> bool:
     return project_path(name).startswith(TEST_ROOTS)
 
 
+def is_exercise_patch(name: str) -> bool:
+    parts = PurePosixPath(project_path(name)).parts
+    return len(parts) == 3 and parts[0] == "examples" and parts[2] == "01-tests.patch"
+
+
 def candidate(name: str) -> bool:
     if is_test_root(name):
         return False
     path = PurePosixPath(project_path(name))
     return (
-        path.suffix.lower() in CODE | {".sh", ".ps1", ".snap"}
+        path.suffix.lower() in CODE | {".sh", ".ps1"}
         or path.match("tsconfig*.json")
-        or bool(TEST_DIRS.intersection(part.lower() for part in path.parts[:-1]))
+        or is_exercise_patch(name)
+        or misplaced(name)
     )
 
 
@@ -108,6 +120,8 @@ def python_reason(text: str) -> str | None:
 
 def misplaced(name: str) -> bool:
     path = PurePosixPath(project_path(name).lower())
+    if path.as_posix() in PROFILE_FILES or is_exercise_patch(name):
+        return False
     return (
         bool(TEST_DIRS.intersection(path.parts[:-1]))
         or bool(TEST_NAME.search(path.name))
@@ -117,6 +131,18 @@ def misplaced(name: str) -> bool:
 
 def violation(name: str, text: str) -> str | None:
     if not candidate(name):
+        return None
+    if is_exercise_patch(name):
+        # 练习材料按补丁实际写入路径检查，拒绝无目标、跨目录或无法识别的路径。
+        targets = re.findall(r"^\+\+\+ (.+)$", text, re.M)
+        if not targets or any(
+            not path.startswith("b/")
+            or not path[2:].startswith(TEST_ROOTS)
+            or ".." in PurePosixPath(path).parts
+            or "\\" in path
+            for path in targets
+        ):
+            return f"{name} · 练习测试补丁的目标必须在三处测试目录中"
         return None
     if misplaced(name):
         return f"{name} · 测试文件或测试目录位置错误"
@@ -195,10 +221,10 @@ def staged(root: Path):
             break
         origin = next(fields) if status[0] in ("R", "C") else ""
         name = next(fields)
-        if not candidate(name):
-            continue
-        if is_test_root(origin):
+        if is_test_root(origin) and not is_test_root(name):
             yield f"{origin} → {name} · 将测试移出测试目录"
+            continue
+        if not candidate(name):
             continue
         content = "" if misplaced(name) else git("cat-file", "blob", ":" + name).decode("utf-8-sig")
         yield violation(name, content)

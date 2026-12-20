@@ -34,6 +34,7 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
   else fireEvent.change(source, { target: { value: '全员无法登录' } })
   await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
   await screen.findByText(exercise ? '网络运维组' : '身份与权限组')
+  if (exercise) expect(screen.getByText(/VPN\s*网关/)).toBeTruthy()
   expect(screen.getByText(exercise ? 'P2 · 优先' : 'P1 · 紧急')).toBeTruthy()
   await user.click(screen.getByRole('tab', { name: '事件流' }))
   expect(screen.getByText('RUN_FINISHED')).toBeTruthy()

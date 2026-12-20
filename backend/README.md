@@ -30,7 +30,7 @@ uv run --locked python -m app.main
 ## 常见修改
 
 - 增加分类时，同步 `schemas/triage.py`、`domain/triage.py`、`prompts/triage.md` 和前端 `features/triage/contract.ts`。Azure 不执行本地关键词函数。
-- 增加一个 Agent 时，复制一条完整的垂直路径。参照 [Agno 专用规范](AGENTS.md)，先定义输出，再实现工厂和模型适配，最后注册三种入口。
+- 新增 Agent 时参照[文档摘要练习](../documents/从零开发文档摘要Agent.md)和 [Agno 专用规范](AGENTS.md)，先定义输出，再实现工厂和模型适配，最后注册三种入口。
 - 调整环境或默认值时，查看 [core/config.py](app/core/config.py)、[resources](app/resources) 和 [config](app/config)。环境文件含真实值时不可提交。
 - 只做后端开发可运行 `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py`。静态页面测试单列在 `tests/test_ui_assets.py`，需要先构建前端。
 

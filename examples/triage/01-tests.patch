@@ -7,6 +7,14 @@ diff --git a/backend/tests/test_triage.py b/backend/tests/test_triage.py
 +        pytest.param("VPN 连接失败", "网络连接", "P2", "网络运维组", id="vpn"),
          ("在哪里修改字号？", "使用咨询", "P3", "服务台"),
      ],
+@@ -23,5 +24,7 @@
+     assert (result.category, result.priority, result.team) == (category, priority, team)
+     assert result.summary == text
+     assert len(result.next_steps) == (2 if priority == "P1" else 1)
++    if text == "VPN 连接失败":
++        assert "VPN网关" in "".join(result.next_steps[0].split())
+
+
 diff --git a/frontend/tests/contracts.test.ts b/frontend/tests/contracts.test.ts
 --- a/frontend/tests/contracts.test.ts
 +++ b/frontend/tests/contracts.test.ts

@@ -1,0 +1,138 @@
+diff --git a/backend/tests/test_summary.py b/backend/tests/test_summary.py
+new file mode 100644
+--- /dev/null
++++ b/backend/tests/test_summary.py
+@@ -0,0 +1,52 @@
++import json
++
++import pytest
++
++TEXT = "发布说明\n周五上线。\n先备份配置。"
++EXPECTED = {"title": "发布说明", "points": ["周五上线。", "先备份配置。"]}
++
++
++async def test_summary_http(client):
++    reply = await client.post("/api/summary", json={"text": TEXT, "biz_id": "doc-001"})
++    assert reply.status_code == 200
++    assert reply.json() == EXPECTED
++    assert reply.headers["x-correlation-id"]
++
++
++async def test_summary_native_and_stream(client):
++    assert "summary" in {item["id"] for item in (await client.get("/agents")).json()}
++    native = await client.post("/agents/summary/runs", data={"message": TEXT, "stream": "false"})
++    assert native.status_code == 200
++    assert native.json()["content"] == EXPECTED
++    body = {
++        "threadId": "doc-thread",
++        "runId": "doc-run",
++        "messages": [{"id": "m1", "role": "user", "content": TEXT}],
++        "tools": [],
++        "context": [],
++        "state": {},
++        "forwardedProps": {},
++    }
++    stream = await client.post("/api/summary/agui", json=body)
++    assert stream.status_code == 200
++    assert stream.headers["content-type"].startswith("text/event-stream")
++    events = [json.loads(line[5:]) for line in stream.text.splitlines() if line.startswith("data:")]
++    assert events[0]["type"] == "RUN_STARTED"
++    assert events[-1]["type"] == "RUN_FINISHED"
++    assert events[-1]["runId"] == "doc-run"
++    assert all(e["type"] != "RUN_ERROR" for e in events)
++    deltas = [e["delta"] for e in events if e["type"] == "TEXT_MESSAGE_CONTENT"]
++    assert len(deltas) > 1
++    assert json.loads("".join(deltas)) == EXPECTED
++
++
++@pytest.mark.parametrize("text", [" ", "长" * 6001])
++async def test_summary_rejects_bad_input(client, text):
++    assert (await client.post("/api/summary", json={"text": text})).status_code == 422
++
++
++async def test_summary_selects_nonempty_lines(client):
++    for text, points in ((" 单行 ", ["单行"]), ("标题\n一\n\n二\n 三 \n四", ["一", "二", "三"])):
++        reply = await client.post("/api/summary", json={"text": text})
++        assert reply.status_code == 200
++        assert reply.json()["points"] == points
+diff --git a/frontend/tests/Workbench.live.test.tsx b/frontend/tests/Workbench.live.test.tsx
+--- a/frontend/tests/Workbench.live.test.tsx
++++ b/frontend/tests/Workbench.live.test.tsx
+@@ -44,4 +44,11 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
+   await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+   await screen.findByText('整理手册')
+   expect(screen.getByText('已完成')).toBeTruthy()
++  await user.click(screen.getByText('文档摘要'))
++  await user.click(screen.getByText('AG-UI 流式'))
++  await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
++  await screen.findByText('先备份配置。')
++  expect(screen.getByText('发布说明')).toBeTruthy()
++  await user.click(screen.getByRole('tab', { name: '事件流' }))
++  expect(screen.getByText('RUN_FINISHED')).toBeTruthy()
+ })
+diff --git a/frontend/tests/summary.test.ts b/frontend/tests/summary.test.ts
+new file mode 100644
+--- /dev/null
++++ b/frontend/tests/summary.test.ts
+@@ -0,0 +1,15 @@
++import { expect, it } from 'vitest'
++import { agents } from '../src/features/agents'
++
++it('注册文档摘要，校验接口与摘要输出', () => {
++  const feature = agents.find((item) => item.id === 'summary')
++  expect(feature).toBeDefined()
++  if (!feature) throw new Error('缺少 summary')
++  expect(feature.endpoints).toEqual({ json: '/api/summary', stream: '/api/summary/agui' })
++  const valid = { title: '发布说明', points: ['周五上线。', '先备份配置。'] }
++  expect(JSON.parse(feature.decode(valid).json)).toEqual(valid)
++  for (const change of [{ title: ' ' }, { points: [] }, { points: [' '] },
++    { points: ['一', '二', '三', '四'] }, { extra: true }]) {
++    expect(() => feature.decode({ ...valid, ...change })).toThrow()
++  }
++})
+diff --git a/tests/integration/smoke.py b/tests/integration/smoke.py
+--- a/tests/integration/smoke.py
++++ b/tests/integration/smoke.py
+@@ -29,6 +29,8 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
+         raise RuntimeError("未找到 brief Agent")
+     if "triage" not in agents:
+         raise RuntimeError("未找到 triage Agent")
++    if "summary" not in agents:
++        raise RuntimeError("未找到 summary Agent")
+
+     def compare_stream(path: str, text: str, result: dict) -> int:
+         payload = {
+@@ -90,6 +92,14 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
+         count = compare_stream("/api/triage/agui", text, result)
+         print(f"通过 · triage · {category} · {priority} · {team} · {count} 个分片与 JSON 一致")
+
++    text = "发布说明\n周五上线。\n先备份配置。"
++    with request("/api/summary", {"text": text}) as response:
++        result = json.load(response)
++    if result != {"title": "发布说明", "points": ["周五上线。", "先备份配置。"]}:
++        raise RuntimeError("文档摘要与预期不符")
++    count = compare_stream("/api/summary/agui", text, result)
++    print(f"通过 · summary · {count} 个分片与 JSON 一致")
++
+     if check_page:
+         with request("/home/index.html") as response:
+             page = response.read().decode("utf-8")
+diff --git a/tests/integration/test_smoke.py b/tests/integration/test_smoke.py
+--- a/tests/integration/test_smoke.py
++++ b/tests/integration/test_smoke.py
+@@ -25,12 +25,14 @@ class SmokeTest(unittest.TestCase):
+             if req.selector == "/api/health":
+                 return response({"status": "ok", "provider": "local", "auth_required": False})
+             if req.selector == "/agents":
+-                return response([{"id": "brief"}, {"id": "triage"}])
++                return response([{"id": "brief"}, {"id": "triage"}, {"id": "summary"}])
+             body = json.loads(req.data)
+             streaming = req.selector.endswith("/agui")
+             text = body["messages"][0]["content"] if streaming else body["text"]
+             if req.selector in {"/api/briefs", "/agui"}:
+                 result = {"title": "周五发布", "summary": "周五发布", "actions": ["整理文档"]}
++            elif req.selector in {"/api/summary", "/api/summary/agui"}:
++                result = {"title": "发布说明", "points": ["周五上线。", "先备份配置。"]}
+             else:
+                 vpn = text == "VPN 连接失败"
+                 result = {
