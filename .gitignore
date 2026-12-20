@@ -31,7 +31,7 @@ build/
 dist/
 
 # Local artifacts
-/services/agent-*-service/
+/services/
 *.tar
 *.tar.*
 *.zip
@@ -44,7 +44,7 @@ pids/
 output/
 output_lora/
 wandb/
-cache/
+/cache/
 unsloth_compiled_cache/
 node_modules/
 coverage/

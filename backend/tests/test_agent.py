@@ -4,10 +4,18 @@ from agno.run.base import RunStatus
 from pydantic import ValidationError
 
 from app.agents.brief import build_brief_agent
-from app.infrastructure.local import LocalBriefModel, extract_brief
+from app.infrastructure.local import LocalBriefModel, LocalTriageModel, extract_brief
+from app.infrastructure.models import build_model
 from app.schemas.brief import Brief, BriefRequest
 
 SAMPLE = "周五发布。待办：整理文档。TODO: verify release"
+
+
+def test_model_requires_an_explicit_local_implementation(settings):
+    with pytest.raises(TypeError, match="local_type"):
+        build_model(settings)
+    assert isinstance(build_model(settings, LocalBriefModel), LocalBriefModel)
+    assert isinstance(build_model(settings, LocalTriageModel), LocalTriageModel)
 
 
 def test_local_extracts_only_explicit_actions():

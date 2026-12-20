@@ -6,7 +6,7 @@
 
 - React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `npm ci` 复现锁文件。新增依赖同步 `package.json` 和 `package-lock.json`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
 - `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
-- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，再登记到 `src/features/agents.ts`。
+- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，`index.tsx` 使用 `export default defineAgent(...)`。`src/features/agents.ts` 自动发现业务包，目录名和 ID 必须一致。默认地址按 ID 推导，定制地址时与后端注册表、平台验收样例同步。
 - API 地址用同源相对路径。开发期由 `vite.config.ts` 代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
 
 ## 契约与交互
@@ -29,6 +29,7 @@
 | 用例与测试配置 | `npm run typecheck:tests`，再选对应 Vitest 文件 |
 | SSE、分片和错误事件 | `npm test -- tests/stream.test.ts` |
 | 新增字段、枚举、请求形状 | `npm test -- tests/contracts.test.ts` |
+| 新增业务包、默认排序与接口地址 | `npm test -- tests/agents.test.ts` |
 | 页面、选项、取消、令牌 | `npm test -- tests/Workbench.test.tsx` |
 | 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。手册练习另设 `TRIAGE_EXERCISE=1` |
 | 入口、依赖、类型或构建配置 | `npm run build`，包含 `npm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |

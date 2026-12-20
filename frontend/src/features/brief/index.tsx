@@ -13,8 +13,9 @@ function BriefResult({ value }: { value: Brief }) {
   )
 }
 
-export const brief = defineAgent({
+export default defineAgent({
   id: 'brief',
+  order: 1,
   name: '会议简报',
   icon: <FileTextOutlined />,
   description: '从会议记录中提取主题、结论和行动项，保留原有负责人和时间。',

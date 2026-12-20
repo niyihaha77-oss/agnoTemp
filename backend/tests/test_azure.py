@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from app.agents.brief import build_brief_agent
 from app.application import create_app
 from app.core.config import load_settings
+from app.infrastructure.local import LocalBriefModel
 from app.infrastructure.models import build_model
 from app.schemas.brief import Brief
 
@@ -29,7 +30,7 @@ def test_insecure_azure_endpoint_is_rejected(config_root):
 
 async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
     settings = load_settings(config_root, AZURE)
-    model = build_model(settings)
+    model = build_model(settings, LocalBriefModel)
     assert isinstance(model, AzureOpenAI)
     requests = []
     data = {"title": "发布", "summary": "已完成", "actions": []}
@@ -77,7 +78,7 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
 
 
 async def test_azure_stream_preserves_json_deltas(config_root):
-    model = build_model(load_settings(config_root, AZURE))
+    model = build_model(load_settings(config_root, AZURE), LocalBriefModel)
     expected = Brief(title="发布", summary="周三发布", actions=["发公告"])
     content = expected.model_dump_json()
     parts = [content[:12], content[12:22], content[22:]]

@@ -13,7 +13,8 @@ uv run --locked python -m app.main
 
 | 顺序 | 文件 | 责任 |
 | --- | --- | --- |
-| 启动 | [app/main.py](app/main.py)、[app/application.py](app/application.py) | 读取配置，创建两组 Agent，装配路由、AG-UI 与中间件 |
+| 启动 | [app/main.py](app/main.py)、[app/application.py](app/application.py) | 读取配置，按注册表装配 AgentOS、业务路由、AG-UI 与中间件 |
+| 注册 | [agents/registry.py](app/agents/registry.py) | 每个 `AgentSpec` 提供工厂、本地模型、业务请求类型和描述。普通与流式实例共用模型，分别处理结构化结果和分片 |
 | 请求进入 | [core/observability.py](app/core/observability.py) | 校验服务令牌，创建或透传 `X-Correlation-ID` |
 | HTTP | [api/router.py](app/api/router.py)、[schemas/triage.py](app/schemas/triage.py) | `POST /api/triage` 将 JSON 解析成 `TriageRequest` |
 | 执行 | [services/runs.py](app/services/runs.py)、[agents/triage.py](app/agents/triage.py) | 以 `agent.arun` 执行，检查运行状态和 `Triage` 输出 |
@@ -27,10 +28,12 @@ uv run --locked python -m app.main
 
 `tests/` 保存 pytest 用例与隔离夹具。`app/` 只存正式实现，禁止测试导入和为断言增加业务分支。跨端验收从根目录的[平台测试工作包](../tests/README.md)运行。越界操作须先弹窗并获用户单次同意。
 
+从 `backend/` 指定 `tests/` 下的文件或用例，pytest 会加载 [tests/pytest.ini](tests/pytest.ini)，自动启用异步用例。需要分支覆盖统计时使用 `uv run --locked pytest -q --cov --cov-report=term-missing tests/test_registry.py`。该命令按 [tests/.coveragerc](tests/.coveragerc) 统计 `app/`，结果只代表所选用例。IDE 工作目录设为 `backend/`，必要时显式传 `-c tests/pytest.ini`。
+
 ## 常见修改
 
 - 增加分类时，同步 `schemas/triage.py`、`domain/triage.py`、`prompts/triage.md` 和前端 `features/triage/contract.ts`。Azure 不执行本地关键词函数。
-- 新增 Agent 时参照[文档摘要练习](../documents/从零开发文档摘要Agent.md)和 [Agno 专用规范](AGENTS.md)，先定义输出，再实现工厂和模型适配，最后注册三种入口。
+- 新增 Agent 时参照[文档摘要练习](../documents/从零开发文档摘要Agent.md)和 [Agno 专用规范](AGENTS.md)，实现工厂和本地模型后，在 `agents/registry.py` 增加一条定义即可装配三种入口。`build_model(settings, local_type)` 必须指定本地模型。注册冲突会阻止启动。
 - 调整环境或默认值时，查看 [core/config.py](app/core/config.py)、[resources](app/resources) 和 [config](app/config)。环境文件含真实值时不可提交。
 - 只做后端开发可运行 `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py`。静态页面测试单列在 `tests/test_ui_assets.py`，需要先构建前端。
 

@@ -28,6 +28,22 @@ PROPOSAL = (
 
 
 class SourceTest(unittest.TestCase):
+    def test_backend_test_settings_are_isolated_but_dev_dependencies_are_allowed(self):
+        project = "backend/pyproject.toml"
+        dev = '[dependency-groups]\ndev = ["pytest", "pytest-cov"]'
+        self.assertIsNone(policy.violation(project, dev))
+        for section in ("[tool.pytest.ini_options]", "[tool.pytest]", "[tool.coverage.run]"):
+            with self.subTest(section=section):
+                self.assertIsNotNone(policy.violation(project, dev + "\n" + section))
+                command = (
+                    f"*** Begin Patch\n*** Update File: {project}\n@@\n+{section}\n*** End Patch"
+                )
+                self.assertTrue(hook.patch_problems(policy.ROOT, command))
+        for name in ("pytest.ini", ".pytest.ini", "pytest.toml", ".coveragerc"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(policy.violation("backend/" + name, ""))
+                self.assertIsNone(policy.violation("backend/tests/" + name, ""))
+
     def test_exercise_patches_must_only_target_test_roots(self):
         name = "examples/triage/01-tests.patch"
         patch_text = (policy.ROOT / name).read_text(encoding="utf-8")
@@ -166,7 +182,8 @@ class SourceTest(unittest.TestCase):
 class ConfirmationTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(redirect_stderr(io.StringIO()))
-        self.enterContext(patch.dict(os.environ, {"CI": ""}))
+        # Windows 逐项恢复进程环境时会丢失空值，影响后续的 Git 子进程。
+        self.enterContext(patch.object(os, "environ", {**os.environ, "CI": ""}))
 
     def test_approval_is_only_for_this_action(self):
         with patch.object(policy, "dialog", side_effect=[True, False]) as prompt:

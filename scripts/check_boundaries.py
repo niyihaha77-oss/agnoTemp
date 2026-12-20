@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import threading
+import tomllib
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ SKIP = {
 }
 CODE = {".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".mts", ".cjs", ".cts"}
 TEST_DIRS = {"tests", "test", "__tests__", "__mocks__", "__snapshots__", "fixtures", "mocks", "e2e"}
+TEST_CONFIGS = {"pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", ".coveragerc"}
 TEST_NAME = re.compile(
     r"(?:^|[._-])(?:tests?|spec|e2e|fixtures?|mocks?|conftest|vitest|jest|playwright|cypress)(?:[._-]|$)",
     re.I,
@@ -77,6 +79,7 @@ def candidate(name: str) -> bool:
     path = PurePosixPath(project_path(name))
     return (
         path.suffix.lower() in CODE | {".sh", ".ps1"}
+        or path.name.lower() == "pyproject.toml"
         or path.match("tsconfig*.json")
         or is_exercise_patch(name)
         or misplaced(name)
@@ -124,6 +127,7 @@ def misplaced(name: str) -> bool:
         return False
     return (
         bool(TEST_DIRS.intersection(path.parts[:-1]))
+        or path.name in TEST_CONFIGS
         or bool(TEST_NAME.search(path.name))
         or path.suffix == ".snap"
     )
@@ -147,7 +151,16 @@ def violation(name: str, text: str) -> str | None:
     if misplaced(name):
         return f"{name} · 测试文件或测试目录位置错误"
     path = PurePosixPath(project_path(name).lower())
-    if path.match("tsconfig*.json"):
+    if path.name == "pyproject.toml":
+        try:
+            tools = tomllib.loads(text).get("tool", {})
+            mixed = isinstance(tools, dict) and bool({"pytest", "coverage"} & tools.keys())
+        except tomllib.TOMLDecodeError:
+            # 写入前检查可能只收到片段，不能把开发依赖列表当作测试配置。
+            mixed = bool(re.search(r"(?m)^\s*\[tool\.(pytest|coverage)(?:\.|\])", text))
+        if mixed:
+            return f"{name} · pytest 和 coverage 配置必须放在测试目录"
+    elif path.match("tsconfig*.json"):
         try:
             config = json.loads(text)
             targets = [target for key in ("include", "files") for target in config.get(key, [])]

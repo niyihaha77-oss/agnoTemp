@@ -2,10 +2,10 @@ from agno.models.azure import AzureOpenAI
 from agno.models.base import Model
 
 from ..core.config import Settings
-from .local import LocalBriefModel, LocalModel
+from .local import LocalModel
 
 
-def build_model(settings: Settings, local_type: type[LocalModel] = LocalBriefModel) -> Model:
+def build_model(settings: Settings, local_type: type[LocalModel]) -> Model:
     if settings.model_provider == "local":
         return local_type()
     return AzureOpenAI(

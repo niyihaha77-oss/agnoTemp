@@ -17,6 +17,7 @@ git status --short --branch
 git log -1 --oneline
 git switch -c practice/summary
 uv python install 3.13
+uv run --python 3.13 python scripts/check_env.py
 uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 ```
 
@@ -73,7 +74,7 @@ git status --short --untracked-files=all
 | `backend/tests/test_summary.py` | HTTP、原生表单、SSE、输入长度、空行和要点上限 |
 | `frontend/tests/summary.test.ts` | 注册表、两个地址、Zod 成功和失败样例 |
 | `frontend/tests/Workbench.live.test.tsx` | 真实服务上切换到新 Agent 并读取流式结果 |
-| `tests/integration/smoke.py` | 要求三个 Agent 全部注册，核对摘要和流式分片 |
+| `tests/integration/smoke.py` | 在 `SAMPLES` 增加 `summary` 的输入和预期输出，核对 JSON 和流式分片 |
 | `tests/integration/test_smoke.py` | 给冒烟检查的内存响应补齐第三个 Agent |
 
 先分别运行以下两个定向命令，当前预期各有一个失败。
@@ -144,7 +145,7 @@ def summarize_document(text: str) -> DocumentSummary:
 ### 4.3 创建工厂，注册三种入口
 
 ```sh
-git apply --include=backend/app/agents/summary.py --include=backend/app/api/router.py --include=backend/app/application.py examples/summary/02-implementation.patch
+git apply --include=backend/app/agents/summary.py --include=backend/app/agents/registry.py examples/summary/02-implementation.patch
 ```
 
 `agents/summary.py` 复用已有的 [ValidatedStreamAgent](../backend/app/agents/streaming.py)。普通运行解析结构化输出，流式运行保留文本分片并在完成前校验。
@@ -163,25 +164,35 @@ def build_summary_agent(model: Model, *, streaming: bool = False) -> Agent:
     )
 ```
 
-在 [application.py](../backend/app/application.py) 显式指定 `build_model(settings, LocalSummaryModel)`。省略第二个参数会选到会议简报的本地模型。先创建普通实例 `summary`，再核对三处注册。
+在 [agents/registry.py](../backend/app/agents/registry.py) 导入 `build_summary_agent`、`LocalSummaryModel` 和 `SummaryRequest`，在 `AGENTS` 元组末尾追加这一项。
 
-| 位置 | 改动 | 漏掉时的现象 |
-| --- | --- | --- |
-| `AgentOS.agents` | 追加 `summary` | `/agents` 未列出它，原生表单不可用 |
-| `api_router(settings, brief, triage, summary)` | [router.py](../backend/app/api/router.py) 新增 `@router.post("/summary")`，调用 `await _run(summary, request, DocumentSummary)` | 业务 API 404，注意路由器已包含 `/api` |
-| `AgentOS.interfaces` | 追加 `AGUI(agent=build_summary_agent(summary_model, streaming=True), prefix="/api/summary")` | 流式 API 404，框架会自动追加 `/agui` |
+```python
+AgentSpec(
+    build_summary_agent, LocalSummaryModel, SummaryRequest, "提取文档标题和一至三条要点。"
+),
+```
+
+`build_registry` 用 `build_model(settings, LocalSummaryModel)` 创建模型。每个 Agent 都要显式指定自己的本地模型。普通和流式实例的 ID 和输出类型必须一致。启动时如果遇到重复 ID 或路由，先检查工厂和注册项。
+
+[application.py](../backend/app/application.py) 和 [router.py](../backend/app/api/router.py) 读取同一份注册表。启动后核对三种入口。
+
+| 入口 | 预期行为 |
+| --- | --- |
+| 原生表单 | `GET /agents` 包含 `summary`，`POST /agents/summary/runs` 返回摘要 |
+| 业务 JSON | `POST /api/summary` 接收 `SummaryRequest`，返回 `DocumentSummary` |
+| AG-UI | `POST /api/summary/agui` 先返回文本分片，再发送完成事件 |
 
 ## 5. 接入 React 调试台
 
 逐步开发时继续执行以下命令。已应用整份实现补丁时跳过。
 
 ```sh
-git apply --include=frontend/src/features/summary/contract.ts --include=frontend/src/features/summary/index.tsx --include=frontend/src/features/agents.ts examples/summary/02-implementation.patch
+git apply --include=frontend/src/features/summary/contract.ts --include=frontend/src/features/summary/index.tsx examples/summary/02-implementation.patch
 ```
 
 1. 在 `frontend/src/features/summary/contract.ts` 定义严格的 Zod 校验，空白标题和空白要点都会被拒绝。
-2. 在 `index.tsx` 编写 `SummaryResult`，用 `h3` 显示标题，用 [ActionList](../frontend/src/components/ActionList.tsx) 展示 `points`。调用 [defineAgent](../frontend/src/features/defineAgent.tsx) 绑定 `summary`、文案、示例、`summarySchema`、结果组件和地址。
-3. 在 [features/agents.ts](../frontend/src/features/agents.ts) 导入新对象，注册为 `[triage, brief, summary]`。保留原顺序，默认仍为工单分诊。
+2. 在 `index.tsx` 编写 `SummaryResult`，用 `h3` 显示标题，用 [ActionList](../frontend/src/components/ActionList.tsx) 展示 `points`。使用 `export default defineAgent(...)` 绑定 ID、文案、示例、`summarySchema` 和结果组件。
+3. [features/agents.ts](../frontend/src/features/agents.ts) 自动加载 `features/*/index.tsx` 的默认导出。目录名、`id` 和后端 ID 都填 `summary`。新 Agent 的 `order` 默认为 100，排在工单分诊和会议简报之后。
 
 ```ts
 const nonEmpty = z.string().trim().min(1)
@@ -191,7 +202,7 @@ export const summarySchema = z.strictObject({
 })
 ```
 
-确认 `endpoints` 为 `{ stream: '/api/summary/agui', json: '/api/summary' }`。共用调试台已经支持连接、草稿、令牌、取消和分片解析，无需再写一套请求逻辑。
+[defineAgent](../frontend/src/features/defineAgent.tsx) 根据 ID 生成 `/api/summary` 和 `/api/summary/agui`。只有自定义路由才需要填写 `endpoints`。共用调试台已经支持连接、草稿、令牌、取消和分片解析。
 
 ## 6. 复验代码与构建
 
@@ -202,19 +213,19 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 uv run --python 3.13 python -m tests check tests.integration.test_smoke
 ```
 
-两份补丁合计 15 个文件，其中 5 个测试文件和 10 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。
+两份补丁合计 13 个文件，其中 5 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。
 
 ```sh
 cd backend
 uv run --locked pytest -q tests/test_summary.py
-uv run --locked ruff check app/agents/summary.py app/api/router.py app/application.py app/domain/summary.py app/infrastructure/local.py app/schemas/summary.py tests/test_summary.py
-uv run --locked black --check app/agents/summary.py app/api/router.py app/application.py app/domain/summary.py app/infrastructure/local.py app/schemas/summary.py tests/test_summary.py
+uv run --locked ruff check app/agents/summary.py app/agents/registry.py app/domain/summary.py app/infrastructure/local.py app/schemas/summary.py tests/test_summary.py
+uv run --locked black --check app/agents/summary.py app/agents/registry.py app/domain/summary.py app/infrastructure/local.py app/schemas/summary.py tests/test_summary.py
 ```
 
 ```sh
 cd frontend
 npm run typecheck:tests
-npm test -- tests/summary.test.ts
+npm test -- tests/summary.test.ts tests/agents.test.ts
 npm run build
 ```
 
@@ -265,12 +276,12 @@ curl -i http://127.0.0.1:5173/api/summary \
   -d '{"text":"发布说明\n周五上线。\n先备份配置。","biz_id":"doc-001"}'
 ```
 
-- 核对第 2 节输出，在后端日志中寻找 `summary-001`。想调试 HTTP 时，在 `api/router.py` 的 `summarize` 和 `domain/summary.py` 的 `summarize_document` 设置断点。
+- 核对第 2 节输出，在后端日志中寻找 `summary-001`。调试 HTTP 时，在 `api/router.py` 的 `_run` 和 `domain/summary.py` 的 `summarize_document` 设置断点。在 `_run` 核对 `agent.id == "summary"`。
 - 在 [Swagger](http://127.0.0.1:5173/docs) 选择 `POST /agents/{agent_id}/runs`，设置 `agent_id=summary`、`stream=false`，在 `message` 粘贴多行原文。检查 `content`。
 - 打开[调试台](http://127.0.0.1:5173/home/)，切换「文档摘要」，依次用「AG-UI 流式」与「HTTP JSON」运行示例，核对结果和 JSON。切回原来的 Agent 确认草稿未丢失。若只有流式失败，在 `agents/streaming.py` 和 `frontend/src/api/stream.ts` 查看事件顺序。
 - `RUN_ERROR`、缺少完成事件、重复开始或完成、结果不合约都应判失败。检查模型、提示词和输出契约后再重试。
 
-保持前两个终端运行，在根目录执行以下验收。该命令先检查三个 Agent 的注册及 JSON、分片一致性，再由 jsdom 中的 React 组件通过真实代理依次调用它们。摘要练习不加 `--exercise`，该参数只用于 VPN 练习。
+保持前两个终端运行，在根目录执行以下验收。命令先核对 `/agents` 与 `SAMPLES` 的 ID，逐个检查 JSON 和流式结果。React 联调再核对前端 ID、OpenAPI 路径，通过真实代理运行三个 Agent。若报告 `summary` 缺少验收样例，检查第 3 节测试补丁和当前分支。摘要练习不加 `--exercise`，该参数只用于 VPN 练习。
 
 ```sh
 uv run --python 3.13 python -m tests platform --port 5173
@@ -308,7 +319,7 @@ uv run --python 3.13 python -m tests platform --port 18777 --check-page
 docker compose -p agno-summary-lab down
 ```
 
-- **保留成果**。先确认 15 个路径与两份补丁一致，仅暂存本次文件，检查 `git diff --cached --check` 和 `git diff --cached --stat`，通过后提交到练习分支。实际交付还需同步项目的接口清单和业务说明。
+- **保留成果**。先确认 13 个路径与两份补丁一致，仅暂存本次文件，检查 `git diff --cached --check` 和 `git diff --cached --stat`，通过后提交到练习分支。实际交付还需同步项目的接口清单和业务说明。
 - **撤销未提交的练习**。先确认未暂存补丁，也没有其他修改。下面的反向命令会移除新增文件。第一条检查失败时停止，保留工作区逐项核对。
 - **部署回退**。重新部署上一个已验证的镜像与配套配置，使用同版本的验收脚本。原始版本只包含工单分诊和会议简报。
 

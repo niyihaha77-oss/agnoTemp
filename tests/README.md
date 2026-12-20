@@ -4,9 +4,9 @@
 
 | 目标 | 位置 | 适合放入的内容 |
 | --- | --- | --- |
-| 平台验收 | [integration/](integration/) | 两个 Agent 注册、HTTP 与 AG-UI 内容一致、部署页面和静态资源 |
+| 平台验收 | [integration/](integration/) | 注册清单与样例一一对应、HTTP 与 AG-UI 内容一致、部署页面和静态资源 |
 | 镜像交付 | [packaging/](packaging/) | 构建中止、保留旧包、legacy 目录、逐层校验、损坏归档 |
-| 服务模板 | [scaffold/](scaffold/) | Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
+| 开发环境与服务模板 | [scaffold/](scaffold/) | 工具版本与失败提示、Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
 | 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
 | 后端 | [backend/tests/](../backend/tests/) | pytest 用例、服务夹具、模型模拟、HTTP 和页面集成 |
 | 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约与 React 交互 |
@@ -21,6 +21,7 @@ uv run --python 3.13 python -m tests check tests.integration.test_smoke
 uv run --python 3.13 python -m tests check tests.packaging.test_build
 uv run --python 3.13 python -m tests check tests.packaging.test_docker_archive
 uv run --python 3.13 python -m tests check tests.scaffold.test_template
+uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 ```
 
 只检查后端或前端时，按[后端命令表](../backend/AGENTS.md)和[前端命令表](../frontend/AGENTS.md)选择文件。失败后先复现具体用例，修复后复验所在文件。保留断言和超时，只有明确的依赖变化才扩大验证范围。未经用户本轮明确要求不跑无筛选全量。
@@ -35,6 +36,8 @@ uv run --python 3.13 python -m tests platform --check-page
 ```
 
 第二条适合交付验收，选它时无须重复执行第一条。期望看到简报、工单、页面资源通过，且 React 组件能切换 Agent、读取真实分片和 JSON。组件运行在 jsdom 中，浏览器视觉验收仍需在目标设备进行。使用 Vite 时执行 `uv run --python 3.13 python -m tests platform --port 5173`，开发服务器不检查生产静态文件。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
+
+`smoke` 在发送业务请求前核对 `GET /agents` 和 [SAMPLES](integration/smoke.py)。重复 ID、缺失服务或未配置样例都会失败。新增 Agent 必须提供独立的合成输入与预期输出，默认使用 `/api/<id>` 和 `/api/<id>/agui`，路径例外由 `Sample` 指定。`platform` 还会比对本地前端与服务端 ID，核对 OpenAPI 中的 POST 路径和页面选择器。调试台联调需要可访问的 `/openapi.json`。
 
 冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、分片不完整和 JSON 内容不一致。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。
 
@@ -71,4 +74,4 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 
 写入检查识别 `apply_patch` 和部分直接指定目标路径的 shell 写入或移动。静态检查识别测试文件名、目录、Python 测试类与函数、常用测试框架导入、前端用例与模拟调用。它无法拦截所有外部编辑器、动态拼接路径或任意脚本，也无法判定每段普通业务代码的用途。优先使用可审阅补丁，在执行和提交时再次检查。
 
-测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。练习材料 `examples/<主题>/01-tests.patch` 按实际目标路径检查。没有测试标识的普通数据文件需要人工复核用途。
+后端 [pytest 配置](../backend/tests/pytest.ini)和 [coverage 配置](../backend/tests/.coveragerc)放在 `backend/tests/`。边界检查会识别正式 `pyproject.toml` 中的相关配置节，开发依赖组可正常声明工具包。测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。练习材料 `examples/<主题>/01-tests.patch` 按实际目标路径检查。没有测试标识的普通数据文件需要人工复核用途。

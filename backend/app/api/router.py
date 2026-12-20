@@ -2,10 +2,9 @@ from agno.agent import Agent
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.agents.registry import RegisteredAgent
 from app.core.config import Settings
-from app.schemas.brief import Brief, BriefRequest
 from app.schemas.common import TextRequest
-from app.schemas.triage import Triage, TriageRequest
 from app.services.runs import RunError, run_structured
 
 
@@ -18,10 +17,20 @@ async def _run[T: BaseModel](agent: Agent, request: TextRequest, schema: type[T]
         ) from None
 
 
-def api_router(settings: Settings, brief: Agent, triage: Agent) -> APIRouter:
-    router = APIRouter(prefix="/api", tags=["示例服务"])
+def _handler(entry: RegisteredAgent):
+    # 为每个入口绑定独立的请求类型，保留 FastAPI 的输入校验和 OpenAPI 示例。
+    request_model = entry.spec.request
 
-    @router.get("/health")
+    async def run(request: request_model):
+        return await _run(entry.agent, request, entry.agent.output_schema)
+
+    return run
+
+
+def api_router(settings: Settings, registry: list[RegisteredAgent]) -> APIRouter:
+    router = APIRouter(tags=["示例服务"])
+
+    @router.get("/api/health")
     async def health():
         """返回服务状态、环境、模型提供方及鉴权要求。"""
         return {
@@ -31,14 +40,14 @@ def api_router(settings: Settings, brief: Agent, triage: Agent) -> APIRouter:
             "auth_required": settings.api_key is not None,
         }
 
-    @router.post("/briefs")
-    async def create_brief(request: BriefRequest) -> Brief:
-        """将一段会议记录整理成标题、摘要和行动项。"""
-        return await _run(brief, request, Brief)
-
-    @router.post("/triage")
-    async def classify(request: TriageRequest) -> Triage:
-        """建议工单分类、优先级、处理组及下一步，不执行真实派单。"""
-        return await _run(triage, request, Triage)
+    for entry in registry:
+        router.add_api_route(
+            entry.json_path,
+            _handler(entry),
+            methods=["POST"],
+            name=entry.spec.operation or f"run_{entry.agent.id}",
+            description=entry.spec.description,
+            response_model=entry.agent.output_schema,
+        )
 
     return router

@@ -15,15 +15,17 @@ npm run dev
 | --- | --- | --- |
 | 启动与主题 | [main.tsx](src/main.tsx)、[app/](src/app) | React 根节点、Ant Design 6 的中文区域和主题 |
 | 页面 | [pages/Workbench.tsx](src/pages/Workbench.tsx) | Agent 切换、输入草稿、运行方式、快捷键和提交 |
-| 业务包 | [features/triage/](src/features/triage)、[features/brief/](src/features/brief) | 每个 Agent 的示例、地址、Zod 输出约定和独立结果组件 |
-| 注册 | [features/agents.ts](src/features/agents.ts)、[features/defineAgent.tsx](src/features/defineAgent.tsx) | 选择器顺序、把校验后的值交给业务组件 |
+| 业务包 | [features/triage/](src/features/triage)、[features/brief/](src/features/brief) | 每个 Agent 的示例、Zod 输出约定和独立结果组件 |
+| 注册 | [features/agents.ts](src/features/agents.ts)、[features/defineAgent.tsx](src/features/defineAgent.tsx) | 发现业务包、确定顺序、推导地址并把校验后的值交给业务组件 |
 | 请求状态 | [hooks/](src/hooks) | 健康检查、运行与取消、迟到响应隔离、错误及耗时 |
 | 网络 | [api/](src/api) | `protocol.ts` 组织请求，`client.ts` 发送请求，`stream.ts` 处理 SSE |
 | 共用视图 | [components/](src/components) | 连接状态、接口示例、输出选项卡、行动列表 |
 | 页面样式 | [styles/workbench.css](src/styles/workbench.css) | 响应式布局、长文本与业务结果样式 |
 | 测试 | [tests/](tests) | 流式字节边界、服务契约、组件交互及真实后端联调 |
 
-新增 Agent 时可参考[文档摘要练习](../documents/从零开发文档摘要Agent.md)与 `features/triage/`。在 `contract.ts` 声明严格的 Zod 结构，`index.tsx` 用 `defineAgent` 绑定展示组件和两个 URL，再将导出对象加入 `features/agents.ts`。共用调试台会自动生成入口。只改某个 Agent 的结果展示时，无需修改通用网络层。
+新增 Agent 时可参考[文档摘要练习](../documents/从零开发文档摘要Agent.md)与 `features/triage/`。在 `features/<id>/contract.ts` 声明严格的 Zod 结构，`index.tsx` 使用 `export default defineAgent(...)`。Vite 会发现该目录并生成入口。目录名、`id` 与[后端注册](../backend/app/agents/registry.py)保持一致。`order` 越小越靠前，默认 100，同值按 ID 排序。现有工单为 0、简报为 1。
+
+默认 URL 是 `/api/<id>` 和 `/api/<id>/agui`。需要自定义地址时用 `endpoints` 同时指定两项，例如会议简报的 `/api/briefs` 与 `/agui`。重复地址或目录与 ID 不符会阻止调试台加载，先运行下方入口测试定位。
 
 ## 定向检查
 
@@ -31,6 +33,7 @@ npm run dev
 
 ```sh
 npm run typecheck:tests
+npm test -- tests/agents.test.ts
 npm test -- tests/contracts.test.ts
 npm test -- tests/Workbench.test.tsx
 npm run build

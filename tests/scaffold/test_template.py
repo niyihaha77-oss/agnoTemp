@@ -15,6 +15,9 @@ LOCAL_ONLY = (
     ".codex/local/state.json",
     ".githooks/pre-push",
     "services/agent-sample-service/backend/app/application.py",
+    "services/agent-data-review-service/.github/workflows/boundaries.yml",
+    "services/tmp-export/agent-data-review-service/README.md",
+    "cache/download.bin",
 )
 
 
@@ -89,6 +92,8 @@ class TemplateTest(unittest.TestCase):
                 ".githooks/pre-commit",
                 "documents/README.md",
                 "backend/app/services/runs.py",
+                "backend/app/cache/client.py",
+                "frontend/src/cache/model.ts",
             ]
             # 只验证项目的规则，避免开发机的全局忽略清单影响结果。
             result = subprocess.run(
@@ -131,6 +136,7 @@ class TemplateTest(unittest.TestCase):
                 "README.en.md",
                 "AGENTS.md",
                 "backend/app/agents/triage.py",
+                "backend/app/agents/registry.py",
                 "backend/app/config/prod.env.example",
                 "frontend/src/features/triage/index.tsx",
                 "frontend/.env.example",
@@ -138,6 +144,7 @@ class TemplateTest(unittest.TestCase):
                 "build_.sh",
                 "scripts/docker_archive.py",
                 "scripts/check_boundaries.py",
+                "scripts/check_env.py",
                 "scripts/codex_boundary.py",
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
@@ -148,9 +155,14 @@ class TemplateTest(unittest.TestCase):
                 "tests/packaging/test_build.py",
                 "tests/governance/test_boundaries.py",
                 "tests/scaffold/test_template.py",
+                "tests/scaffold/test_environment.py",
                 "backend/tests/conftest.py",
+                "backend/tests/test_registry.py",
+                "backend/tests/pytest.ini",
+                "backend/tests/.coveragerc",
                 "frontend/tests/vitest.config.ts",
                 "frontend/tests/tsconfig.json",
+                "frontend/tests/agents.test.ts",
                 "tests/README.md",
                 "documents/Docker打包准则.md",
                 "compose.yaml",

@@ -17,7 +17,7 @@ With uv available, run `uv run --python 3.13 python -m tests smoke --check-page`
 
 ## Develop locally
 
-Use Python 3.13, uv, Node.js `^22.22.2` or `^24.15.0` and npm. Start each terminal in the repository root.
+Use Git 2.36 or later, Python 3.13, uv, Node.js `^22.22.2` or `^24.15.0` and npm. Run `uv run --python 3.13 python scripts/check_env.py` from the repository root. Add `--require-docker` for Linux container and Compose checks before deployment. Start each terminal in the repository root.
 
 **Terminal 1 · [backend](backend/README.md)**
 
@@ -39,13 +39,15 @@ The [Vite app](http://127.0.0.1:5173/home/) proxies requests to [AgentOS](http:/
 
 | Area | Stack | Key files |
 | --- | --- | --- |
-| Backend | Agno 2.5.5, AgentOS, FastAPI, Pydantic | `backend/app/application.py`, `backend/app/agents/`, `backend/app/schemas/` |
+| Backend | Agno 2.5.5, AgentOS, FastAPI, Pydantic | `backend/app/agents/registry.py`, `backend/app/application.py`, `backend/app/schemas/` |
 | UI | React 19, TypeScript, Ant Design 6, Zod, Vite | `frontend/src/pages/Workbench.tsx`, `frontend/src/features/` |
 | Deployment | Docker, Nginx, Bash supervisor | `Dockerfile`, `compose.yaml`, `deploy/` |
 | Exercise | Add VPN routing to ticket triage | `examples/triage/01-tests.patch` and `examples/triage/02-implementation.patch` |
 | New agent | Build a document summary agent on a separate branch | [Step-by-step guide](documents/从零开发文档摘要Agent.md) and [patches](examples/summary/) |
 
 ## Interfaces and environments
+
+Register each agent with one `AgentSpec` and an explicit local model. The UI discovers the default export of `frontend/src/features/<id>/index.tsx`. Add a matching sample and expected output in `tests/integration/smoke.py`. Acceptance fails when registered IDs and samples differ.
 
 | Agent | JSON | AG-UI | Native form |
 | --- | --- | --- | --- |
@@ -64,7 +66,7 @@ Read the [test package guide](tests/README.md) before enabling the repository's 
 
 ## Targeted checks
 
-- From the root, run `uv run --python 3.13 python -m tests platform --check-page` after installing frontend dependencies and starting the Compose stack. This checks both agents, the deployed page and a React interaction against the local service.
+- From the root, run `uv run --python 3.13 python -m tests platform --check-page` after installing frontend dependencies and starting the Compose stack. This checks all registered agents, the deployed page and a React interaction against the local service.
 
 - From `backend/` run `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py` for triage changes. See [Agno conventions](backend/AGENTS.md) for other cases.
 - From `frontend/` run `npm test -- tests/contracts.test.ts tests/Workbench.test.tsx` for UI contracts and interactions. Run `npm run typecheck:tests` for test types and `npm run build` to check and build the app. See [frontend conventions](frontend/AGENTS.md).

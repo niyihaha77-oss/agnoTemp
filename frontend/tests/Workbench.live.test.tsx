@@ -2,8 +2,10 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
+import { z } from 'zod'
 import { App } from '../src/app/App'
 import { healthSchema } from '../src/api/protocol'
+import { agents } from '../src/features/agents'
 import { installLayoutMocks } from './dom'
 
 const port = process.env.AGENT_TEST_PORT
@@ -20,6 +22,17 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
   const health = healthSchema.parse(await probe.json())
   expect(health.provider).toBe('local')
   expect(health.auth_required).toBe(false)
+  const catalog = await http(base + '/agents', { redirect: 'error' })
+  expect(catalog.ok).toBe(true)
+  const online = z.array(z.object({ id: z.string() })).parse(await catalog.json())
+  expect(agents.map(({ id }) => id).sort()).toEqual(online.map(({ id }) => id).sort())
+  const schema = await http(base + '/openapi.json', { redirect: 'error' })
+  expect(schema.ok).toBe(true)
+  const { paths } = z.object({ paths: z.record(z.string(), z.unknown()) }).parse(await schema.json())
+  for (const { endpoints } of agents) {
+    expect(paths[endpoints.json]).toHaveProperty('post')
+    expect(paths[endpoints.stream]).toHaveProperty('post')
+  }
   installLayoutMocks()
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
     http(base + path, { ...init, redirect: 'error' }),
@@ -28,6 +41,7 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
   const user = userEvent.setup()
   render(<App />)
   await screen.findByText(/本地模型/)
+  for (const { name } of agents) expect(screen.getByText(name)).toBeTruthy()
   const exercise = process.env.TRIAGE_EXERCISE === '1'
   const source = screen.getByLabelText('工单内容')
   if (exercise) expect((source as HTMLTextAreaElement).value).toBe('VPN 连接失败')

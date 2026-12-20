@@ -19,7 +19,7 @@ def main() -> int:
     selected = commands.add_parser("check", help="运行具名的根目录测试模块或用例")
     selected.add_argument("names", metavar="tests.包.模块", nargs="+")
     for mode, help_text in (
-        ("smoke", "只验证两个 Agent 的真实接口"),
+        ("smoke", "核对全部已注册 Agent 的验收样例和真实接口"),
         ("platform", "验证真实接口并用 React 组件联调当前服务"),
     ):
         command = commands.add_parser(mode, help=help_text)

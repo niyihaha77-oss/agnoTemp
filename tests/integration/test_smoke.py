@@ -20,12 +20,13 @@ def response(data):
 
 
 class SmokeTest(unittest.TestCase):
-    def run_exercise(self, *, extra_event=None, advice="检查 VPN 网关"):
+    def run_exercise(self, *, extra_event=None, advice="检查 VPN 网关", ids=None):
         def request(req, timeout):
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
             if req.selector == "/agents":
-                return response([{"id": "brief"}, {"id": "triage"}])
+                registered = ("brief", "triage") if ids is None else ids
+                return response([{"id": agent_id} for agent_id in registered])
             body = json.loads(req.data)
             streaming = req.selector.endswith("/agui")
             text = body["messages"][0]["content"] if streaming else body["text"]
@@ -62,6 +63,15 @@ class SmokeTest(unittest.TestCase):
 
     def test_complete_streams_pass(self):
         self.run_exercise()
+
+    def test_registered_agents_must_match_acceptance_cases(self):
+        for ids, reason in (
+            (("brief", "triage", "minutes"), "未配置验收样例.*minutes"),
+            (("triage",), "未找到.*brief"),
+            (("triage", "brief", "triage"), "重复.*triage"),
+        ):
+            with self.subTest(ids=ids), self.assertRaisesRegex(RuntimeError, reason):
+                self.run_exercise(ids=ids)
 
     def test_run_error_cannot_be_cancelled_by_a_later_finish(self):
         with self.assertRaisesRegex(RuntimeError, "RUN_ERROR"):

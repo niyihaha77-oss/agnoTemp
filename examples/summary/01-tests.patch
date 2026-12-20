@@ -58,7 +58,7 @@ new file mode 100644
 diff --git a/frontend/tests/Workbench.live.test.tsx b/frontend/tests/Workbench.live.test.tsx
 --- a/frontend/tests/Workbench.live.test.tsx
 +++ b/frontend/tests/Workbench.live.test.tsx
-@@ -44,4 +44,11 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
+@@ -58,4 +58,11 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
    await screen.findByText('整理手册')
    expect(screen.getByText('已完成')).toBeTruthy()
@@ -93,39 +93,27 @@ new file mode 100644
 diff --git a/tests/integration/smoke.py b/tests/integration/smoke.py
 --- a/tests/integration/smoke.py
 +++ b/tests/integration/smoke.py
-@@ -29,6 +29,8 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
-         raise RuntimeError("未找到 brief Agent")
-     if "triage" not in agents:
-         raise RuntimeError("未找到 triage Agent")
-+    if "summary" not in agents:
-+        raise RuntimeError("未找到 summary Agent")
-
-     def compare_stream(path: str, text: str, result: dict) -> int:
-         payload = {
-@@ -90,6 +92,14 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
-         count = compare_stream("/api/triage/agui", text, result)
-         print(f"通过 · triage · {category} · {priority} · {team} · {count} 个分片与 JSON 一致")
-
-+    text = "发布说明\n周五上线。\n先备份配置。"
-+    with request("/api/summary", {"text": text}) as response:
-+        result = json.load(response)
-+    if result != {"title": "发布说明", "points": ["周五上线。", "先备份配置。"]}:
-+        raise RuntimeError("文档摘要与预期不符")
-+    count = compare_stream("/api/summary/agui", text, result)
-+    print(f"通过 · summary · {count} 个分片与 JSON 一致")
-+
-     if check_page:
-         with request("/home/index.html") as response:
-             page = response.read().decode("utf-8")
+@@ -44,6 +44,10 @@ SAMPLES = {
+         json_path="/api/briefs",
+         stream_path="/agui",
+     ),
++    "summary": Sample(
++        "发布说明\n周五上线。\n先备份配置。",
++        {"title": "发布说明", "points": ["周五上线。", "先备份配置。"]},
++    ),
+     "triage": ticket(
+         "全公司用户无法登录审批系统，提示验证码失效。", "账号访问", "P1", "身份与权限组"
+     ),
 diff --git a/tests/integration/test_smoke.py b/tests/integration/test_smoke.py
 --- a/tests/integration/test_smoke.py
 +++ b/tests/integration/test_smoke.py
-@@ -25,12 +25,14 @@ class SmokeTest(unittest.TestCase):
+@@ -25,13 +25,15 @@ class SmokeTest(unittest.TestCase):
              if req.selector == "/api/health":
                  return response({"status": "ok", "provider": "local", "auth_required": False})
              if req.selector == "/agents":
--                return response([{"id": "brief"}, {"id": "triage"}])
-+                return response([{"id": "brief"}, {"id": "triage"}, {"id": "summary"}])
+-                registered = ("brief", "triage") if ids is None else ids
++                registered = ("brief", "triage", "summary") if ids is None else ids
+                 return response([{"id": agent_id} for agent_id in registered])
              body = json.loads(req.data)
              streaming = req.selector.endswith("/agui")
              text = body["messages"][0]["content"] if streaming else body["text"]

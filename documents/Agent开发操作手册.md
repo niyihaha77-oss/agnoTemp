@@ -41,16 +41,6 @@
 
 已有 Docker、只想体验的成员可先用[根目录快速启动](../README.md)。做代码练习时要有 Git、uv、Node 和 npm。首次安装需要访问 Python、npm 与 Docker 镜像源或团队镜像。依赖安装后，`local` 模型在本机运行。
 
-```sh
-git --version
-uv --version
-uv python install 3.13
-node --version
-npm --version
-docker version
-docker compose version
-```
-
 如果机器尚未安装工具，可从 [Git](https://git-scm.com/downloads)、[uv](https://docs.astral.sh/uv/getting-started/installation/)、[Node.js](https://nodejs.org/en/download) 和 [Docker](https://docs.docker.com/get-started/get-docker/) 的安装入口选择所在平台。Windows 推荐 PowerShell 7，中文请求在 Windows PowerShell 5.1 下使用后文的 UTF-8 字节写法。
 
 ### 1.2 获取源码与建立分支
@@ -61,9 +51,13 @@ docker compose version
 git status --short --branch
 git log -1 --oneline
 git switch -c practice/triage-vpn
+uv python install 3.13
+uv run --python 3.13 python scripts/check_env.py
 ```
 
 首次克隆应看到 `main...origin/main` 且没有本地变更。新建的独立仓库未关联远端时只显示 `main`。记录 `git log` 显示的提交号，便于排查版本差异。
+
+[环境预检](../scripts/check_env.py)逐项显示 Git、uv、Python、Node.js、npm、Docker 引擎和 Compose 的检查结果，读取项目声明的 Python 和 Node.js 版本。遇到“失败”时按提示修复后复查。未安装 uv 但已有 Python 3.13 时，可先用 `python scripts/check_env.py` 诊断。只做本地开发时 Docker 和 Compose 可选，第 8 节容器验收前运行 `uv run --python 3.13 python scripts/check_env.py --require-docker`。
 
 **下文所有命令块都从仓库根开始，除非明确写了别的目录。** 多个终端分别打开根目录。若上一步使用过 `cd backend` 或 `cd frontend`，下一步先执行 `cd ..` 回到根目录。命令标明 PowerShell 或 Bash 时选择与你的终端匹配的一组。
 
@@ -71,7 +65,7 @@ git switch -c practice/triage-vpn
 
 ### 1.3 启用测试边界检查
 
-跨端验收与脚本回归放根目录 `tests/`，pytest 用例和模型替身放 `backend/tests/`，React 用例、DOM 模拟和 Vitest 配置放 `frontend/tests/`。禁止在 `backend/app/`、`frontend/src/`、`scripts/` 和部署脚本中嵌入测试，业务模块不得导入测试模块。
+跨端验收与脚本回归放根目录 `tests/`，pytest 用例、模型替身、`pytest.ini` 和 `.coveragerc` 放 `backend/tests/`，React 用例、DOM 模拟和 Vitest 配置放 `frontend/tests/`。禁止在 `backend/app/`、`frontend/src/`、`scripts/` 和部署脚本中嵌入测试，业务模块不得导入测试模块。
 
 先按[测试工作包说明](../tests/README.md)审阅项目 Git 钩子并检查已有配置。确认没有已有 `core.hooksPath` 或 `.git/hooks/pre-commit` 后，执行下列命令。已有钩子时按说明接入原有流程，保留其余检查。
 
@@ -248,21 +242,27 @@ def build_triage_agent(model: Model, *, streaming: bool = False) -> Agent:
     )
 ```
 
-[application.py](../backend/app/application.py) 调用 `build_model(settings, LocalTriageModel)` 并将普通实例加入 `AgentOS.agents`，由此提供原生表单接口。为 `AGUI(agent=build_triage_agent(triage_model, streaming=True), prefix="/api/triage")` 注册接口后，框架追加 `/agui`。业务 JSON 入口单独放在 [api/router.py](../backend/app/api/router.py)。
+[agents/registry.py](../backend/app/agents/registry.py) 的 `AGENTS` 元组集中声明工厂、本地模型、业务请求类型和描述。工单分诊使用下面的注册项。
 
 ```python
-@router.post("/triage")
-async def classify(request: TriageRequest) -> Triage:
-    return await _run(triage, request, Triage)
+AgentSpec(
+    build_triage_agent,
+    LocalTriageModel,
+    TriageRequest,
+    "建议工单分类、优先级、处理组及下一步，不执行真实派单。",
+    operation="classify",
+),
 ```
 
-这里路由器已带 `/api` 前缀。`services/runs.py` 负责调用 `agent.arun`、检查完成状态、校验输出和记录耗时。`agents/streaming.py` 拦截流式异常、校验失败和缺失完成事件的情况，避免把异常明文或未校验的成功状态传给客户端。
+1. `build_registry` 调用 `build_model(settings, LocalTriageModel)`，创建普通和流式实例。每个注册项都要明确给出本地模型。重复 ID、路由冲突或两种实例的输出类型不一致会阻止启动。
+2. [application.py](../backend/app/application.py) 将普通实例交给 `AgentOS.agents` 处理原生表单，流式实例交给 `AGUI` 处理 `/api/triage/agui`。`agents/streaming.py` 检查完成事件并校验输出。
+3. [api/router.py](../backend/app/api/router.py) 依据注册项创建 `POST /api/triage`，`operation` 指定路由名称。`_handler` 绑定请求类型，`_run` 通过 `services/runs.py` 调用 `agent.arun`、检查完成状态、校验输出并记录耗时。
 
 ### 4.4 接入 React 调试台
 
 1. 在 [features/triage/contract.ts](../frontend/src/features/triage/contract.ts) 编写 `z.strictObject`。前端同样核对处理组与分类，确保错误数据不会进入预览。
-2. [features/triage/index.tsx](../frontend/src/features/triage/index.tsx) 中用 `defineAgent` 绑定 ID、文案、示例、`endpoints: { stream: '/api/triage/agui', json: '/api/triage' }`、校验结构和展示组件。
-3. [features/agents.ts](../frontend/src/features/agents.ts) 控制选择器顺序。新 Agent 在这里注册。修改现有分类无需新增菜单。
+2. [features/triage/index.tsx](../frontend/src/features/triage/index.tsx) 使用 `export default defineAgent(...)` 绑定 ID、文案、示例、校验结构和展示组件。根据 `triage` 自动生成 `/api/triage` 和 `/api/triage/agui`。会议简报通过 `endpoints` 显式指定自定义路径。
+3. [features/agents.ts](../frontend/src/features/agents.ts) 自动加载 `features/*/index.tsx` 的默认导出，目录名与 Agent ID 一致。选择器按 `order` 从小到大排序，同值按 ID 排序。修改现有分类无需新增菜单。
 4. [useAgentRun.ts](../frontend/src/hooks/useAgentRun.ts) 控制请求、取消与迟到响应。`api/stream.ts` 解析 UTF-8 和 SSE，`OutputPanel.tsx` 提供预览、JSON 和事件视图。页面不存储令牌，不把模型内容当 HTML 执行。
 
 新增第三个 Agent 时，按[从零开发文档摘要 Agent](从零开发文档摘要Agent.md)分步实现和验证。对照 [Agno AG-UI](https://docs.agno.com/agent-os/interfaces/ag-ui/introduction)、[Agno 结构输出](https://docs.agno.com/faq/structured-outputs)、[React TypeScript](https://react.dev/learn/typescript) 和 [Ant Design 配合 Vite](https://ant.design/docs/react/use-with-vite-cn/) 的官方说明，同时核对已安装版本的类型和行为。
@@ -393,7 +393,7 @@ curl -N http://127.0.0.1:7777/api/triage/agui \
 
 ### 6.3 设置断点与追踪请求
 
-- **后端断点** 将 IDE 解释器设为 `backend/.venv` 中的 Python，启动模块为 `app.main`，工作目录为 `backend`，环境 `SPRING_PROFILES_ACTIVE=dev`。先停止同端口已有进程。在 `api/router.py` 的 `classify`、`services/runs.py` 的 `agent.arun` 和 `domain/triage.py` 的 `classify_ticket` 设置断点。流式调用的断点设在 `agents/streaming.py`。
+- **后端断点** 将 IDE 解释器设为 `backend/.venv` 中的 Python，启动模块为 `app.main`，工作目录为 `backend`，环境 `SPRING_PROFILES_ACTIVE=dev`。先停止同端口已有进程。在 `api/router.py` 的 `_run`、`services/runs.py` 的 `agent.arun` 和 `domain/triage.py` 的 `classify_ticket` 设置断点。流式调用的断点设在 `agents/streaming.py`。
 - **热更新** 调试 Python 文件可改用 `uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 7777 --no-access-log`。编辑配置和 Markdown 提示词后主动重启。
 - **前端断点** 依次查看 `Workbench.tsx` 的 `submit`、`client.ts` 的 `runAgent`、`stream.ts` 的 `accept` 和 `defineAgent.tsx` 的 `decode`。检查实际 URL、请求体、事件顺序和 Zod 字段。
 - **请求日志** 使用页面底部的复制按钮取得完整请求 ID。在后端终端或 `docker compose -p agno-training logs --tail 100 agent` 中寻找同一 `correlation_id`。业务 JSON 成功时可看到 `model` 和 `request` 两类事件。不要记录真实工单、凭据或全部输出。
@@ -402,6 +402,8 @@ curl -N http://127.0.0.1:7777/api/triage/agui \
 ## 7. 测试与复核
 
 按改动范围选择。第 5 节已经测过的文件在代码未变时不用重跑。下面针对分诊的实际接口和新页面构建补充验证。
+
+从 `backend/` 传入 `tests/` 下的具体文件，pytest 会加载 [tests/pytest.ini](../backend/tests/pytest.ini)。需要分支覆盖率时在所选文件前加 `--cov --cov-report=term-missing`，统计范围见 [tests/.coveragerc](../backend/tests/.coveragerc)。
 
 ```sh
 cd backend
@@ -412,7 +414,7 @@ uv run --locked pytest -q tests/test_triage_api.py tests/test_ui_assets.py
 
 ### 7.1 从根目录进行平台验收
 
-完成两份练习补丁并重启后端后，在根目录执行以下命令。它会先检查测试目录边界，随后通过 Vite 验证两个 Agent 的 HTTP JSON 和 AG-UI，再运行指定的 React 联调用例。初始版本去掉 `--exercise`。对容器运行时把端口改为实际映射端口并加 `--check-page`。
+完成两份练习补丁并重启后端后，在根目录执行以下命令。它先检查测试边界，核对 `/agents` 与[验收样例](../tests/integration/smoke.py)中的 `SAMPLES`，逐个验证 HTTP JSON 和 AG-UI。React 联调用例再核对前端 ID 与 OpenAPI 路径，通过 Vite 运行示例。初始版本去掉 `--exercise`。对容器运行时把端口改为实际映射端口并加 `--check-page`。
 
 ```sh
 uv run --python 3.13 python -m tests platform --port 5173 --exercise
@@ -446,6 +448,9 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 | 场景 | 在对应目录执行 | 通过条件 |
 | --- | --- | --- |
 | 只改离线分类 | backend · `uv run --locked pytest -q tests/test_triage.py` | 包含新分类、等级、处理组和已有分类 |
+| 修改后端注册 | backend · `uv run --locked pytest -q tests/test_registry.py` | 三种调用入口可用，冲突会阻止启动 |
+| 修改前端注册 | frontend · `npm test -- tests/agents.test.ts` | 默认顺序、默认路径与自定义路径符合约定 |
+| 修改环境预检 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_environment` | 识别工具缺失、版本错误和可选的容器工具 |
 | 调整配置 | backend · `uv run --locked pytest -q tests/test_config.py` | 环境隔离、错误参数、覆盖顺序 |
 | 修改云端适配 | backend · `uv run --locked pytest -q tests/test_azure.py` | 使用模拟传输检查 SDK、重试、序列化和生产探测 |
 | 修改前端协议 | frontend · `npm test -- tests/stream.test.ts` | 多字节分片、CRLF、异常、中断 |
@@ -453,7 +458,7 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 | 修改镜像脚本 | 根目录 · `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive` | 构建失败跳过导出，验证 legacy 格式与旧包保留 |
 | 修改边界检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.governance.test_boundaries` | 拒绝、超时、无交互、跨目录移动和单次批准 |
 | 修改独立服务生成或忽略规则 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_template` | 新副本包含三处测试目录和两个团队钩子，排除本机资料、个人配置、凭据与已安装的依赖 |
-| 修改冒烟检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.integration.test_smoke` | 流式错误、重复标志或缺少 VPN 网关建议时不能通过 |
+| 修改冒烟检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.integration.test_smoke` | 缺少 Agent 或样例、流式错误、重复标志或缺少 VPN 网关建议时不能通过 |
 
 失败时记录命令、文件、用例名和请求 ID。先复现失败点，再定点修改并复验对应文件。只因依赖关系明确时扩大范围，保留原始断言与超时。
 
@@ -580,3 +585,5 @@ git status --short
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 
 可通过[项目文件树](../README.md#项目文件树)查看各目录的用途。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。
+
+父仓库只忽略根目录的 `services/` 和 `cache/`，业务包中的同名目录可正常提交。生成后在新服务根目录执行 `uv run --python 3.13 python scripts/check_env.py`，按 [README](../README.md#获取源码) 的独立副本步骤建立自己的版本库。

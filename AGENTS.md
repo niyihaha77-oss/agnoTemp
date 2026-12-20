@@ -4,7 +4,7 @@
 
 | 工作范围 | 实现入口 | 必读规范 |
 | --- | --- | --- |
-| Agent、接口、模型、环境 | `backend/app/application.py` | [backend/AGENTS.md](backend/AGENTS.md) |
+| Agent、接口、模型、环境 | `backend/app/agents/registry.py`、`backend/app/application.py` | [backend/AGENTS.md](backend/AGENTS.md) |
 | React 页面、交互、数据校验 | `frontend/src/pages/Workbench.tsx` | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | 部署、构建、模板复制 | `Dockerfile`、`deploy/`、`scripts/` | [技术规范](README.md)和本文件 |
 | 跨端联调、镜像与脚手架回归 | `tests/__main__.py` | [测试工作包](tests/README.md) |
@@ -13,7 +13,7 @@
 ## 接手任务
 
 1. 查看 `git status --short` 和目标文件的现有改动。写清用户场景、输入、成功与失败示例、受影响入口。保留他人工作。
-2. 常规业务在当前服务中按 Agent 分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。
+2. 在根目录运行 `uv run --python 3.13 python scripts/check_env.py` 预检开发工具，容器验收时加 `--require-docker`。常规业务在当前服务中按 Agent 分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。根目录的 `services/` 与 `cache/` 仅用于本机产物。
 3. 跨端任务先约定 Agent ID、JSON 路由、AG-UI 路由、输入输出字段及错误语义。由一位成员合并配置和锁文件。按可回退的变更安排提交。
 4. 新增外部依赖前核对锁定版本和调用方式。Python 或 Agno 升级需单独评估兼容性、流式事件和模型行为，并取得项目负责人确认。
 5. 技术约定以根目录和两端的 AGENTS、README 与可执行测试为准。README 只描述当前项目的配置、接口和使用方法。
@@ -22,7 +22,7 @@
 
 - 后端运行 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html`、`/api/briefs`、`/agui` 可用。
 - 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册和练习补丁。
-- 新增 Agent 时核对业务 JSON、原生表单、AG-UI 与前端注册表。把新 ID 和合成样例加入平台冒烟及 React 联调，确保缺失注册时验收会失败。
+- 新增 Agent 时在 [AGENTS 注册表](backend/app/agents/registry.py)声明工厂、本地模型和请求类型。前端按 `features/<id>/index.tsx` 的默认导出自动发现。同步[验收样例](tests/integration/smoke.py)与 React 联调，核对业务 JSON、原生表单和 AG-UI。服务端、调试台和样例的 ID 集合必须一致。
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
@@ -47,6 +47,7 @@
 | 改动 | 检查 |
 | --- | --- |
 | 模板复制与忽略规则 | `uv run --python 3.13 python -m tests check tests.scaffold.test_template` |
+| 开发环境预检 | `uv run --python 3.13 python -m tests check tests.scaffold.test_environment`，再用 `scripts/check_env.py` 实测版本 |
 | 构建脚本 | `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive`，需要 Bash |
 | 测试隔离与弹窗 | `uv run --python 3.13 python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
 | 平台验收规则 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |

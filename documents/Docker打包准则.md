@@ -8,6 +8,8 @@
 
 准备支持本项目多阶段构建的 Docker、Bash 和 Python 3.13。Windows 可用 Docker Desktop 的 Linux 容器模式、Git Bash 和 uv。镜像默认为 `agno-starter:latest`，目标平台为 `linux/amd64`。使用独立服务生成器时，镜像和文件名跟随服务名称。
 
+开发机可先运行 `uv run --python 3.13 python scripts/check_env.py --require-docker` 检查本地开发工具、Linux 容器引擎和 Compose。下方命令使用 uv 调用 Python，实际打包时由构建脚本复核 Docker 服务端版本。
+
 ```bash
 docker version --format '{{.Server.Version}}' &&
 bash build_.sh dist &&
@@ -31,7 +33,7 @@ uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.t
 2. 记录构建出的镜像 ID，用 `docker save` 输出单镜像临时包。`docker export` 导出的容器文件系统缺少镜像清单和层信息，不能用于本平台上传。参见 [Docker 镜像保存命令](https://docs.docker.com/reference/cli/docker/image/save/)。
 3. [归档工具](../scripts/docker_archive.py)从源包读取配置和有序镜像层，保持配置原始字节与镜像 ID。源层支持原始 tar 和 gzip。按当前平台要求输出下列 legacy 结构。外层保持标准 tar，只有每个 `layer.tar` 的内容使用 gzip 压缩。不得混入 `oci-layout`、`index.json`、`blobs/` 或多余镜像。
 4. 重新打开输出包，逐一核对标签、配置摘要、层路径、解压后各层的 DiffID、父层链及 `repositories`。转换成功后用 `docker load` 回灌，核对镜像 ID，全部通过才发布到目标目录。构建、保存、转换、验证或回灌失败立即停止，保留上次成功的归档。失败后不要把旧包当作本次产物。
-5. 用[平台验收入口](../tests/README.md)检查页面、静态文件和两个 Agent。使用合成文本和免令牌的本机 `local` 配置。应用验收与目标平台实际上传分别记录。
+5. 用[平台验收入口](../tests/README.md)检查页面、静态文件及全部已注册 Agent。每个 ID 都需有[验收样例](../tests/integration/smoke.py)，逐一核对 JSON 和流式结果。使用合成文本和免令牌的本机 `local` 配置。应用验收与目标平台实际上传分别记录。
 
 同一输出目录一次只运行一个构建。脚本先备份旧摘要和报告，最后才替换 TAR。替换失败或收到可处理的中断信号时，会恢复已替换的配套文件，首次发布失败则清除本轮写出的配套文件。若出现 `Rollback failed`，保留报错中列出的恢复目录，暂停上传。断电、强制杀进程或恢复失败后，按第 3 节重新核验三个文件，结果不一致时在新目录重新构建。
 

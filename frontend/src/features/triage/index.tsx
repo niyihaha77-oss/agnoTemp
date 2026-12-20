@@ -21,15 +21,15 @@ function TriageResult({ value }: { value: Triage }) {
   )
 }
 
-export const triage = defineAgent({
+export default defineAgent({
   id: 'triage',
+  order: 0,
   name: '工单分诊',
   icon: <CustomerServiceOutlined />,
   description: '根据报障内容判断问题类型和优先级，推荐处理组与排查步骤。',
   inputLabel: '工单内容',
   placeholder: '描述遇到的问题、异常提示和影响范围…',
   example: '全公司用户无法登录审批系统，提示验证码失效，影响今天的发版。',
-  endpoints: { stream: '/api/triage/agui', json: '/api/triage' },
   schema: triageSchema,
   Result: TriageResult,
 })

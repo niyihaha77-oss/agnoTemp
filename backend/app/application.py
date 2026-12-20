@@ -1,4 +1,4 @@
-"""服务装配入口。新增 Agent 时在这里注册，工厂与规则分别放在 agents/、prompts/。"""
+"""装配 FastAPI、AgentOS 和中间件，Agent 定义集中在 agents/registry.py。"""
 
 from contextlib import asynccontextmanager
 
@@ -10,13 +10,10 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .agents.brief import build_brief_agent
-from .agents.triage import build_triage_agent
+from .agents.registry import build_registry
 from .api.router import api_router
 from .core.config import APP_DIR, Settings
 from .core.observability import RequestMiddleware
-from .infrastructure.local import LocalTriageModel
-from .infrastructure.models import build_model
 
 
 async def check_azure(settings: Settings) -> None:
@@ -34,10 +31,7 @@ async def check_azure(settings: Settings) -> None:
 
 
 def create_app(settings: Settings) -> FastAPI:
-    brief_model = build_model(settings)
-    triage_model = build_model(settings, LocalTriageModel)
-    brief = build_brief_agent(brief_model)
-    triage = build_triage_agent(triage_model)
+    registry = build_registry(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -53,15 +47,12 @@ def create_app(settings: Settings) -> FastAPI:
         openapi_url="/openapi.json" if docs else None,
         lifespan=lifespan,
     )
-    base.include_router(api_router(settings, brief, triage))
+    base.include_router(api_router(settings, registry))
     os = AgentOS(
         id="zhonghang-starter",
         name="中航 Agent 平台",
-        agents=[brief, triage],
-        interfaces=[
-            AGUI(agent=build_brief_agent(brief_model, streaming=True)),
-            AGUI(agent=build_triage_agent(triage_model, streaming=True), prefix="/api/triage"),
-        ],
+        agents=[entry.agent for entry in registry],
+        interfaces=[AGUI(agent=entry.streaming, prefix=entry.agui_prefix) for entry in registry],
         base_app=base,
         on_route_conflict="error",
         settings=AgnoAPISettings(env=settings.profile, docs_enabled=docs, os_security_key=None),

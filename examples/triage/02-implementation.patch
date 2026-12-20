@@ -59,10 +59,10 @@ diff --git a/frontend/src/features/triage/contract.ts b/frontend/src/features/tr
 diff --git a/frontend/src/features/triage/index.tsx b/frontend/src/features/triage/index.tsx
 --- a/frontend/src/features/triage/index.tsx
 +++ b/frontend/src/features/triage/index.tsx
-@@ -29,5 +29,5 @@
+@@ -30,5 +30,5 @@
    inputLabel: '工单内容',
    placeholder: '描述遇到的问题、异常提示和影响范围…',
 -  example: '全公司用户无法登录审批系统，提示验证码失效，影响今天的发版。',
 +  example: 'VPN 连接失败',
-   endpoints: { stream: '/api/triage/agui', json: '/api/triage' },
    schema: triageSchema,
+   Result: TriageResult,
