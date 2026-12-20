@@ -144,8 +144,9 @@ class ShortOutputTest(unittest.TestCase):
 
     def test_page_requires_the_built_entry_and_its_real_chunks(self):
         chunks = [f"/home/assets/{name}-a1B2.js" for name in ("react", "antd", "contracts")]
+        app = '<meta name="application-name" content="Agno Agent Workbench">'
         html = (
-            '<title>工单分诊助手</title><div id="root"></div>'
+            f'<title>合同审批平台</title>{app}<div id="root"></div>'
             '<script type="module" src="/home/index.js"></script>'
             '<link rel="stylesheet" href="/home/index.css">'
         )
@@ -159,6 +160,24 @@ class ShortOutputTest(unittest.TestCase):
             **{path: (b"export{}", js) for path in chunks},
         }
         self.run_flag(['{"ok":true}'], site)
+        reordered = html.replace(
+            app, '<meta content="Agno Agent Workbench" name="application-name">'
+        )
+        self.run_flag(
+            ['{"ok":true}'],
+            {**site, "/home/index.html": ((reordered + links).encode(), "text/html")},
+        )
+        for invalid in (
+            html.replace(app, ""),
+            html.replace(app, f"<!-- {app} -->"),
+            html.replace("Agno Agent Workbench", "Other application"),
+            html.replace('id="root"', 'id="other"'),
+            html.replace('src="/home/index.js"', 'src="/home/other.js"'),
+            html.replace('href="/home/index.css"', 'href="/home/other.css"'),
+        ):
+            with self.subTest(entry=invalid), self.assertRaisesRegex(RuntimeError, "调试台"):
+                page = {**site, "/home/index.html": ((invalid + links).encode(), "text/html")}
+                self.run_flag(['{"ok":true}'], page)
         for path, data, mime in (
             ("/home/index.html", html.encode(), "text/html"),
             ("/home/index.js", b'import "./assets/stale.js"', js),

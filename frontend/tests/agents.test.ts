@@ -1,13 +1,15 @@
 import { expect, it } from 'vitest'
 import { z } from 'zod'
-import { agents } from '../src/features/agents'
+import type { Endpoints } from '../src/api/protocol'
+import { agents, discoverAgents } from '../src/features/agents'
 import { defineAgent } from '../src/features/defineAgent'
 import viteConfig from '../vite.config'
 import { previewCases } from './previewCases'
 
-function minutes(id: string) {
+function minutes(id: string, endpoints?: Endpoints) {
   return defineAgent({
     id,
+    endpoints,
     name: '纪要',
     description: '生成纪要',
     icon: null,
@@ -22,6 +24,22 @@ function minutes(id: string) {
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
   const feature = minutes('minutes')
   expect(feature.endpoints).toEqual({ json: '/api/minutes', stream: '/api/minutes/agui' })
+})
+
+it('注册只接收已定义的 Agent，并检查目录、接口冲突和空清单', () => {
+  const feature = minutes('minutes')
+  const entry = './minutes/index.tsx'
+  expect(discoverAgents({ [entry]: feature })).toEqual([feature])
+  expect(Reflect.set(feature, 'id', 'health')).toBe(false)
+  expect(Reflect.set(feature.endpoints, 'json', '/api/health')).toBe(false)
+  expect(() => discoverAgents({ [entry]: undefined })).toThrow(/defineAgent/)
+  const invalid = { ...feature, id: 'health' }
+  expect(() => discoverAgents({ './health/index.tsx': invalid })).toThrow(/defineAgent/)
+  expect(() => discoverAgents({ './notes/index.tsx': feature })).toThrow(/目录/)
+  expect(() => discoverAgents({ './minutes/extra/index.tsx': feature })).toThrow(/目录/)
+  expect(() => discoverAgents({})).toThrow(/未找到/)
+  const conflict = minutes('notes', { json: feature.endpoints.stream, stream: '/api/notes/agui' })
+  expect(() => discoverAgents({ [entry]: feature, './notes/index.tsx': conflict })).toThrow(/重复.*地址/)
 })
 
 it('Agent ID 必须可用作后端模块名和前端业务目录名', () => {

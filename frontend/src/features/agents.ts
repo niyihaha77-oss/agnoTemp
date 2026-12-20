@@ -1,14 +1,14 @@
-import { validateAgentId, type AgentFeature } from './defineAgent'
+import { isDefinedAgent, type AgentFeature } from './defineAgent'
 
-const modules = import.meta.glob<AgentFeature>('./*/index.tsx', { eager: true, import: 'default' })
-
-function discoverAgents(): [AgentFeature, ...AgentFeature[]] {
+export function discoverAgents(modules: Record<string, unknown>): [AgentFeature, ...AgentFeature[]] {
   const routes = new Set<string>()
   const features = Object.entries(modules).map(([path, feature]) => {
-    if (!feature || feature.id !== path.split('/')[1]) {
+    if (!isDefinedAgent(feature)) {
+      throw new Error(path + ' 需要默认导出 defineAgent(...) 的返回值')
+    }
+    if (path !== `./${feature.id}/index.tsx`) {
       throw new Error(path + ' 需要默认导出与目录 ID 一致的 Agent')
     }
-    validateAgentId(feature.id)
     for (const route of Object.values(feature.endpoints)) {
       if (routes.has(route)) throw new Error('重复的 Agent 地址 ' + route)
       routes.add(route)
@@ -20,4 +20,5 @@ function discoverAgents(): [AgentFeature, ...AgentFeature[]] {
   return [first, ...others]
 }
 
-export const agents = discoverAgents()
+const modules = import.meta.glob('./*/index.tsx', { eager: true, import: 'default' })
+export const agents = discoverAgents(modules)

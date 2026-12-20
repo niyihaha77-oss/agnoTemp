@@ -6,6 +6,7 @@ import type { Endpoints } from '../api/protocol'
 declare const __AGENT_ID_RULES__: AgentIdRules
 const { pattern, reservedNames, reservedParts } = __AGENT_ID_RULES__
 const idPattern = new RegExp(pattern)
+const definitions = new WeakSet<object>()
 
 export function validateAgentId(id: string) {
   if (typeof id !== 'string' || !idPattern.test(id)) {
@@ -34,17 +35,24 @@ interface Feature<T> {
 export function defineAgent<T>({ schema, Result, endpoints, order = 100, ...meta }: Feature<T>) {
   validateAgentId(meta.id)
   const json = '/api/' + meta.id
-  return {
+  const feature = Object.freeze({
     ...meta,
     order,
-    endpoints: endpoints ?? { json, stream: json + '/agui' },
+    endpoints: Object.freeze(endpoints ? { ...endpoints } : { json, stream: json + '/agui' }),
     decode(raw: unknown) {
       const result = schema.safeParse(raw)
       if (!result.success) throw new Error('响应字段不符合约定，请核对前后端的输出结构')
       return { json: JSON.stringify(result.data, null, 2), preview: <Result value={result.data} /> }
     },
-  }
+  })
+  definitions.add(feature)
+  return feature
 }
 
 export type AgentFeature = ReturnType<typeof defineAgent>
 export type RunResult = ReturnType<AgentFeature['decode']>
+
+// 注册时只接受工厂创建的只读定义，避免重复解析 ID 或放行手写对象。
+export function isDefinedAgent(value: unknown): value is AgentFeature {
+  return typeof value === 'object' && value !== null && definitions.has(value)
+}

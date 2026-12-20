@@ -4,6 +4,7 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -151,18 +152,44 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
         check_assets(request)
 
 
+class WorkbenchPage(HTMLParser):
+    """按页面结构识别调试台，标题、描述和示例 Agent 文案可以独立变更。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.application = None
+        self.has_root = False
+        self.assets: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        if tag == "meta" and attributes.get("name") == "application-name":
+            self.application = attributes.get("content")
+        elif tag == "div" and attributes.get("id") == "root":
+            self.has_root = True
+        elif tag in ("script", "link"):
+            path = attributes.get("src" if tag == "script" else "href")
+            if path and re.fullmatch(r"/home/(?:assets/)?[\w.-]+\.(?:js|css)", path):
+                self.assets.add(path)
+
+
+def workbench_assets(html: str) -> set[str]:
+    """本机静态服务和部署验收共用同一份入口约定。"""
+    page = WorkbenchPage()
+    page.feed(html)
+    page.close()
+    if page.application != "Agno Agent Workbench" or not page.has_root:
+        raise RuntimeError("调试台入口缺少正确的 application-name 或 #root，请核对端口和构建版本")
+    if not {"/home/index.js", "/home/index.css"} <= page.assets:
+        raise RuntimeError("未找到构建后的调试台，请先在 frontend 执行 npm run build")
+    return page.assets
+
+
 def check_assets(request: Callable) -> None:
     with request("/home/index.html") as response:
         if response.headers.get_content_type() != "text/html":
             raise RuntimeError("调试台入口未返回 HTML")
-        page = response.read().decode("utf-8")
-    assets = set(re.findall(r'(?:src|href)="(/home/(?:assets/)?[\w.-]+\.(?:js|css))"', page))
-    if (
-        not {"/home/index.js", "/home/index.css"} <= assets
-        or "工单分诊助手" not in page
-        or 'id="root"' not in page
-    ):
-        raise RuntimeError("未找到构建后的调试台，请先在 frontend 执行 npm run build")
+        assets = workbench_assets(response.read().decode("utf-8"))
     chunks = {path for path in assets if path.startswith("/home/assets/") and path.endswith(".js")}
     for name in ("react", "antd", "contracts"):
         if not any(re.fullmatch(rf"/home/assets/{name}-[\w-]+\.js", path) for path in chunks):

@@ -41,7 +41,7 @@ cd ..
 
 本例选用业务 ID `summary`。开发自己的 Agent 时，先按[命名规则](../README.md#agent-id)确定 ID。以 `data_review` 为例，模块、工厂、提示词和前端目录分别是 `agents/data_review.py`、`build_data_review_agent`、`prompts/data_review.md`、`features/data_review/`，默认接口为 `/api/data_review` 和 `/api/data_review/agui`。
 
-[共享规则](../backend/app/resources/agent_id.json)中的 `reservedNames` 排除 Python 关键字、Windows 设备名、已有公共模块与固定路由等名称。`reservedParts` 排除用下划线分隔的测试标记。例如 `class`、`con`、`review_test` 都会被拒绝。后端加载提示词前和前端注册业务包时都会校验。
+[共享规则](../backend/app/resources/agent_id.json)中的 `reservedNames` 排除 Python 关键字、Windows 设备名、已有公共模块与固定路由等名称。`reservedParts` 排除用下划线分隔的测试标记。例如 `class`、`con`、`review_test` 都会被拒绝。后端在加载提示词前校验。前端由 `defineAgent` 校验 ID，直接默认导出其返回值，自动注册会核对导出来源、目录名和路由冲突。
 
 输入第一行是标题，后续每行是一个要点。以下是本地模型的固定验收样例。
 

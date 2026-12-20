@@ -25,7 +25,9 @@ npm run dev
 
 新增 Agent 时可参考[文档摘要练习](../documents/从零开发文档摘要Agent.md)与 `features/triage/`。在 `features/<id>/contract.ts` 声明严格的 Zod 结构，`index.tsx` 使用 `export default defineAgent(...)`。Vite 会发现该目录并生成入口。目录名、`id` 与[后端注册](../backend/app/agents/registry.py)保持一致。`order` 越小越靠前，默认 100，同值按 ID 排序。现有工单为 0、简报为 1。
 
-默认 URL 是 `/api/<id>` 和 `/api/<id>/agui`。需要自定义地址时用 `endpoints` 同时指定两项，例如会议简报的 `/api/briefs` 与 `/agui`。重复地址或目录与 ID 不符会阻止调试台加载，先运行下方入口测试定位。其他前缀按[自定义接口代理](#自定义接口代理)配置。
+[defineAgent](src/features/defineAgent.tsx) 创建时按共享规则检查 ID 格式和保留字。定义和接口地址为只读对象。复用配置时，在调用工厂前合并参数，直接导出返回值。[自动注册](src/features/agents.ts)会拒绝手写对象、展开复制后的返回值、目录不匹配和重复地址。
+
+默认 URL 是 `/api/<id>` 和 `/api/<id>/agui`。需要自定义地址时用 `endpoints` 同时指定两项，例如会议简报的 `/api/briefs` 与 `/agui`。其他前缀按[自定义接口代理](#自定义接口代理)配置。
 
 工单分类共用[分诊规则表](../backend/app/resources/triage.json)。[Vite 配置](vite.config.ts)在启动和构建时只注入分类名与处理组，[Zod 契约](src/features/triage/contract.ts)据此校验分类和处理组是否匹配。前端安装、测试和构建时保留完整项目目录。规则变更后重启 Vite，发布前重新构建。
 

@@ -126,7 +126,7 @@ agnoTemp/
 
 测试代码、夹具、模拟和测试专用配置仅放在 `tests/`、`backend/tests/` 或 `frontend/tests/`。业务代码禁止导入测试模块。
 
-本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。启用步骤见[测试工作包说明](tests/README.md)。
+本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。首次克隆后可[启用本地钩子](tests/README.md#新克隆启用保护)，也可按[工作流命令](tests/README.md#本地复现-github-actions)复现远端检查。
 
 ## 3. 环境与配置
 
@@ -192,7 +192,7 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 业务 ID 以小写英文字母开头，后续使用小写字母或数字，单词间用单个下划线分隔。例如 `data_review` 对应后端模块 `agents/data_review.py`、提示词 `prompts/data_review.md` 和前端入口 `features/data_review/index.tsx`。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。独立服务名可使用短横线，例如 `data-review`。
 
-新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。前端自动加载 `frontend/src/features/<id>/index.tsx` 的默认导出。每个 ID 都要提供[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。新业务优先使用 `/api/<id>` 和 `/api/<id>/agui`，其他路径需同步[自定义接口代理](frontend/README.md#自定义接口代理)。
+新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。在 `frontend/src/features/<id>/index.tsx` 中使用 `export default defineAgent(...)`，调试台会自动注册。每个 ID 都要提供[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。新业务优先使用 `/api/<id>` 和 `/api/<id>/agui`，其他路径需同步[自定义接口代理](frontend/README.md#自定义接口代理)。
 
 ### 开发与验收
 

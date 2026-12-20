@@ -17,18 +17,18 @@ SAMPLE = "周五发布。待办：整理文档。TODO: verify release"
 
 
 @pytest.mark.parametrize(
-    ("factory", "local", "agent_id", "schema"),
+    ("factory", "local", "agent_id", "name", "schema"),
     [
-        (build_brief_agent, LocalBriefModel, "brief", Brief),
-        (build_triage_agent, LocalTriageModel, "triage", Triage),
+        (build_brief_agent, LocalBriefModel, "brief", "会议简报助手", Brief),
+        (build_triage_agent, LocalTriageModel, "triage", "工单分诊助手", Triage),
     ],
 )
-def test_factory_modes_share_contract_and_prompt(factory, local, agent_id, schema):
+def test_factory_modes_share_contract_and_prompt(factory, local, agent_id, name, schema):
     model = local()
     normal = factory(model)
     stream = factory(model, streaming=True)
     assert normal.id == stream.id == agent_id
-    assert normal.name == stream.name
+    assert normal.name == stream.name == name
     assert normal.model is stream.model is model
     assert normal.output_schema is stream.output_schema is schema
     assert normal.telemetry is stream.telemetry is False

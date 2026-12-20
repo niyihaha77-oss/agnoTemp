@@ -7,7 +7,8 @@
 - 业务目录名和 [Agent ID](../README.md#agent-id) 保持一致。Vite 和 Vitest 加载后端的[共享规则](../backend/app/resources/agent_id.json)。用 `Map` 按 ID 保存草稿，避免与 `constructor` 等对象属性重名。
 - React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `npm ci` 复现锁文件。新增依赖同步 `package.json` 和 `package-lock.json`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
 - `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
-- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，`index.tsx` 使用 `export default defineAgent(...)`。`src/features/agents.ts` 自动发现业务包，目录名和 ID 必须一致。默认地址按 ID 推导，定制地址时与后端注册表、平台验收样例同步。
+- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，`index.tsx` 使用 `export default defineAgent(...)`。工厂校验 ID 格式和保留字。自动注册只接收工厂返回的原始定义，校验目录与 ID 一致、接口地址无冲突。定制地址时与后端注册表、平台验收样例同步。
+- [页面入口](index.html)保留 `application-name` 和 `#root`。平台描述不列举具体 Agent。业务名称和结果文案分别由 Agent 用例和[页面样例](tests/previewCases.ts)验证。
 - API 地址用同源路径，优先使用 `/api/<id>`。其他前缀按[自定义接口代理](README.md#自定义接口代理)同步 `vite.config.ts` 的 `agentProxyPrefixes`、后端和联调用例。开发与预览共用代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
 
 ## 契约与交互

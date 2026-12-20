@@ -230,6 +230,21 @@ class SourceTest(unittest.TestCase):
         self.assertIn("frontend/tests/data.json", problems[0])
 
 
+class WorkflowTest(unittest.TestCase):
+    def test_guide_reproduces_boundary_commands_in_workflow_order(self):
+        workflow = policy.ROOT / ".github/workflows/boundaries.yml"
+        guide = (policy.ROOT / "tests/README.md").read_text(encoding="utf-8")
+        commands = [
+            line.strip().removeprefix("run: ")
+            for line in workflow.read_text(encoding="utf-8").splitlines()
+            if line.strip().startswith("run: ")
+        ]
+        self.assertTrue(any("scripts/check_boundaries.py" in command for command in commands))
+        self.assertTrue(any("tests.governance.test_boundaries" in command for command in commands))
+        steps = "\n".join(commands)
+        self.assertTrue(steps in guide, f"请同步 tests/README.md 中的 CI 复现步骤\n{steps}")
+
+
 class ConfirmationTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(redirect_stderr(io.StringIO()))

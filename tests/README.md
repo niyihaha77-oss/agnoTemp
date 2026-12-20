@@ -34,6 +34,17 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 后端覆盖率目标为 80%，按[后端测试说明](../backend/README.md)选择文件并启用 `--cov`。记录用例范围和分支覆盖结果。修改工单规则时还需检查 [Zod 契约](../frontend/tests/contracts.test.ts) 与手册的 VPN 练习。
 
+### 本地复现 GitHub Actions
+
+[Test boundaries](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。工作流使用 Ubuntu 和 Python 3.13，依次执行下面两条命令。要在本地复现，先确认 `git` 可用、`python --version` 为 3.13，再从项目根目录执行。
+
+```sh
+python -X utf8 scripts/check_boundaries.py --no-dialog
+python -X utf8 -m tests check tests.governance.test_boundaries
+```
+
+第一条无交互检查工作区的测试位置和导入关系，第二条运行边界规则、单次确认和写入检查的回归用例。两条命令都应以 0 退出。使用 uv 选择解释器时，可在每条命令的 `python` 前加 `uv run --python 3.13`。本地 `git hook run pre-commit` 只检查暂存区。
+
 ### 本机平台验收
 
 按[快速启动](../README.md)启动免令牌的 `local` 服务。命令从项目根目录执行，默认端口为 7777，其他端口加 `--port`。按目标选一条即可。边界检查使用 Git 解析练习补丁。
@@ -47,7 +58,9 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 `platform` 运行前先在 `frontend/` 执行 `npm ci`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `npx playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
 
-部署验收直接打开目标端口的 `/home/index.html`，逐个选择 Agent，核对默认示例、实际 POST 路径、结果预览、JSON 和流式完成事件。若接口和资源正常但页面选项或示例过期，检查镜像中的前端版本并重新构建。目标设备上的布局和键盘体验仍需人工确认。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
+`smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和示例 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
+
+`platform --check-page` 还会在浏览器打开目标端口的 `/home/index.html`，逐个选择 Agent，核对默认示例、实际 POST 路径、结果预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
 
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。第一条 `text` 对应调试台默认示例。`expected` 指定独立预期字段，`visible` 列出必须出现的完整文本行，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，JSON 选项卡均须与经契约校验的 HTTP 结果一致。判断类业务应同时配置[肯定与否定样例](../documents/从零开发文档摘要Agent.md#页面正反例)。
 
@@ -71,7 +84,7 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 ### 新克隆启用保护
 
-Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子。[GitHub Actions](../.github/workflows/boundaries.yml) 对拉取请求及推送到 `main` 的提交运行无交互检查与边界回归。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 设为必需检查。
+Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 设为必需检查。
 
 先审阅 [Git 钩子](../.githooks/pre-commit)、[Codex 钩子定义](../.codex/hooks.json)、[写入检查](../scripts/codex_boundary.py)和[边界检查](../scripts/check_boundaries.py)。确认 uv 可用，检查机器上是否已有 Git 钩子配置和本地 `.git/hooks/pre-commit`。
 
@@ -88,7 +101,7 @@ git hook run pre-commit
 uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 ```
 
-已有钩子时保留原配置，把 `uv run --python 3.13 python -X utf8 scripts/check_boundaries.py --staged` 接入原有提交前流程，并传递非零退出码。CI 使用 `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog`，不依赖桌面窗口。
+已有钩子时保留原配置，把 `uv run --python 3.13 python -X utf8 scripts/check_boundaries.py --staged` 接入原有提交前流程，并传递非零退出码。提交前流程和远端检查的范围见[本地复现 GitHub Actions](#本地复现-github-actions)。
 
 使用 Codex CLI 时，在可信 Git 工作区打开 `/hooks`，审阅并信任本仓库的 `PreToolUse` 定义。新定义或变更后需再次审阅。详见 [Codex Hooks](https://developers.openai.com/codex/hooks/)。未信任时钩子不会执行，Harness 仍必须遵守[根规范](../AGENTS.md)的事前确认规则。
 

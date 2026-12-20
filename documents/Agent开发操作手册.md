@@ -77,6 +77,8 @@ git hook run pre-commit
 uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 ```
 
+以上操作启用本机钩子并检查工作区。需要复现远端边界检查时，在项目根目录执行[本地复现 GitHub Actions](../tests/README.md#本地复现-github-actions)中的两条命令。
+
 使用 Codex CLI 时，在可信项目中打开 `/hooks`，审阅并信任项目 `PreToolUse` 定义。钩子仅覆盖支持的写入方式。所有工具都必须遵循同一规则。若检测到越界，先暂停，再弹窗说明路径、操作、影响和建议目录。明确同意只对该次操作生效，拒绝、超时或无法确认时终止。CI 和 Docker 构建阶段必须先解决越界才能继续。
 
 ## 2. 初始化依赖与环境
@@ -613,6 +615,7 @@ git status --short
 | 请求返回 200 但没有结果 | 查 `RUN_ERROR`、末尾 `RUN_FINISHED` 和 `X-Correlation-ID`。再查前端输出契约 |
 | VPN 仍然走服务台 | 确认两个补丁在同一分支，重启后端和 Vite。容器部署需要重新构建，检查代理目标是否正确 |
 | 联调用例显示 skipped | 设置 `AGENT_TEST_PORT` 后在同一终端执行，确认这是本机免令牌 local 服务 |
+| 调试台入口标识或挂载节点不匹配 | 确认访问的是当前版本的 `/home/index.html`，核对 [index.html](../frontend/index.html) 的 `application-name` 与 `#root`，重新构建前端或容器 |
 | 静态资源正常但浏览器验收失败 | 核对本机浏览器能启动，检查目标端口、页面可选 Agent 数量及默认示例，再从当前分支重建镜像 |
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 
