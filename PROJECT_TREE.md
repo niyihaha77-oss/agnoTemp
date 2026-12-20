@@ -30,7 +30,7 @@ agnoTemp/
 │   │   │   └── triage.py                         # 工单分诊工厂与提示词装载
 │   │   ├── api/                                  # 业务 HTTP 入口
 │   │   │   ├── __init__.py                       # 声明 Python 包
-│   │   │   └── router.py                         # 健康、兼容接口、简报与工单路由
+│   │   │   └── router.py                         # 健康检查、会议简报与工单分诊路由
 │   │   ├── application.py                        # 组装 AgentOS、AG-UI、FastAPI 和中间件
 │   │   ├── config/                               # 本机与部署环境文件样例
 │   │   │   ├── dev.env.example                   # 开发配置样例，默认 local
@@ -72,7 +72,7 @@ agnoTemp/
 │   │   ├── test_agent.py                         # 简报规则和真实 Agno 调用
 │   │   ├── test_azure.py                         # Azure SDK 模拟传输与生产探测
 │   │   ├── test_config.py                        # 环境覆盖、隔离与失败策略
-│   │   ├── test_http.py                          # 简报 API、鉴权、日志和流式兼容
+│   │   ├── test_http.py                          # 健康检查、Agent 注册、简报、鉴权与流式响应
 │   │   ├── test_triage.py                        # 工单规则、结构和 Agno 运行
 │   │   ├── test_triage_api.py                    # 分诊 JSON、原生、AG-UI 与异常路径
 │   │   └── test_ui_assets.py                     # 构建页面、重定向与分块检查

@@ -145,10 +145,10 @@ uv run --locked python -m app.main
 看到 `Application startup complete` 后，在浏览器打开 [健康检查](http://127.0.0.1:7777/api/health)。本机开发预期如下。
 
 ```json
-{"status":"ok","profile":"dev","provider":"local","agent":"brief","auth_required":false}
+{"status":"ok","profile":"dev","provider":"local","auth_required":false}
 ```
 
-`agent` 是兼容旧客户端的默认值。访问 [Agent 注册列表](http://127.0.0.1:7777/agents) 核对 `brief` 与 `triage`。当 `provider` 为 `azure` 或 `auth_required` 为 `true` 时，先检查配置，不要继续执行离线演练。
+访问 [Agent 注册列表](http://127.0.0.1:7777/agents) 核对 `brief` 与 `triage`。当 `provider` 为 `azure` 或 `auth_required` 为 `true` 时，先检查配置，不要继续执行离线演练。
 
 ### 3.2 前端终端 B
 

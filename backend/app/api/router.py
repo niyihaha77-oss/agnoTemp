@@ -23,18 +23,13 @@ def api_router(settings: Settings, brief: Agent, triage: Agent) -> APIRouter:
 
     @router.get("/health")
     async def health():
-        """存活探针。agent 保留旧版默认 ID，完整列表由 AgentOS 的 /agents 提供。"""
+        """返回服务状态、环境、模型提供方及鉴权要求。"""
         return {
             "status": "ok",
             "profile": settings.profile,
             "provider": settings.model_provider,
-            "agent": brief.id,
             "auth_required": settings.api_key is not None,
         }
-
-    @router.get("/hello")
-    async def hello():
-        return {"message": "Hello World from Agno!"}
 
     @router.post("/briefs")
     async def create_brief(request: BriefRequest) -> Brief:

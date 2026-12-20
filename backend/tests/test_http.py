@@ -11,17 +11,18 @@ from app.infrastructure.local import LocalBriefModel
 
 async def test_health_agent_registration_and_docs(client):
     response = await client.get("/api/health")
+    assert response.status_code == 200
     assert response.json() == {
         "status": "ok",
         "profile": "test",
         "provider": "local",
-        "agent": "brief",
         "auth_required": False,
     }
     assert (await client.get("/health")).status_code == 200
-    assert (await client.get("/api/hello")).status_code == 200
-    assert "brief" in [agent["id"] for agent in (await client.get("/agents")).json()]
+    assert (await client.get("/api/hello")).status_code == 404
+    assert {"brief", "triage"} <= {agent["id"] for agent in (await client.get("/agents")).json()}
     paths = (await client.get("/openapi.json")).json()["paths"]
+    assert "/api/hello" not in paths
     assert {"/agui", "/agents/{agent_id}/runs", "/api/briefs"} <= paths.keys()
 
 
