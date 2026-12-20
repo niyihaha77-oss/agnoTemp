@@ -13,6 +13,7 @@
 !backend/app/prompts/**/*.md
 !backend/app/resources/
 !backend/app/resources/*.yml
+!backend/app/resources/triage.json
 !frontend/
 !frontend/index.html
 !frontend/package.json

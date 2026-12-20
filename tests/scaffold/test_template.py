@@ -94,6 +94,10 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/services/runs.py",
                 "backend/app/cache/client.py",
                 "frontend/src/cache/model.ts",
+                "backend/app/target/resolver.py",
+                "backend/app/wandb/client.py",
+                "frontend/src/output_lora/view.ts",
+                "frontend/src/unsloth_compiled_cache/info.ts",
             ]
             # 只验证项目的规则，避免开发机的全局忽略清单影响结果。
             result = subprocess.run(
@@ -136,7 +140,10 @@ class TemplateTest(unittest.TestCase):
                 "README.en.md",
                 "AGENTS.md",
                 "backend/app/agents/triage.py",
+                "backend/app/agents/factory.py",
                 "backend/app/agents/registry.py",
+                "backend/app/domain/triage_rules.py",
+                "backend/app/resources/triage.json",
                 "backend/app/config/prod.env.example",
                 "frontend/src/features/triage/index.tsx",
                 "frontend/.env.example",

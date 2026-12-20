@@ -1,15 +1,12 @@
 import { z } from 'zod'
+import type { TriageCategory } from '../../../vite.config'
 
-export const teams = {
-  账号访问: '身份与权限组',
-  支付结算: '财务系统组',
-  系统故障: '平台运维组',
-  使用咨询: '服务台',
-} as const
+declare const __TRIAGE_TEAMS__: Readonly<Record<TriageCategory, string>>
+export const teams = __TRIAGE_TEAMS__
 
 const nonEmpty = z.string().trim().min(1)
 export const triageSchema = z.strictObject({
-  category: z.enum(['账号访问', '支付结算', '系统故障', '使用咨询']),
+  category: z.enum(Object.keys(teams) as TriageCategory[]),
   priority: z.enum(['P1', 'P2', 'P3']),
   team: nonEmpty,
   summary: nonEmpty,

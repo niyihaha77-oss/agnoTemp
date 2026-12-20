@@ -12,6 +12,7 @@ RUN npm ci --no-fund --no-audit
 
 FROM ui-deps AS ui
 COPY --from=checked /check/frontend/ ./
+COPY --from=checked /check/backend/app/resources/triage.json /backend/app/resources/triage.json
 RUN npm run typecheck && ./node_modules/.bin/vite build \
     && test -s dist/index.html && test -s dist/index.js && test -s dist/index.css
 

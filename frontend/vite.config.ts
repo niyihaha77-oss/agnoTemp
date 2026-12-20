@@ -1,5 +1,14 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
+import rules from '../backend/app/resources/triage.json'
+
+// 只向调试台提供分类名和处理组，关键词与排查建议留在后端。
+export type TriageCategory = keyof typeof rules
+export const contractDefines = {
+  __TRIAGE_TEAMS__: Object.fromEntries(
+    Object.entries(rules).map(([category, rule]) => [category, rule.team]),
+  ),
+}
 
 export default defineConfig(({ mode }) => {
   const { API_PROXY_TARGET } = loadEnv(mode, process.cwd(), 'API_')
@@ -12,6 +21,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: '/home/',
+    define: contractDefines,
     plugins: [react()],
     server: { host: '127.0.0.1', port: 5173, strictPort: true, proxy },
     preview: { host: '127.0.0.1', port: 4173, strictPort: true, proxy },

@@ -58,7 +58,9 @@ async def test_http_validation_and_generic_failure(client, monkeypatch):
 
 
 async def test_bearer_covers_custom_and_native_routes(config_root):
-    cfg = load_settings(config_root, {"APP_ENV": "test", "AGENT_API_KEY": "test-only"})
+    cfg = load_settings(
+        config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
+    )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(cfg)), base_url="http://test"
     ) as client:

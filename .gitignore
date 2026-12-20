@@ -42,17 +42,13 @@ dist/
 logs/
 pids/
 output/
-output_lora/
-wandb/
 /cache/
-unsloth_compiled_cache/
 node_modules/
 coverage/
 *.tsbuildinfo
 .vite/
 *.bundle
 .*.tar.*
-target/
 
 # Editors
 .idea/

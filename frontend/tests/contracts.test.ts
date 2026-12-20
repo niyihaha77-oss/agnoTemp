@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import rules from '../../backend/app/resources/triage.json'
 import { requestBody } from '../src/api/protocol'
 import { briefSchema } from '../src/features/brief/contract'
-import { triageSchema } from '../src/features/triage/contract'
+import { teams, triageSchema } from '../src/features/triage/contract'
 
 const ticket = {
   category: '账号访问', team: '身份与权限组', priority: 'P1',
@@ -22,6 +23,20 @@ describe('前后端约定', () => {
     expect(triageSchema.parse(ticket)).toEqual(ticket)
     for (const change of [{ team: '服务台' }, { priority: 'P0' }, { next_steps: ['  '] }, { extra: 'x' }]) {
       expect(triageSchema.safeParse({ ...ticket, ...change }).success).toBe(false)
+    }
+  })
+
+  it('所有分类只公开处理组，拒绝未注册分类', () => {
+    expect(teams).toEqual(Object.fromEntries(
+      Object.entries(rules).map(([category, rule]) => [category, rule.team]),
+    ))
+    for (const [category, rule] of Object.entries(rules)) {
+      const result = { ...ticket, category, team: rule.team }
+      expect(triageSchema.parse(result)).toEqual(result)
+      expect(triageSchema.safeParse({ ...result, team: '错误组' }).success).toBe(false)
+    }
+    for (const category of ['未经配置', '__proto__', 'constructor']) {
+      expect(triageSchema.safeParse({ ...ticket, category }).success).toBe(false)
     }
   })
 

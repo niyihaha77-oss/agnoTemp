@@ -27,6 +27,8 @@ npm run dev
 
 默认 URL 是 `/api/<id>` 和 `/api/<id>/agui`。需要自定义地址时用 `endpoints` 同时指定两项，例如会议简报的 `/api/briefs` 与 `/agui`。重复地址或目录与 ID 不符会阻止调试台加载，先运行下方入口测试定位。
 
+工单分类共用[分诊规则表](../backend/app/resources/triage.json)。[Vite 配置](vite.config.ts)在启动和构建时只注入分类名与处理组，[Zod 契约](src/features/triage/contract.ts)据此校验分类和处理组是否匹配。前端安装、测试和构建时保留完整项目目录。规则变更后重启 Vite，发布前重新构建。
+
 ## 定向检查
 
 正式应用由 `vite.config.ts` 和 `tsconfig.json` 构建。Vitest 只加载 [tests/vitest.config.ts](tests/vitest.config.ts)，测试类型使用 [tests/tsconfig.json](tests/tsconfig.json)。所有测试、夹具和模拟都放在 `tests/`，禁止写入 `src/`。开发、测试与构建入口会先检查前端边界，越界时需弹窗并由用户单次确认。跨端联调见[平台测试工作包](../tests/README.md)。

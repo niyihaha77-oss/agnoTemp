@@ -2,15 +2,12 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
+from app.domain.triage_rules import RULES
+
 from .common import TextRequest
 
-Category = Literal["账号访问", "支付结算", "系统故障", "使用咨询"]
-TEAMS: dict[Category, str] = {
-    "账号访问": "身份与权限组",
-    "支付结算": "财务系统组",
-    "系统故障": "平台运维组",
-    "使用咨询": "服务台",
-}
+# 让 OpenAPI 与模型的 JSON Schema 自动包含所有合法分类。
+Category = Literal[*RULES]
 
 
 class TriageRequest(TextRequest):
@@ -30,7 +27,7 @@ class Triage(BaseModel):
 
     @model_validator(mode="after")
     def validate_decision(self) -> Self:
-        if self.team != TEAMS[self.category]:
+        if self.team != RULES[self.category].team:
             raise ValueError("建议处理组与工单分类不匹配")
         if not self.summary or not (1 <= len(self.next_steps) <= 3) or not all(self.next_steps):
             raise ValueError("分诊结果需要摘要和一到三条有效建议")

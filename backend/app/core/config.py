@@ -10,7 +10,6 @@ from dotenv import dotenv_values
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_validator
 
 APP_DIR = Path(__file__).resolve().parents[1]
-_ENV_ALIASES = {"development": "dev", "testing": "test", "production": "prod"}
 _OVERRIDES = {
     "AGENT_HOST": "host",
     "AGENT_PORT": "port",
@@ -71,14 +70,11 @@ class Settings(BaseModel):
 
 
 def _profile(env: Mapping[str, str]) -> str:
-    values = {
-        _ENV_ALIASES.get(env[k], env[k]) for k in ("SPRING_PROFILES_ACTIVE", "APP_ENV") if k in env
-    }
-    if len(values) > 1:
-        raise ValueError("SPRING_PROFILES_ACTIVE 和 APP_ENV 冲突")
-    profile = next(iter(values), "dev")
+    if "APP_ENV" in env:
+        raise ValueError("环境变量冲突，移除 APP_ENV 并使用 SPRING_PROFILES_ACTIVE 选择环境")
+    profile = env.get("SPRING_PROFILES_ACTIVE", "dev")
     if profile not in {"dev", "test", "prod"}:
-        raise ValueError("环境只支持 dev、test、prod")
+        raise ValueError("SPRING_PROFILES_ACTIVE 只支持 dev、test、prod")
     return profile
 
 

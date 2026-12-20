@@ -26,6 +26,8 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 只检查后端或前端时，按[后端命令表](../backend/AGENTS.md)和[前端命令表](../frontend/AGENTS.md)选择文件。失败后先复现具体用例，修复后复验所在文件。保留断言和超时，只有明确的依赖变化才扩大验证范围。未经用户本轮明确要求不跑无筛选全量。
 
+后端覆盖率目标为 80%，按[后端测试说明](../backend/README.md)选择文件并启用 `--cov`。记录用例范围和分支覆盖结果。修改工单规则时还需检查 [Zod 契约](../frontend/tests/contracts.test.ts) 与手册的 VPN 练习。
+
 ### 本机平台验收
 
 按[快速启动](../README.md)启动免令牌的 `local` 服务。以下命令使用本机 7777 端口，其他端口加 `--port`。`smoke` 只依赖 Python 标准库。`platform` 包含相同的冒烟检查，再调用 [React 联调用例](../frontend/tests/Workbench.live.test.tsx)，运行前需在 `frontend/` 完成 `npm ci`。

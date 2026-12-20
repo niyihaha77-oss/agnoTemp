@@ -14,10 +14,12 @@ uv run --locked python -m app.main
 | 顺序 | 文件 | 责任 |
 | --- | --- | --- |
 | 启动 | [app/main.py](app/main.py)、[app/application.py](app/application.py) | 读取配置，按注册表装配 AgentOS、业务路由、AG-UI 与中间件 |
+| 工厂 | [agents/factory.py](app/agents/factory.py)、[agents/brief.py](app/agents/brief.py) | 业务入口传入 ID、名称和输出类型。公共工厂加载同名提示词，装配普通或流式实例 |
 | 注册 | [agents/registry.py](app/agents/registry.py) | 每个 `AgentSpec` 提供工厂、本地模型、业务请求类型和描述。普通与流式实例共用模型，分别处理结构化结果和分片 |
 | 请求进入 | [core/observability.py](app/core/observability.py) | 校验服务令牌，创建或透传 `X-Correlation-ID` |
 | HTTP | [api/router.py](app/api/router.py)、[schemas/triage.py](app/schemas/triage.py) | `POST /api/triage` 将 JSON 解析成 `TriageRequest` |
 | 执行 | [services/runs.py](app/services/runs.py)、[agents/triage.py](app/agents/triage.py) | 以 `agent.arun` 执行，检查运行状态和 `Triage` 输出 |
+| 工单规则 | [resources/triage.json](app/resources/triage.json)、[domain/triage_rules.py](app/domain/triage_rules.py) | 校验非空字段、重复名称、唯一的末尾兜底项，提供分类与处理组 |
 | 离线 | [infrastructure/local.py](app/infrastructure/local.py)、[domain/triage.py](app/domain/triage.py) | `LocalTriageModel.render` 调用确定性分诊规则 |
 | Azure | [infrastructure/models.py](app/infrastructure/models.py)、[prompts/triage.md](app/prompts/triage.md) | 使用部署名、提示词与输出结构请求远端模型 |
 | 流式 | [agents/streaming.py](app/agents/streaming.py) | `POST /api/triage/agui` 走 AG-UI 适配器，逐片传输，完成前校验输出 |
@@ -32,9 +34,9 @@ uv run --locked python -m app.main
 
 ## 常见修改
 
-- 增加分类时，同步 `schemas/triage.py`、`domain/triage.py`、`prompts/triage.md` 和前端 `features/triage/contract.ts`。Azure 不执行本地关键词函数。
+- 增加分类时，在 `app/resources/triage.json` 的兜底分类前增加一项，补充独立的前后端验收用例。离线模型按顺序匹配关键词。云模型收到同一份规则生成的指令，仍需单独验证实际输出。重启后端并重建调试台。
 - 新增 Agent 时参照[文档摘要练习](../documents/从零开发文档摘要Agent.md)和 [Agno 专用规范](AGENTS.md)，实现工厂和本地模型后，在 `agents/registry.py` 增加一条定义即可装配三种入口。`build_model(settings, local_type)` 必须指定本地模型。注册冲突会阻止启动。
-- 调整环境或默认值时，查看 [core/config.py](app/core/config.py)、[resources](app/resources) 和 [config](app/config)。环境文件含真实值时不可提交。
+- 使用 `SPRING_PROFILES_ACTIVE` 选择 `dev`、`test` 或 `prod`。调整默认值时，查看 [core/config.py](app/core/config.py)、[resources](app/resources) 和 [config](app/config)。环境文件含真实值时不可提交。
 - 只做后端开发可运行 `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py`。静态页面测试单列在 `tests/test_ui_assets.py`，需要先构建前端。
 
 [项目技术规范](../README.md) · [完整练习](../documents/Agent开发操作手册.md) · [项目文件树](../README.md#项目文件树)

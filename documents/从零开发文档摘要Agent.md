@@ -33,7 +33,7 @@ npm ls react react-dom typescript antd --depth=0
 cd ..
 ```
 
-确认 Agno 2.5.5、React 19、TypeScript 5.9、Ant Design 6。默认 `dev + local` 可直接运行。需要本机覆盖时，按[操作手册](Agent开发操作手册.md)第 2 节复制 `dev.env.example` 和 `frontend/.env.example`，保留已有配置。核对 `MODEL_PROVIDER=local`、`AGENT_API_KEY` 为空，清除当前练习终端可能继承的生产环境变量。前端只设置代理地址。无须更改依赖、锁文件、公共鉴权或 Dockerfile。
+确认 Agno 2.5.5、React 19、TypeScript 5.9、Ant Design 6。`SPRING_PROFILES_ACTIVE` 未设置时使用 `dev`。练习采用 `dev + local`。需要本机覆盖时，按[操作手册](Agent开发操作手册.md)第 2 节复制 `dev.env.example` 和 `frontend/.env.example`，保留已有配置。核对 `MODEL_PROVIDER=local`、`AGENT_API_KEY` 为空，清除当前练习终端可能继承的生产环境变量。前端只设置代理地址。无须更改依赖、锁文件、公共鉴权或 Dockerfile。
 
 ## 2. 先写清输入、输出与验收标准
 
@@ -148,19 +148,24 @@ def summarize_document(text: str) -> DocumentSummary:
 git apply --include=backend/app/agents/summary.py --include=backend/app/agents/registry.py examples/summary/02-implementation.patch
 ```
 
-`agents/summary.py` 复用已有的 [ValidatedStreamAgent](../backend/app/agents/streaming.py)。普通运行解析结构化输出，流式运行保留文本分片并在完成前校验。
+`agents/summary.py` 调用[公共工厂](../backend/app/agents/factory.py)。`agent_id="summary"` 对应 `prompts/summary.md`。普通运行由 Agno 解析结构化输出，流式运行使用 [ValidatedStreamAgent](../backend/app/agents/streaming.py) 保留文本分片并在完成前校验。两种实例都关闭遥测。
 
 ```python
+from agno.agent import Agent
+from agno.models.base import Model
+
+from app.schemas.summary import DocumentSummary
+
+from .factory import build_structured_agent
+
+
 def build_summary_agent(model: Model, *, streaming: bool = False) -> Agent:
-    agent_class = ValidatedStreamAgent if streaming else Agent
-    return agent_class(
-        id="summary",
+    return build_structured_agent(
+        model,
+        agent_id="summary",
         name="文档摘要助手",
-        model=model,
-        instructions=(APP_DIR / "prompts" / "summary.md").read_text(encoding="utf-8"),
         output_schema=DocumentSummary,
-        parse_response=not streaming,
-        telemetry=False,
+        streaming=streaming,
     )
 ```
 

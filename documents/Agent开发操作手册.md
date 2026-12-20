@@ -128,7 +128,9 @@ git check-ignore backend/app/config/dev.env frontend/.env
 | 前端代理 | `frontend/.env` | 只放 `API_PROXY_TARGET`，改后重启 Vite |
 | 容器宿主端口 | 运行 Compose 的终端 | `AGENT_HTTP_PORT` 默认 7777。不要更改容器内 Nginx 上游端口 |
 
-后端配置按通用 YAML、环境 YAML、环境文件、进程变量的顺序覆盖。`APP_ENV` 是兼容入口，本机同时设置两个环境选择器时必须一致。生产设置见第 9 节。
+后端配置按通用 YAML、环境 YAML、环境文件、进程变量的顺序覆盖。本机和 Compose 都使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。未设置时默认 `dev`，显式留空会报错。启动前在终端或部署环境选择环境，不要把选择器写入 `backend/app/config/<环境>.env`。
+
+若旧的终端或 IDE 启动配置中有 `APP_ENV`，先确认原环境，移除该变量，再将相应的短名称写入 `SPRING_PROFILES_ACTIVE`。例如 `production` 对应 `prod`。后端发现 `APP_ENV` 会停止启动。生产设置见第 9 节。
 
 ## 3. 启动并确定初始基线
 
@@ -204,11 +206,13 @@ class Triage(BaseModel):
     next_steps: list[str]
 ```
 
-同文件的 `validate_decision` 用 `TEAMS` 校验分类与处理组的关系，同时要求非空摘要和一至三条有效建议。工单正文仅作为资料，处理组属于建议字段，不能当作权限或真实派单指令。
+`Category` 的允许值来自[分诊规则表](../backend/app/resources/triage.json)的分类名，OpenAPI 和模型输出约束使用同一份枚举。`validate_decision` 核对处理组、非空摘要和一至三条有效建议。工单正文仅作为资料，处理组属于建议字段，不能当作权限或真实派单指令。
 
 ### 4.2 实现业务规则与模型适配
 
-[domain/triage.py](../backend/app/domain/triage.py) 中的 `classify_ticket` 按 `KEYWORDS` 顺序取第一个匹配。默认使用咨询。遇到全员影响优先给 P1，局部失败给 P2，普通咨询给 P3。`ACTIONS` 提供可执行的排查建议。该函数没有网络和 Agno 依赖，可单独测试。
+[domain/triage_rules.py](../backend/app/domain/triage_rules.py) 读取 `resources/triage.json`，检查字段和兜底规则。每个分类包含处理组 `team`、关键词列表 `keywords`、排查建议 `action`。分类名和字段名不能重复，只有最后一项的关键词列表为空。
+
+[domain/triage.py](../backend/app/domain/triage.py) 中的 `classify_ticket` 按文件顺序选择第一个关键词匹配的分类。都未匹配时进入末项“使用咨询”。全员影响优先给 P1，局部失败给 P2，普通咨询给 P3。优先级独立于分类。该函数没有网络和 Agno 依赖，可单独测试。
 
 [infrastructure/local.py](../backend/app/infrastructure/local.py) 将规则接到 Agno Model。复用基类的同步、异步和流式响应逻辑。
 
@@ -222,23 +226,26 @@ class LocalTriageModel(LocalModel):
         return classify_ticket(text)
 ```
 
-云端由 [infrastructure/models.py](../backend/app/infrastructure/models.py) 创建 `AzureOpenAI` 实例。Azure 输出受 [prompts/triage.md](../backend/app/prompts/triage.md) 和 `Triage` 结构约束。仅调整本地关键词不会改变云端提示词。修改分类时必须同步两条路径。
+云端由 [infrastructure/models.py](../backend/app/infrastructure/models.py) 创建 `AzureOpenAI` 实例。工厂把同一份分类规则附加到 [prompts/triage.md](../backend/app/prompts/triage.md) 的通用指令后。云模型按指令生成结果，`Triage` 负责校验。模型对语义的判断可能与本地关键词匹配不同，生产接入仍需单独验收。
 
 ### 4.3 创建工厂并注册接口
 
-[agents/triage.py](../backend/app/agents/triage.py) 保持 Agent ID 稳定。普通运行让 Agno 解析结构化结果。AG-UI 专用实例保留原始文本分片，在完成事件前校验整段输出。
+[agents/triage.py](../backend/app/agents/triage.py) 负责分诊专属指令。[公共工厂](../backend/app/agents/factory.py) 按 ID 加载提示词并关闭遥测。普通运行让 Agno 解析结构化结果。AG-UI 专用实例保留原始文本分片，在完成事件前校验整段输出。
 
 ```python
 def build_triage_agent(model: Model, *, streaming: bool = False) -> Agent:
-    agent_class = ValidatedStreamAgent if streaming else Agent
-    return agent_class(
-        id="triage",
+    instructions = "\n".join(
+        f"- {'、'.join(rule.keywords) or '其他问题'}归入「{name}」，"
+        f"处理组为「{rule.team}」。{rule.action}"
+        for name, rule in RULES.items()
+    )
+    return build_structured_agent(
+        model,
+        agent_id="triage",
         name="工单分诊助手",
-        model=model,
-        instructions=(APP_DIR / "prompts" / "triage.md").read_text(encoding="utf-8"),
         output_schema=Triage,
-        parse_response=not streaming,
-        telemetry=False,
+        streaming=streaming,
+        extra_instructions=instructions,
     )
 ```
 
@@ -260,7 +267,7 @@ AgentSpec(
 
 ### 4.4 接入 React 调试台
 
-1. 在 [features/triage/contract.ts](../frontend/src/features/triage/contract.ts) 编写 `z.strictObject`。前端同样核对处理组与分类，确保错误数据不会进入预览。
+1. [Vite 配置](../frontend/vite.config.ts) 从规则表提取分类名和处理组。[features/triage/contract.ts](../frontend/src/features/triage/contract.ts) 用这些分类名创建 Zod 枚举，并校验处理组是否匹配。只有通过校验的结果才能进入预览。
 2. [features/triage/index.tsx](../frontend/src/features/triage/index.tsx) 使用 `export default defineAgent(...)` 绑定 ID、文案、示例、校验结构和展示组件。根据 `triage` 自动生成 `/api/triage` 和 `/api/triage/agui`。会议简报通过 `endpoints` 显式指定自定义路径。
 3. [features/agents.ts](../frontend/src/features/agents.ts) 自动加载 `features/*/index.tsx` 的默认导出，目录名与 Agent ID 一致。选择器按 `order` 从小到大排序，同值按 ID 排序。修改现有分类无需新增菜单。
 4. [useAgentRun.ts](../frontend/src/hooks/useAgentRun.ts) 控制请求、取消与迟到响应。`api/stream.ts` 解析 UTF-8 和 SSE，`OutputPanel.tsx` 提供预览、JSON 和事件视图。页面不存储令牌，不把模型内容当 HTML 执行。
@@ -296,17 +303,21 @@ npm test -- tests/contracts.test.ts -t VPN
 
 ### 5.2 改实现
 
-可以按表格独立编码，也可以用第二份补丁获得相同实现。两条路径选择一条，避免重复应用。
+手写实现与应用补丁任选其一。
 
-| 层 | 要改的文件 | 修改与原因 |
-| --- | --- | --- |
-| 输出契约 | `backend/app/schemas/triage.py` | 给 `Category` 增加“网络连接”，在 `TEAMS` 增加 `"网络连接": "网络运维组"` |
-| 业务规则 | `backend/app/domain/triage.py` | 在“系统故障”前增加 `"网络连接": ("VPN", "vpn", "内网", "断网")`，在 `ACTIONS` 增加对应排查建议。已有“失败”规则会给出 P2 |
-| 云端指令 | `backend/app/prompts/triage.md` | 写清 VPN、内网、断网的归类和处理组，避免云端与本地使用不同字典 |
-| 前端校验 | `frontend/src/features/triage/contract.ts` | 同时扩充 `teams` 与 `z.enum`，保留处理组一致性检查 |
-| 前端样例 | `frontend/src/features/triage/index.tsx` | 把 `example` 改为 `VPN 连接失败`，便于页面和真实接口用例复现 |
+**手写实现** 在 [triage.json](../backend/app/resources/triage.json) 中将下面这项插入“支付结算”与“系统故障”之间。保留末尾逗号，保证下一项仍是合法的 JSON。按此顺序，“VPN 报错”会优先进入网络运维组。
 
-使用补丁时执行以下命令。
+```text
+  "网络连接": {
+    "team": "网络运维组",
+    "keywords": ["VPN", "vpn", "内网", "断网"],
+    "action": "核对 VPN 网关状态与内网连通性，记录报错时间。"
+  },
+```
+
+在 [features/triage/index.tsx](../frontend/src/features/triage/index.tsx) 中把 `example` 改成 `'VPN 连接失败'`，让调试台预填新工单。已有的“失败”规则会给出 P2。后端枚举、模型指令和前端契约都从规则表生成。
+
+**使用补丁** 跳过手写步骤，在根目录执行以下命令。
 
 ```sh
 git apply --check examples/triage/02-implementation.patch
@@ -315,15 +326,15 @@ git diff --check
 git diff --stat
 ```
 
-两份补丁合计只修改 7 个文件。这个需求沿用原有 `triage` ID、两个 URL 和页面组件，不需要改公共请求逻辑、登录权限、Docker 或锁文件。
+两份补丁合计修改 4 个文件，分别是前后端两份测试、分诊规则表和调试台示例。`triage` 的 ID、调用地址、权限和依赖不变。
 
 ### 5.3 复验受影响文件
 
 ```sh
 cd backend
 uv run --locked pytest -q tests/test_triage.py
-uv run --locked ruff check app/domain/triage.py app/schemas/triage.py tests/test_triage.py
-uv run --locked black --check app/domain/triage.py app/schemas/triage.py tests/test_triage.py
+uv run --locked ruff check tests/test_triage.py
+uv run --locked black --check tests/test_triage.py
 ```
 
 ```sh
@@ -335,7 +346,9 @@ npm run build
 
 前两条新增用例应转为通过。由于分类既用于 HTTP 也用于流式输出，还需按第 7 节执行工单接口与联调检查。`npm run build` 会先检查 TypeScript，然后生成 `frontend/dist`。
 
-**重启后端终端 A。** `python -m app.main` 不会热加载规则或提示词。在终端 A 按 Ctrl+C，保持工作目录在 `backend`，重新执行 `uv run --locked python -m app.main`。Vite 会更新前端代码。刷新页面并点击“填入示例”，确认输入是 `VPN 连接失败`。
+检查云端请求时，在 `backend/` 运行 `uv run --locked pytest -q tests/test_azure.py::test_azure_receives_triage_rules_and_category_enum`。该用例使用模拟传输，检查 Azure SDK 请求体的分类枚举与提示词是否包含新增规则。它无需真实密钥，实际模型效果按第 9 节另验。
+
+**重启后端与 Vite。** 规则表在后端启动和前端构建时读取。在终端 A 和 B 分别按 Ctrl+C。终端 A 在 `backend` 重新执行 `uv run --locked python -m app.main`，终端 B 在 `frontend` 重新执行 `npm run dev`。刷新页面并点击“填入示例”，确认输入是 `VPN 连接失败`。
 
 ## 6. 调试与定位
 
@@ -447,7 +460,8 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 
 | 场景 | 在对应目录执行 | 通过条件 |
 | --- | --- | --- |
-| 只改离线分类 | backend · `uv run --locked pytest -q tests/test_triage.py` | 包含新分类、等级、处理组和已有分类 |
+| 修改分诊规则表 | backend · `uv run --locked pytest -q tests/test_triage.py`，frontend · `npm test -- tests/contracts.test.ts` | 核对枚举、关键词、处理组、模型指令和前端校验 |
+| 修改公共工厂 | backend · `uv run --locked pytest -q --cov --cov-report=term-missing tests/test_agent.py tests/test_triage.py` | 普通与流式实例的提示词、输出类型和遥测设置一致，按所选用例报告覆盖率 |
 | 修改后端注册 | backend · `uv run --locked pytest -q tests/test_registry.py` | 三种调用入口可用，冲突会阻止启动 |
 | 修改前端注册 | frontend · `npm test -- tests/agents.test.ts` | 默认顺序、默认路径与自定义路径符合约定 |
 | 修改环境预检 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_environment` | 识别工具缺失、版本错误和可选的容器工具 |
@@ -466,7 +480,7 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 
 ### 8.1 在独立端口验证练习版本
 
-Docker 使用根目录作为构建上下文。独立检查阶段验证允许进入镜像的源码，发现越界立即停止。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建。运行阶段只带 Python 依赖、后端代码、提示词、非敏感 YAML、Nginx 与构建好的页面。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
+Docker 使用根目录作为构建上下文。独立检查阶段验证允许进入镜像的源码，发现越界立即停止。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建，从 `triage.json` 提取分类及处理组。运行阶段带有 Python 依赖、后端代码、提示词、非敏感 YAML、分诊规则表、Nginx 与构建好的页面。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
 
 在根目录选择一个空闲端口，下面使用 18777。项目名 `agno-training` 用于隔离练习容器。
 
@@ -559,8 +573,8 @@ docker rm agno-training-offline
 ### 10.1 交付或回退
 
 - 练习完成后运行 `docker compose -p agno-training down`。使用 PowerShell 时用 `Remove-Item Env:AGENT_HTTP_PORT, Env:SPRING_PROFILES_ACTIVE` 清理刚才设置的值，Bash 使用 `unset AGENT_HTTP_PORT SPRING_PROFILES_ACTIVE`。若原来已有自定义值，恢复原值。
-- 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 7 个文件，核对 `git diff --cached --stat`，确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
-- 仅想撤销补丁时，先确认这 7 个文件没有另外的改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异，不要强制清空工作区。
+- 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 4 个文件，核对 `git diff --cached --stat`，确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
+- 仅想撤销补丁时，先确认这 4 个文件没有另外的改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异，不要强制清空工作区。
 - 已部署版本出现问题时，切回上一次通过验收的镜像和配套配置，重新检查健康、鉴权和业务请求。生产回退不应切换到 local。开发练习可回到 `main` 使用原来版本，再次部署并执行不带 `--exercise` 的冒烟命令。
 
 ```sh
@@ -580,7 +594,7 @@ git status --short
 | 7777 的页面 404，接口正常 | 本地调试先用 5173。要由 FastAPI 提供页面，完成 `npm run build` 后重启后端 |
 | 401、422、502 | 分别核对服务令牌、业务请求字段、模型和上游状态。Nginx 502 还要查看容器内后端是否启动 |
 | 请求返回 200 但没有结果 | 查 `RUN_ERROR`、末尾 `RUN_FINISHED` 和 `X-Correlation-ID`。再查前端输出契约 |
-| VPN 仍然走服务台 | 确认两个补丁在同一分支，重启后端并刷新页面。排查代理是否连到了旧容器 |
+| VPN 仍然走服务台 | 确认两个补丁在同一分支，重启后端和 Vite。容器部署需要重新构建，检查代理目标是否正确 |
 | 联调用例显示 skipped | 设置 `AGENT_TEST_PORT` 后在同一终端执行，确认这是本机免令牌 local 服务 |
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 

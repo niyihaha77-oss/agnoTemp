@@ -4,11 +4,47 @@ from agno.run.base import RunStatus
 from pydantic import ValidationError
 
 from app.agents.brief import build_brief_agent
+from app.agents.streaming import ValidatedStreamAgent
+from app.agents.triage import build_triage_agent
+from app.core.config import APP_DIR
 from app.infrastructure.local import LocalBriefModel, LocalTriageModel, extract_brief
 from app.infrastructure.models import build_model
 from app.schemas.brief import Brief, BriefRequest
+from app.schemas.triage import Triage
 
 SAMPLE = "周五发布。待办：整理文档。TODO: verify release"
+
+
+@pytest.mark.parametrize(
+    ("factory", "local", "agent_id", "schema"),
+    [
+        (build_brief_agent, LocalBriefModel, "brief", Brief),
+        (build_triage_agent, LocalTriageModel, "triage", Triage),
+    ],
+)
+def test_factory_modes_share_contract_and_prompt(factory, local, agent_id, schema):
+    model = local()
+    normal = factory(model)
+    stream = factory(model, streaming=True)
+    assert normal.id == stream.id == agent_id
+    assert normal.name == stream.name
+    assert normal.model is stream.model is model
+    assert normal.output_schema is stream.output_schema is schema
+    assert normal.telemetry is stream.telemetry is False
+    assert normal.parse_response is True and stream.parse_response is False
+    assert isinstance(stream, ValidatedStreamAgent)
+    assert normal.instructions == stream.instructions
+    prompt = (APP_DIR / "prompts" / f"{agent_id}.md").read_text(encoding="utf-8")
+    assert normal.instructions.startswith(prompt.strip())
+
+
+def test_factory_rejects_non_id_before_loading_a_prompt():
+    from app.agents.factory import build_structured_agent
+
+    with pytest.raises(ValueError, match="Agent ID"):
+        build_structured_agent(
+            LocalBriefModel(), agent_id="../private", name="无效", output_schema=Brief
+        )
 
 
 def test_model_requires_an_explicit_local_implementation(settings):

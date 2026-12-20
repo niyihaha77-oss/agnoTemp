@@ -89,7 +89,7 @@ npm run dev
 | 模块 | 技术与约束 | 入口 |
 | --- | --- | --- |
 | 服务 | Python 3.13、Agno 2.5.5、AgentOS、FastAPI、Pydantic 2、uv | [backend/app/main.py](backend/app/main.py) |
-| Agent | 独立工厂、Markdown 提示词、结构化输出、本地模型与 Azure OpenAI | [后端注册表](backend/app/agents/registry.py) · [前端业务包发现](frontend/src/features/agents.ts) |
+| Agent | 公共工厂与独立业务入口、Markdown 提示词、结构化输出、本地模型与 Azure OpenAI | [后端注册表](backend/app/agents/registry.py) · [前端业务包发现](frontend/src/features/agents.ts) |
 | 页面 | React 19、TypeScript 5.9 严格模式、Ant Design 6、Vite 7、Zod 4 | [frontend/src/main.tsx](frontend/src/main.tsx) |
 | Node.js | `^22.22.2` 或 `^24.15.0`，使用 npm 和 `package-lock.json` 锁定依赖 | [frontend/package.json](frontend/package.json) |
 | 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest 和 jsdom | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
@@ -100,7 +100,7 @@ npm run dev
 ```text
 agnoTemp/
 ├── backend/            Python 与 Agno AgentOS
-│   ├── app/            Agent 注册、接口、模型与配置
+│   ├── app/            Agent 工厂与注册、接口、模型和业务规则
 │   └── tests/          后端测试、pytest 与覆盖率配置
 ├── frontend/           React、TypeScript 与 Ant Design 6
 │   ├── src/            调试台、业务组件与 API 客户端
@@ -130,7 +130,7 @@ agnoTemp/
 
 ## 3. 环境与配置
 
-使用 `SPRING_PROFILES_ACTIVE` 选择环境。本地也可使用 `APP_ENV`，同时设置时两者必须一致。后端依次加载以下配置，后面的值覆盖前面的同名项。
+本地与 Docker Compose 统一用 `SPRING_PROFILES_ACTIVE` 选择环境，只接受 `dev`、`test` 或 `prod`。未设置时使用 `dev`，显式留空会阻止启动。后端依次加载以下配置，后面的值覆盖前面的同名项。
 
 1. 公共配置 [application.yml](backend/app/resources/application.yml)
 2. 环境配置 `backend/app/resources/application-<环境>.yml`
@@ -186,7 +186,9 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 
 首次开发可在独立分支完成[文档摘要 Agent](documents/从零开发文档摘要Agent.md)，从定义输出到注册三个接口、接入调试台、容器验收和回退。修改已有 Agent 可参考[工单分诊练习](documents/Agent开发操作手册.md)。两条练习分别从干净的主分支开始。
 
-新增 Agent 时，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec`，显式指定本地模型。前端自动加载 `frontend/src/features/<id>/index.tsx` 的默认导出。每个 ID 都要在[平台验收样例](tests/integration/smoke.py)中提供独立预期。
+新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。前端自动加载 `frontend/src/features/<id>/index.tsx` 的默认导出。每个 ID 都要在[平台验收样例](tests/integration/smoke.py)中提供独立预期。
+
+扩展工单分类时，在[分诊规则表](backend/app/resources/triage.json)维护分类、处理组、关键词和排查建议。后端和前端构建共用该文件，发布时一起更新。详见[VPN 练习](documents/Agent开发操作手册.md)。
 
 需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。生成的 `services/agent-data-review-service/` 包含两端源码、配置样例、文档和部署文件，重名会中止。根目录的 `services/` 和 `cache/` 不进 Git，业务包中的同名目录可正常提交。按副本 README 建立独立仓库，打包和验包使用副本中的名称。
 

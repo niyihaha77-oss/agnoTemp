@@ -1,6 +1,5 @@
 """声明 Agent 与业务请求的对应关系，一次装配三种调用入口。"""
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -15,6 +14,7 @@ from app.schemas.common import TextRequest
 from app.schemas.triage import TriageRequest
 
 from .brief import build_brief_agent
+from .factory import validate_agent_id
 from .triage import build_triage_agent
 
 
@@ -66,8 +66,7 @@ def build_registry(settings: Settings) -> list[RegisteredAgent]:
         model = build_model(settings, spec.local_type)
         agent = spec.factory(model)
         streaming = spec.factory(model, streaming=True)
-        if not re.fullmatch(r"[A-Za-z0-9_-]+", agent.id or ""):
-            raise ValueError(f"无效的 Agent ID · {agent.id}")
+        validate_agent_id(agent.id)
         if agent.id in ids:
             raise ValueError(f"重复的 Agent ID · {agent.id}")
         ids.add(agent.id)

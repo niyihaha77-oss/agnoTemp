@@ -78,7 +78,9 @@ async def test_errors_do_not_leak_or_finish(client, monkeypatch):
 
 
 async def test_auth_is_shared(config_root):
-    cfg = load_settings(config_root, {"APP_ENV": "test", "AGENT_API_KEY": "test-only"})
+    cfg = load_settings(
+        config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
+    )
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(cfg)), base_url="http://test"
     ) as client:

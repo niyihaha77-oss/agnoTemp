@@ -1,7 +1,7 @@
 diff --git a/backend/app/agents/registry.py b/backend/app/agents/registry.py
 --- a/backend/app/agents/registry.py
 +++ b/backend/app/agents/registry.py
-@@ -8,13 +8,20 @@ from agno.agent import Agent
+@@ -7,14 +7,21 @@ from agno.agent import Agent
  from pydantic import BaseModel
 
  from app.core.config import Settings
@@ -19,6 +19,7 @@ diff --git a/backend/app/agents/registry.py b/backend/app/agents/registry.py
  from app.schemas.triage import TriageRequest
 
  from .brief import build_brief_agent
+ from .factory import validate_agent_id
 +from .summary import build_summary_agent
  from .triage import build_triage_agent
 
@@ -37,26 +38,22 @@ diff --git a/backend/app/agents/summary.py b/backend/app/agents/summary.py
 new file mode 100644
 --- /dev/null
 +++ b/backend/app/agents/summary.py
-@@ -0,0 +1,20 @@
+@@ -0,0 +1,16 @@
 +from agno.agent import Agent
 +from agno.models.base import Model
 +
-+from app.core.config import APP_DIR
 +from app.schemas.summary import DocumentSummary
 +
-+from .streaming import ValidatedStreamAgent
++from .factory import build_structured_agent
 +
 +
 +def build_summary_agent(model: Model, *, streaming: bool = False) -> Agent:
-+    agent_class = ValidatedStreamAgent if streaming else Agent
-+    return agent_class(
-+        id="summary",
++    return build_structured_agent(
++        model,
++        agent_id="summary",
 +        name="文档摘要助手",
-+        model=model,
-+        instructions=(APP_DIR / "prompts" / "summary.md").read_text(encoding="utf-8"),
 +        output_schema=DocumentSummary,
-+        parse_response=not streaming,
-+        telemetry=False,
++        streaming=streaming,
 +    )
 diff --git a/backend/app/domain/summary.py b/backend/app/domain/summary.py
 new file mode 100644

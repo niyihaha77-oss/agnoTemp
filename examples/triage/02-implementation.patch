@@ -1,68 +1,27 @@
-diff --git a/backend/app/schemas/triage.py b/backend/app/schemas/triage.py
---- a/backend/app/schemas/triage.py
-+++ b/backend/app/schemas/triage.py
-@@ -5,9 +5,10 @@
- from .common import TextRequest
-
--Category = Literal["账号访问", "支付结算", "系统故障", "使用咨询"]
-+Category = Literal["账号访问", "支付结算", "系统故障", "网络连接", "使用咨询"]
- TEAMS: dict[Category, str] = {
-     "账号访问": "身份与权限组",
-     "支付结算": "财务系统组",
-     "系统故障": "平台运维组",
-+    "网络连接": "网络运维组",
-     "使用咨询": "服务台",
- }
-diff --git a/backend/app/domain/triage.py b/backend/app/domain/triage.py
---- a/backend/app/domain/triage.py
-+++ b/backend/app/domain/triage.py
-@@ -6,4 +6,5 @@
-     "账号访问": ("登录", "账号", "密码", "验证码", "权限"),
-     "支付结算": ("付款", "支付", "发票", "退款", "报销"),
-+    "网络连接": ("VPN", "vpn", "内网", "断网"),
-     "系统故障": ("宕机", "崩溃", "白屏", "报错", "不可用"),
- }
-@@ -12,4 +13,5 @@
-     "账号访问": "核查统一认证服务状态及近期权限变更。",
-     "支付结算": "核对脱敏的业务单号与交易状态，避免重复提交。",
-+    "网络连接": "核对 VPN 网关状态与内网连通性，记录报错时间。",
-     "系统故障": "按报障时段排查服务告警和近期发布记录。",
-     "使用咨询": "确认操作入口和预期结果，提供对应的操作指引。",
-diff --git a/backend/app/prompts/triage.md b/backend/app/prompts/triage.md
---- a/backend/app/prompts/triage.md
-+++ b/backend/app/prompts/triage.md
-@@ -1,6 +1,6 @@
- 你是企业 IT 服务台的工单分诊助手。只返回结构化分诊建议，不能执行派单、修改权限或承诺修复。
-
--- category 从以下分类中选择。账号、登录、验证码、权限问题归入「账号访问」，付款、退款、报销、发票归入「支付结算」，宕机、崩溃、白屏、报错、不可用归入「系统故障」，其他为「使用咨询」。
--- team 必须与 category 对应。账号访问对应身份与权限组，支付结算对应财务系统组，系统故障对应平台运维组，使用咨询对应服务台。
-+- category 从以下分类中选择。账号、登录、验证码、权限问题归入「账号访问」，付款、退款、报销、发票归入「支付结算」，VPN、内网或断网问题归入「网络连接」，宕机、崩溃、白屏、报错、不可用归入「系统故障」，其他为「使用咨询」。
-+- team 必须与 category 对应。账号访问对应身份与权限组，支付结算对应财务系统组，网络连接对应网络运维组，系统故障对应平台运维组，使用咨询对应服务台。
- - priority 为 P1（全员或大面积受阻）、P2（局部受阻，如操作失败或超时）、P3（一般咨询）。以已知影响范围为准。
- - summary 用一句话概括原文事实。next_steps 给出一到三条可操作的排查建议，紧急故障先通知值班人员。
-diff --git a/frontend/src/features/triage/contract.ts b/frontend/src/features/triage/contract.ts
---- a/frontend/src/features/triage/contract.ts
-+++ b/frontend/src/features/triage/contract.ts
-@@ -5,4 +5,5 @@
-   支付结算: '财务系统组',
-   系统故障: '平台运维组',
-+  网络连接: '网络运维组',
-   使用咨询: '服务台',
- } as const
-@@ -10,5 +11,5 @@
- const nonEmpty = z.string().trim().min(1)
- export const triageSchema = z.strictObject({
--  category: z.enum(['账号访问', '支付结算', '系统故障', '使用咨询']),
-+  category: z.enum(['账号访问', '支付结算', '系统故障', '网络连接', '使用咨询']),
-   priority: z.enum(['P1', 'P2', 'P3']),
-   team: nonEmpty,
+diff --git a/backend/app/resources/triage.json b/backend/app/resources/triage.json
+--- a/backend/app/resources/triage.json
++++ b/backend/app/resources/triage.json
+@@ -9,6 +9,11 @@
+     "keywords": ["付款", "支付", "发票", "退款", "报销"],
+     "action": "核对脱敏的业务单号与交易状态，避免重复提交。"
+   },
++  "网络连接": {
++    "team": "网络运维组",
++    "keywords": ["VPN", "vpn", "内网", "断网"],
++    "action": "核对 VPN 网关状态与内网连通性，记录报错时间。"
++  },
+   "系统故障": {
+     "team": "平台运维组",
+     "keywords": ["宕机", "崩溃", "白屏", "报错", "不可用"],
 diff --git a/frontend/src/features/triage/index.tsx b/frontend/src/features/triage/index.tsx
 --- a/frontend/src/features/triage/index.tsx
 +++ b/frontend/src/features/triage/index.tsx
-@@ -30,5 +30,5 @@
+@@ -29,7 +29,7 @@ export default defineAgent({
+   description: '根据报障内容判断问题类型和优先级，推荐处理组与排查步骤。',
    inputLabel: '工单内容',
    placeholder: '描述遇到的问题、异常提示和影响范围…',
 -  example: '全公司用户无法登录审批系统，提示验证码失效，影响今天的发版。',
 +  example: 'VPN 连接失败',
    schema: triageSchema,
    Result: TriageResult,
+ })
