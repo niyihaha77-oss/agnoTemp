@@ -19,7 +19,7 @@ diff --git a/backend/app/agents/registry.py b/backend/app/agents/registry.py
  from app.schemas.triage import TriageRequest
 
  from .brief import build_brief_agent
- from .factory import validate_agent_id
+ from .factory import validate_agent_id, validate_agent_route
 +from .summary import build_summary_agent
  from .triage import build_triage_agent
 

@@ -35,7 +35,7 @@ uv run --locked python -m app.main
 ## 常见修改
 
 - 增加分类时，在 `app/resources/triage.json` 的兜底分类前增加一项，补充独立的前后端验收用例。离线模型按顺序匹配关键词。云模型收到同一份规则生成的指令，仍需单独验证实际输出。重启后端并重建调试台。
-- 新增 Agent 时参照[文档摘要练习](../documents/从零开发文档摘要Agent.md)和 [Agno 专用规范](AGENTS.md)，实现工厂和本地模型后，在 `agents/registry.py` 增加一条定义即可装配三种入口。`build_model(settings, local_type)` 必须指定本地模型。注册冲突会阻止启动。
+- 新增 Agent 时参照[文档摘要练习](../documents/从零开发文档摘要Agent.md)和 [Agno 专用规范](AGENTS.md)，实现工厂和本地模型后，在 `agents/registry.py` 增加一条定义即可装配三种入口。`build_model(settings, local_type)` 必须指定本地模型。[自定义接口](../frontend/README.md#自定义接口代理)使用同源固定路径，路径无效、占用页面或健康检查地址、重复注册都会阻止启动。
 - 使用 `SPRING_PROFILES_ACTIVE` 选择 `dev`、`test` 或 `prod`。预检和服务启动共用 [core/profile.py](app/core/profile.py)，设置 `APP_ENV` 会报错。调整配置时查看 [core/config.py](app/core/config.py) 和 [config](app/config)。环境文件含真实值时不可提交。
 - 非敏感业务规则可放在 [resources/](app/resources) 及其子目录，如 `app/resources/knowledge/terms.json`。从 `APP_DIR / "resources"` 读取，新增文件不会自动合并进应用配置。Docker 和独立服务保留小写 `.json`、`.yaml`、`.yml` 资源的相对路径。按[资源交付范围](../README.md#资源交付范围)命名。`*.env*` 不区分大小写，`rules.environment.json` 也会被排除，业务规则可用 `rules.json`。文件名过滤无法识别内容，提交前检查资源中没有凭据或业务原文。
 - 只做后端开发可运行 `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py`。先构建前端再运行 [静态页面测试](tests/test_ui_assets.py)，它与[平台冒烟](../tests/integration/smoke.py)共用入口解析逻辑。示例 Agent 名称由[工厂测试](tests/test_agent.py)核对。

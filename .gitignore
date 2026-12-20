@@ -91,7 +91,6 @@ node_modules/
 *.tsbuildinfo
 .vite/
 *.bundle
-.*.tar.*
 
 # Editors
 .idea/

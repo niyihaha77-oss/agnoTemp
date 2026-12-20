@@ -25,7 +25,7 @@
 **仓库主分支保留初始版本。** 新分类作为练习，分为[先加测试](../examples/triage/01-tests.patch)和[再改实现](../examples/triage/02-implementation.patch)两份补丁。这样每位成员都能亲自复现、定位和修复。建议在自己的练习分支执行，不要将练习直接合入共享分支。
 
 - **第一次运行** 完成第 1 至 3 节。
-- **开发一个 Agent** 阅读第 4 节，在第 5 节实际改动前后端。
+- **扩展分诊 Agent** 阅读第 4 节，在第 5 节实际改动前后端。若要新建 Agent，直接进入[文档摘要练习](从零开发文档摘要Agent.md)。
 - **定位与验收** 使用第 6 至 7 节的断点、接口和定向测试。
 - **交付** 按第 8 至 10 节在独立端口部署、验证、回退和提交。
 
@@ -43,7 +43,7 @@
 
 已有 Docker、只想体验的成员可先用[根目录快速启动](../README.md)。做代码练习时要有 Git、uv、Node 和 npm。首次安装需要访问 Python、npm 与 Docker 镜像源或团队镜像。依赖安装后，`local` 模型在本机运行。
 
-如果机器尚未安装工具，可从 [Git](https://git-scm.com/downloads)、[uv](https://docs.astral.sh/uv/getting-started/installation/)、[Node.js](https://nodejs.org/en/download) 和 [Docker](https://docs.docker.com/get-started/get-docker/) 的安装入口选择所在平台。Windows 推荐 PowerShell 7，中文请求在 Windows PowerShell 5.1 下使用后文的 UTF-8 字节写法。
+工具安装入口见 [Git](https://git-scm.com/downloads)、[uv](https://docs.astral.sh/uv/getting-started/installation/)、[Node.js](https://nodejs.org/en/download) 和 [Docker](https://docs.docker.com/get-started/get-docker/)。Windows 推荐 PowerShell 7。手册中 PowerShell 按 UTF-8 字节发送并读取中文，Bash 通过标准输入传递 JSON。复制 Bash 命令时保留末尾独占一行的 `JSON`，避免 Git Bash 改写中文参数。
 
 ### 1.2 获取源码与建立分支
 
@@ -162,7 +162,7 @@ cd frontend
 npm run dev
 ```
 
-打开 [http://127.0.0.1:5173/home/](http://127.0.0.1:5173/home/)。右上角应出现“开发环境 · 本地模型”。
+打开[调试台](http://127.0.0.1:5173/home/)。首次访问时 Vite 需要编译依赖，等右上角出现“开发环境 · 本地模型”再运行示例。若显示“重新连接”，先核对 [5173 的健康检查](http://127.0.0.1:5173/api/health)。
 
 1. 选择“工单分诊”，保留样例，使用“AG-UI 流式”点击“运行 Agent”。
 2. 确认“账号访问”“P1 · 紧急”“身份与权限组”。“JSON”应包含 `next_steps`，“事件流”应以 `RUN_FINISHED` 收尾。
@@ -363,13 +363,13 @@ npm run build
 ```powershell
 $base = "http://127.0.0.1:7777"
 $body = @{ text = "VPN 连接失败"; biz_id = "demo-001" } | ConvertTo-Json -Compress
-$reply = Invoke-WebRequest -Method Post -Uri "$base/api/triage" `
+$reply = Invoke-WebRequest -UseBasicParsing -Method Post -Uri "$base/api/triage" `
     -ContentType "application/json; charset=utf-8" `
     -Headers @{ "X-Correlation-ID" = "vpn-debug-001" } `
     -Body ([Text.Encoding]::UTF8.GetBytes($body))
 $reply.StatusCode
 $reply.Headers["X-Correlation-ID"]
-$reply.Content | ConvertFrom-Json
+[Text.Encoding]::UTF8.GetString($reply.RawContentStream.ToArray()) | ConvertFrom-Json
 ```
 
 **Bash**
@@ -378,7 +378,9 @@ $reply.Content | ConvertFrom-Json
 curl -i http://127.0.0.1:7777/api/triage \
   -H 'Content-Type: application/json' \
   -H 'X-Correlation-ID: vpn-debug-001' \
-  -d '{"text":"VPN 连接失败","biz_id":"demo-001"}'
+  --data-binary @- <<'JSON'
+{"text":"VPN 连接失败","biz_id":"demo-001"}
+JSON
 ```
 
 预期 HTTP 200、请求 ID 为 `vpn-debug-001`，练习完成后的正文如下。
@@ -403,7 +405,9 @@ curl -i http://127.0.0.1:7777/api/triage \
 curl -N http://127.0.0.1:7777/api/triage/agui \
   -H 'Content-Type: application/json' \
   -H 'Accept: text/event-stream' \
-  -d '{"threadId":"training","runId":"vpn-001","messages":[{"id":"m1","role":"user","content":"VPN 连接失败"}],"state":{},"tools":[],"context":[],"forwardedProps":{}}'
+  --data-binary @- <<'JSON'
+{"threadId":"training","runId":"vpn-001","messages":[{"id":"m1","role":"user","content":"VPN 连接失败"}],"state":{},"tools":[],"context":[],"forwardedProps":{}}
+JSON
 ```
 
 先确认响应类型为 `text/event-stream`。首个事件应是 `RUN_STARTED`，按顺序拼接 `TEXT_MESSAGE_CONTENT` 中的 `delta`。短 JSON 可以只有一个分片。`RUN_FINISHED` 后解析完整 JSON，与相同输入的本地 HTTP 结果比对。`RUN_ERROR`、缺少内容或完成事件、结构不符都算失败。SSE 可能已返回 HTTP 200，不能只靠状态码判断。点击“停止运行”会终止浏览器接收，不能由此推断云端计费已停止。
@@ -592,7 +596,7 @@ docker rm agno-training-offline
 
 - 练习完成后运行 `docker compose -p agno-training down`。使用 PowerShell 时用 `Remove-Item Env:AGENT_HTTP_PORT, Env:SPRING_PROFILES_ACTIVE` 清理刚才设置的值，Bash 使用 `unset AGENT_HTTP_PORT SPRING_PROFILES_ACTIVE`。若原来已有自定义值，恢复原值。
 - 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 5 个文件，依次运行 `git diff --cached --check` 和 `git diff --cached --stat`。第一条应无报错，第二条应只列出本次练习文件。确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
-- 仅想撤销补丁时，先确认这 5 个文件没有另外的改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异，不要强制清空工作区。
+- 仅想撤销补丁时，先停止本次后端和 Vite，确认这 5 个文件没有暂存或其他改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异。
 - 已部署版本出现问题时，切回上一次通过验收的镜像和配套配置，重新检查健康、鉴权和业务请求。生产回退不应切换到 local。开发练习可回到 `main` 使用原来版本，再次部署并执行不带 `--exercise` 的冒烟命令。
 
 ```sh
@@ -600,6 +604,24 @@ git apply -R --check examples/triage/02-implementation.patch examples/triage/01-
 git apply -R examples/triage/02-implementation.patch examples/triage/01-tests.patch
 git status --short
 ```
+
+#### 恢复本机基线
+
+两条练习都适用。若已提交成果，跳过反向命令，停止两端后执行 `git switch main`。切换分支或撤销补丁会恢复源码，Git 忽略的 `frontend/dist/` 仍可能包含练习页面。确认已回到基线源码，再从根目录重建本地页面。
+
+```sh
+cd frontend
+npm run build
+cd ..
+```
+
+构建成功后按第 3.1 节重启后端。在另一个终端从根目录执行以下命令，端口替换为实际后端端口。验收浏览器的准备步骤见[本机平台验收](../tests/README.md#本机平台验收)。
+
+```sh
+uv run --python 3.13 python -m tests platform --port 7777 --check-page
+```
+
+默认基线下，`/agents` 与页面都应只有工单分诊、会议简报，工单示例应恢复为账号访问问题。继续本地开发时再启动 Vite。若通过容器查看页面，从基线重新执行第 8.1 节的构建和验收，去掉 `--exercise`。
 
 ### 10.2 常见故障速查
 
@@ -617,6 +639,8 @@ git status --short
 | 联调用例显示 skipped | 设置 `AGENT_TEST_PORT` 后在同一终端执行，确认这是本机免令牌 local 服务 |
 | 调试台入口标识或挂载节点不匹配 | 确认访问的是当前版本的 `/home/index.html`，核对 [index.html](../frontend/index.html) 的 `application-name` 与 `#root`，重新构建前端或容器 |
 | 静态资源正常但浏览器验收失败 | 核对本机浏览器能启动，检查目标端口、页面可选 Agent 数量及默认示例，再从当前分支重建镜像 |
+| Node 报 `out of memory` 或浏览器测试进程异常退出 | 单独复验失败文件，检查系统可用内存和虚拟内存。在 Windows 任务管理器的“性能 → 内存”中查看已提交量是否接近上限。释放资源后再执行 `platform --check-page` |
+| Docker 构建写入失败，提示 `no space left on device` 或 `read-only file system` | 检查 Docker 数据盘和宿主机剩余空间。先记录 `docker ps` 中的服务，排除存储故障并确认影响范围后再重启引擎。核对原服务状态后重试构建 |
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 
 可通过[项目文件树](../README.md#项目文件树)查看各目录的用途。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。

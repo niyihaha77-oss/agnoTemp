@@ -36,3 +36,9 @@ export const previewCases = new Map<string, [PreviewCase, ...PreviewCase[]]>([
     },
   ]],
 ])
+
+export function casesFor(id: string) {
+  const cases = previewCases.get(id)
+  if (!cases?.length) throw new Error(`${id} 缺少页面验收样例，请更新 tests/previewCases.ts`)
+  return cases
+}

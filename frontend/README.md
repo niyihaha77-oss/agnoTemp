@@ -33,7 +33,9 @@ npm run dev
 
 ## 自定义接口代理
 
-新业务优先沿用 `/api/<id>`。Vite 开发和预览服务器共用[代理清单](vite.config.ts)，默认代理 `/api`、`/agui`、`/agents`、`/health`、`/docs`、`/openapi.json` 及对应子路径。`API_PROXY_TARGET` 只改变后端地址。`/home/` 留给调试台，API 使用同源绝对路径，不要写入域名、令牌或查询参数。
+新业务优先沿用 `/api/<id>`。Vite 开发和预览服务器共用[代理清单](vite.config.ts)，默认代理 `/api`、`/agui`、`/agents`、`/health`、`/docs`、`/openapi.json` 及对应子路径。`API_PROXY_TARGET` 只改变后端地址。
+
+前后端按[共享规则](../backend/app/resources/agent_id.json)校验业务接口。填写以单个 `/` 开头的同源固定路径，避免空路径段、尾斜杠、`.` 或 `..` 段、转义符、百分号编码、动态占位符、查询串和片段。`/home` 及其子路径留给调试台，`/health` 与 `/api/health` 留给健康检查。域名和令牌不得写入接口路径。
 
 例如业务要求 `POST /business/review` 和 `POST /business/review/agui`，需同时完成以下配置。
 

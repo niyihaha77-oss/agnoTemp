@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { StreamEvent } from '../src/api/protocol'
 import { readAgui } from '../src/api/stream'
 
-function stream(source: string) {
-  const bytes = new TextEncoder().encode(source)
+function stream(source: string | Uint8Array) {
+  const bytes = typeof source === 'string' ? new TextEncoder().encode(source) : source
   return new ReadableStream<Uint8Array>({
     start(controller) {
       // 每次只交付一个字节，强制跨中文字符、字段、CRLF 与事件边界。
@@ -33,6 +33,14 @@ describe('AG-UI 事件解码', () => {
   it('支持多行 data 和末尾无空行的事件', async () => {
     const data = start + 'data: {"type":"TEXT_MESSAGE_CONTENT",\ndata: "delta":"{}"}\n\n' + end.trim()
     expect(await readAgui(stream(data), () => {})).toEqual({})
+  })
+
+  it('拒绝 JSON 字符串中损坏的 UTF-8 字节，保留合法的替换字符', async () => {
+    const text = start + message('{"title":"\uFFFD"}') + end
+    expect(await readAgui(stream(text), () => {})).toEqual({ title: '\uFFFD' })
+    const bytes = new TextEncoder().encode(text)
+    bytes[bytes.indexOf(0xef)] = 0xff
+    await expect(readAgui(stream(bytes), () => {})).rejects.toThrow(/UTF-8/)
   })
 
   it.each([

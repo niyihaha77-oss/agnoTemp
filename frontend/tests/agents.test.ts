@@ -4,7 +4,7 @@ import type { Endpoints } from '../src/api/protocol'
 import { agents, discoverAgents } from '../src/features/agents'
 import { defineAgent } from '../src/features/defineAgent'
 import viteConfig from '../vite.config'
-import { previewCases } from './previewCases'
+import { casesFor, previewCases } from './previewCases'
 
 function minutes(id: string, endpoints?: Endpoints) {
   return defineAgent({
@@ -24,6 +24,20 @@ function minutes(id: string, endpoints?: Endpoints) {
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
   const feature = minutes('minutes')
   expect(feature.endpoints).toEqual({ json: '/api/minutes', stream: '/api/minutes/agui' })
+})
+
+it('自定义地址使用同源接口路径，避开调试台和健康检查', () => {
+  const endpoints = { json: '/homework/review', stream: '/business/v1.1/agui' }
+  expect(minutes('minutes', endpoints).endpoints).toEqual(endpoints)
+  for (const path of [
+    '', 'relative', '//other.example', 'https://other.example/review', '/\\other.example',
+    '/home', '/home/review', '/health', '/api/health', '/api/../home', '/api/%2e%2e/home',
+    '/api//review', '/api/review/', '/api/review?source=app', '/api/review#preview',
+  ]) {
+    for (const mode of ['json', 'stream'] as const) {
+      expect(() => minutes('minutes', { ...endpoints, [mode]: path }), path).toThrow(/Agent 路由/)
+    }
+  }
 })
 
 it('注册只接收已定义的 Agent，并检查目录、接口冲突和空清单', () => {
@@ -67,8 +81,7 @@ it('调试台保留默认顺序和已有接口，收录每一个业务目录', (
 it('每个 Agent 都有独立的页面预期，第一条使用默认示例', () => {
   expect([...previewCases.keys()].sort()).toEqual(agents.map(({ id }) => id).sort())
   for (const agent of agents) {
-    const cases = previewCases.get(agent.id)
-    if (!cases?.length) throw new Error(`${agent.id} 缺少页面验收样例`)
+    const cases = casesFor(agent.id)
     expect(cases[0].text, agent.id).toBe(agent.example)
     for (const { text, expected, visible, absent = [] } of cases) {
       expect(text.trim(), agent.id).not.toBe('')

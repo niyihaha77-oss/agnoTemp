@@ -60,7 +60,9 @@ python -X utf8 -m tests check tests.governance.test_boundaries
 
 `smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和示例 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
 
-`platform --check-page` 还会在浏览器打开目标端口的 `/home/index.html`，逐个选择 Agent，核对默认示例、实际 POST 路径、结果预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
+`platform` 会用当前 React 源码运行分诊、简报及每个新增 Agent 的首条[页面样例](../frontend/tests/previewCases.ts)。新增业务只需登记接口和页面样例，通用联调用例会自动发现。
+
+`platform --check-page` 会串行执行组件联调和浏览器用例，减少同时加载两套环境的内存开销。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。仅 VPN 练习完成两份补丁并重启服务后增加 `--exercise`。
 
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。第一条 `text` 对应调试台默认示例。`expected` 指定独立预期字段，`visible` 列出必须出现的完整文本行，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，JSON 选项卡均须与经契约校验的 HTTP 结果一致。判断类业务应同时配置[肯定与否定样例](../documents/从零开发文档摘要Agent.md#页面正反例)。
 

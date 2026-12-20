@@ -6,7 +6,7 @@ export async function readAgui(
   onEvent: (event: StreamEvent) => void,
 ): Promise<unknown> {
   const reader = body.getReader()
-  const decoder = new TextDecoder()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
   let buffer = ''
   let output = ''
   let started = false
@@ -47,7 +47,11 @@ export async function readAgui(
     while (!eof) {
       const { done, value } = await reader.read()
       eof = done
-      buffer += decoder.decode(value, { stream: !done })
+      try {
+        buffer += decoder.decode(value, { stream: !done })
+      } catch {
+        throw new Error('事件流包含无效的 UTF-8 数据')
+      }
       const frames = buffer.split(/\r?\n\r?\n/)
       buffer = frames.pop() ?? ''
       for (const frame of frames) accept(frame)

@@ -55,26 +55,11 @@ new file mode 100644
 +        reply = await client.post("/api/summary", json={"text": text})
 +        assert reply.status_code == 200
 +        assert reply.json()["points"] == points
-diff --git a/frontend/tests/Workbench.live.test.tsx b/frontend/tests/Workbench.live.test.tsx
---- a/frontend/tests/Workbench.live.test.tsx
-+++ b/frontend/tests/Workbench.live.test.tsx
-@@ -58,4 +58,11 @@ it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', as
-   await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
-   await screen.findByText('整理手册')
-   expect(screen.getByText('已完成')).toBeTruthy()
-+  await user.click(screen.getByText('文档摘要'))
-+  await user.click(screen.getByText('AG-UI 流式'))
-+  await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
-+  await screen.findByText('先备份配置。')
-+  expect(screen.getByText('发布说明')).toBeTruthy()
-+  await user.click(screen.getByRole('tab', { name: '事件流' }))
-+  expect(screen.getByText('RUN_FINISHED')).toBeTruthy()
- })
 diff --git a/frontend/tests/summary.test.ts b/frontend/tests/summary.test.ts
 new file mode 100644
 --- /dev/null
 +++ b/frontend/tests/summary.test.ts
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,16 @@
 +import { expect, it } from 'vitest'
 +import { agents } from '../src/features/agents'
 +
@@ -82,6 +67,7 @@ new file mode 100644
 +  const feature = agents.find((item) => item.id === 'summary')
 +  expect(feature).toBeDefined()
 +  if (!feature) throw new Error('缺少 summary')
++  expect(feature.name).toBe('文档摘要')
 +  expect(feature.endpoints).toEqual({ json: '/api/summary', stream: '/api/summary/agui' })
 +  const valid = { title: '发布说明', points: ['周五上线。', '先备份配置。'] }
 +  expect(JSON.parse(feature.decode(valid).json)).toEqual(valid)

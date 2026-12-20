@@ -8,7 +8,8 @@ from app.agents.factory import validate_agent_id
 from app.agents.streaming import ValidatedStreamAgent
 from app.agents.triage import build_triage_agent
 from app.core.config import APP_DIR
-from app.infrastructure.local import LocalBriefModel, LocalTriageModel, extract_brief
+from app.domain.brief import extract_brief
+from app.infrastructure.local import LocalBriefModel, LocalTriageModel
 from app.infrastructure.models import build_model
 from app.schemas.brief import Brief, BriefRequest
 from app.schemas.triage import Triage

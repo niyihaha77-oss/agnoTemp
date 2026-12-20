@@ -4,11 +4,12 @@ import type { AgentIdRules } from '../../vite.config'
 import type { Endpoints } from '../api/protocol'
 
 declare const __AGENT_ID_RULES__: AgentIdRules
-const { pattern, reservedNames, reservedParts } = __AGENT_ID_RULES__
+const { pattern, reservedNames, reservedParts, routePattern } = __AGENT_ID_RULES__
 const idPattern = new RegExp(pattern)
+const apiPath = new RegExp(routePattern)
 const definitions = new WeakSet<object>()
 
-export function validateAgentId(id: string) {
+function validateAgentId(id: string) {
   if (typeof id !== 'string' || !idPattern.test(id)) {
     throw new Error(`无效的 Agent ID · ${id}，请使用小写蛇形命名，如 data_review`)
   }
@@ -35,10 +36,14 @@ interface Feature<T> {
 export function defineAgent<T>({ schema, Result, endpoints, order = 100, ...meta }: Feature<T>) {
   validateAgentId(meta.id)
   const json = '/api/' + meta.id
+  const routes = endpoints ? { ...endpoints } : { json, stream: json + '/agui' }
+  if (!apiPath.test(routes.json) || !apiPath.test(routes.stream)) {
+    throw new Error('无效的 Agent 路由，请使用独立的同源绝对路径，如 /api/data_review')
+  }
   const feature = Object.freeze({
     ...meta,
     order,
-    endpoints: Object.freeze(endpoints ? { ...endpoints } : { json, stream: json + '/agui' }),
+    endpoints: Object.freeze(routes),
     decode(raw: unknown) {
       const result = schema.safeParse(raw)
       if (!result.success) throw new Error('响应字段不符合约定，请核对前后端的输出结构')

@@ -4,6 +4,8 @@ import logging
 import httpx
 from agno.models.response import ModelResponse
 
+from app.agents import registry
+from app.agents.brief import build_brief_agent
 from app.application import create_app
 from app.core.config import load_settings
 from app.infrastructure.local import LocalBriefModel
@@ -19,11 +21,21 @@ async def test_health_agent_registration_and_docs(client):
         "auth_required": False,
     }
     assert (await client.get("/health")).status_code == 200
-    assert (await client.get("/api/hello")).status_code == 404
     assert {"brief", "triage"} <= {agent["id"] for agent in (await client.get("/agents")).json()}
     paths = (await client.get("/openapi.json")).json()["paths"]
-    assert "/api/hello" not in paths
     assert {"/agui", "/agents/{agent_id}/runs", "/api/briefs"} <= paths.keys()
+
+
+async def test_no_builtin_hello_route(settings, monkeypatch):
+    # 只检查平台内置路径，业务可以自行注册名为 hello 的 Agent。
+    brief = next(spec for spec in registry.AGENTS if spec.factory is build_brief_agent)
+    monkeypatch.setattr(registry, "AGENTS", (brief,))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        assert (await client.get("/api/hello")).status_code == 404
+        paths = (await client.get("/openapi.json")).json()["paths"]
+        assert "/api/hello" not in paths
 
 
 async def test_api_logs_correlation_and_no_payload(client, caplog):

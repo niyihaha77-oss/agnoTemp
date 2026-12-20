@@ -67,7 +67,7 @@ cd ..
 
 ## 3. 先增加测试，确认功能还不存在
 
-打开[测试补丁](../examples/summary/01-tests.patch)查看六个文件的完整变更。它只写入三处测试目录。先检查，再应用一次。
+打开[测试补丁](../examples/summary/01-tests.patch)查看五个文件的完整变更。它只写入三处测试目录。先检查，再应用一次。
 
 ```sh
 git apply --check examples/summary/01-tests.patch
@@ -79,8 +79,7 @@ git status --short --untracked-files=all
 | --- | --- |
 | `backend/tests/test_summary.py` | HTTP、原生表单、SSE、输入长度、空行和要点上限 |
 | `frontend/tests/summary.test.ts` | 注册表、两个地址、Zod 成功和失败样例 |
-| `frontend/tests/Workbench.live.test.tsx` | 真实服务上切换到新 Agent 并读取流式结果 |
-| `frontend/tests/previewCases.ts` | 浏览器验收多行正文和只有标题的文档，核对两种调用的页面预览 |
+| `frontend/tests/previewCases.ts` | 本机联调自动运行首条样例，部署后浏览器用两种协议验收多行正文和单行标题 |
 | `tests/integration/smoke.py` | 在 `SAMPLES` 增加 `summary` 的输入和预期输出，核对 JSON 和流式分片 |
 | `tests/integration/test_smoke.py` | 给冒烟检查的内存响应补齐第三个 Agent |
 
@@ -225,7 +224,7 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 uv run --python 3.13 python -m tests check tests.integration.test_smoke
 ```
 
-两份补丁合计 14 个文件，其中 6 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。确认 `frontend/src/features/summary/` 下的 `index.tsx` 和 `contract.ts` 都在清单中。若缺失，用 `git check-ignore -v --no-index -- frontend/src/features/summary/index.tsx` 定位忽略规则。未匹配时无输出，退出码为 1。即使业务 ID 是 `dist`，也应保留业务包，只忽略实际构建目录 `frontend/dist/`。
+两份补丁合计 13 个文件，其中 5 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。确认 `frontend/src/features/summary/` 下的 `index.tsx` 和 `contract.ts` 都在清单中。若缺失，用 `git check-ignore -v --no-index -- frontend/src/features/summary/index.tsx` 定位忽略规则。未匹配时无输出，退出码为 1。
 
 ```sh
 cd backend
@@ -272,12 +271,12 @@ npm run dev
 
 ```powershell
 $body = @{text="发布说明`n周五上线。`n先备份配置。"; biz_id="doc-001"} | ConvertTo-Json -Compress
-$reply = Invoke-WebRequest -Method Post -Uri 'http://127.0.0.1:5173/api/summary' `
+$reply = Invoke-WebRequest -UseBasicParsing -Method Post -Uri 'http://127.0.0.1:5173/api/summary' `
     -ContentType 'application/json; charset=utf-8' `
     -Headers @{'X-Correlation-ID'='summary-001'} `
     -Body ([Text.Encoding]::UTF8.GetBytes($body))
 $reply.Headers['X-Correlation-ID']
-$reply.Content | ConvertFrom-Json
+[Text.Encoding]::UTF8.GetString($reply.RawContentStream.ToArray()) | ConvertFrom-Json
 ```
 
 **Bash**
@@ -285,12 +284,14 @@ $reply.Content | ConvertFrom-Json
 ```bash
 curl -i http://127.0.0.1:5173/api/summary \
   -H 'Content-Type: application/json' -H 'X-Correlation-ID: summary-001' \
-  -d '{"text":"发布说明\n周五上线。\n先备份配置。","biz_id":"doc-001"}'
+  --data-binary @- <<'JSON'
+{"text":"发布说明\n周五上线。\n先备份配置。","biz_id":"doc-001"}
+JSON
 ```
 
 - 核对第 2 节输出，在后端日志中寻找 `summary-001`。调试 HTTP 时，在 `api/router.py` 的 `_run` 和 `domain/summary.py` 的 `summarize_document` 设置断点。在 `_run` 核对 `agent.id == "summary"`。
 - 在 [Swagger](http://127.0.0.1:5173/docs) 选择 `POST /agents/{agent_id}/runs`，设置 `agent_id=summary`、`stream=false`，在 `message` 粘贴多行原文。检查 `content`。
-- 打开[调试台](http://127.0.0.1:5173/home/)，切换「文档摘要」，依次用「AG-UI 流式」与「HTTP JSON」运行示例，核对结果和 JSON。切回原来的 Agent 确认草稿未丢失。若只有流式失败，在 `agents/streaming.py` 和 `frontend/src/api/stream.ts` 查看事件顺序。
+- 打开[调试台](http://127.0.0.1:5173/home/)，等右上角显示「开发环境 · 本地模型」后切换到「文档摘要」。依次用「AG-UI 流式」与「HTTP JSON」运行示例，核对结果和 JSON。切回原来的 Agent 确认草稿未丢失。若只有流式失败，在 `agents/streaming.py` 和 `frontend/src/api/stream.ts` 查看事件顺序。
 - `RUN_ERROR`、缺少完成事件、重复开始或完成、结果不合约都应判失败。检查模型、提示词和输出契约后再重试。
 
 保持前两个终端运行，在根目录执行以下验收。命令先核对 `/agents` 与 `SAMPLES` 的 ID，逐个检查 JSON 和流式结果。React 联调再核对前端 ID、OpenAPI 路径，通过真实代理运行三个 Agent。若报告 `summary` 缺少验收样例，检查第 3 节测试补丁和当前分支。摘要练习不加 `--exercise`，该参数只用于 VPN 练习。
@@ -332,8 +333,8 @@ uv run --python 3.13 python -m tests platform --port 18777 --check-page
 docker compose -p agno-summary-lab down
 ```
 
-- **保留成果**。先确认 14 个路径与两份补丁一致，仅暂存本次文件，检查 `git diff --cached --check` 和 `git diff --cached --stat`，通过后提交到练习分支。实际交付还需同步项目的接口清单和业务说明。
-- **撤销未提交的练习**。先确认未暂存补丁，也没有其他修改。下面的反向命令会移除新增文件。第一条检查失败时停止，保留工作区逐项核对。
+- **保留成果**。确认 13 个路径与两份补丁一致，仅暂存本次文件，检查 `git diff --cached --check` 和 `git diff --cached --stat`，通过后提交到练习分支。实际交付还需同步项目的接口清单和业务说明。
+- **撤销未提交的练习**。先停止本次后端和 Vite，确认补丁未暂存且没有其他修改。下面的反向命令会移除新增文件。第一条检查失败时停止，保留工作区逐项核对。
 - **部署回退**。重新部署上一个已验证的镜像与配套配置，使用同版本的验收脚本。原始版本只包含工单分诊和会议简报。
 
 ```sh
@@ -341,6 +342,8 @@ git apply -R --check examples/summary/02-implementation.patch examples/summary/0
 git apply -R examples/summary/02-implementation.patch examples/summary/01-tests.patch
 git status --short
 ```
+
+若已提交练习，跳过反向命令，停止两端后切回 `main`。两种回退方式都要[重建本地页面并核对基线](Agent开发操作手册.md#恢复本机基线)，否则后端可能继续提供带有「文档摘要」的旧页面。
 
 ## 独立服务初始化
 
@@ -449,12 +452,12 @@ docker compose -p status-check down
 
 | 检查项 | 交付要求 |
 | --- | --- |
-| 先写用例 | 在 `backend/tests/test_status_check.py` 验证正常、拒绝、非法输入和三种调用入口。在 `frontend/tests/status_check.test.ts` 验证注册、路径和严格布尔类型。先复现功能缺失，再实现并复验对应文件。 |
+| 先写用例 | 先查测试文件是否已存在，避免覆盖已有用例。例中用 `backend/tests/test_status_check.py` 验证正反例、非法输入和三种入口，用 `frontend/tests/status_check.test.ts` 验证注册、路径和严格布尔类型。若 ID 为 `config`、`contracts` 等，现有文件可能重名，改用 `test_<id>_agent.py`、`<id>.agent.test.ts` 并同步验证命令。 |
 | 规则与资源 | 在 `backend/app/resources/status_check/allowed.json` 保存非敏感规则，如 `["已完成","已归档"]`。在 `backend/app/domain/status_check.py` 通过 `from app.core.config import APP_DIR` 引入应用目录，读取 `APP_DIR / "resources/status_check/allowed.json"` 并校验内容。使用小写 `.yaml` 或 `.yml` 文件时，用 `yaml.safe_load` 显式加载。凭据使用环境配置。 |
 | 后端注册 | 在 `backend/app/` 下完成 `schemas/status_check.py`、`prompts/status_check.md`、`agents/status_check.py` 和 `infrastructure/local.py` 中的本地模型。按[后端规范](../backend/AGENTS.md)把工厂、本地模型、请求类型及说明注册为 `AgentSpec`。 |
 | 调试台 | 在 `frontend/src/features/status_check/` 建立 `contract.ts` 和 `index.tsx`，默认导出 `defineAgent(...)`，设置示例“已完成”。结果组件应分别显示“允许归档”和“暂不可归档”，不能把 `false` 当成无结果。 |
 | 交付资源 | 使用独立文案和图标时，核对业务包内的 `labels.json`、`icon.svg` 等[前端资源](../frontend/README.md#业务资源)已提交，且在副本和容器页面中可用。[测试数据](../tests/README.md#测试数据交付)只放在三处测试目录。 |
-| 短输出 | 在 [SAMPLES](../tests/integration/smoke.py) 加入 `"status_check": Sample("已完成", {"ok": True})`，同步 [React 联调](../frontend/tests/Workbench.live.test.tsx)和下方页面正反例。短 JSON 允许只有一个文本分片。核对开始、完成事件和完整 JSON，空结果、截断或与 HTTP 不一致均失败。长样例仍保留多分片断言。 |
+| 短输出 | 在 [SAMPLES](../tests/integration/smoke.py) 加入 `"status_check": Sample("已完成", {"ok": True})`，补齐下方页面正反例。[React 联调](../frontend/tests/Workbench.live.test.tsx)自动运行首条样例。短 JSON 可以只有一个分片，仍须核对开始、完成事件和完整 JSON。长样例保留多分片断言。 |
 | 自定义地址 | 优先使用 `/api/status_check` 和 `/api/status_check/agui`。若改为 `/business/review` 和 `/business/review/agui`，按[代理配置表](../frontend/README.md#自定义接口代理)同步 `AgentSpec`、`endpoints`、`agentProxyPrefixes` 和 `Sample`，重启两端并经 Vite 和容器分别验收。 |
 
 ### 页面正反例

@@ -227,6 +227,7 @@ class PlatformTest(unittest.TestCase):
                     continue
                 self.assertEqual(status, 1)
                 command = run.call_args.args[0]
+                self.assertIn("--no-file-parallelism", command)
                 self.assertIn("tests/Workbench.live.test.tsx", command)
                 self.assertEqual("tests/Workbench.deployed.test.ts" in command, bool(flags))
                 self.assertEqual(run.call_args.kwargs["env"]["AGENT_TEST_PORT"], "8177")

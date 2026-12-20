@@ -192,7 +192,9 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 业务 ID 以小写英文字母开头，后续使用小写字母或数字，单词间用单个下划线分隔。例如 `data_review` 对应后端模块 `agents/data_review.py`、提示词 `prompts/data_review.md` 和前端入口 `features/data_review/index.tsx`。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。独立服务名可使用短横线，例如 `data-review`。
 
-新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。在 `frontend/src/features/<id>/index.tsx` 中使用 `export default defineAgent(...)`，调试台会自动注册。每个 ID 都要提供[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。新业务优先使用 `/api/<id>` 和 `/api/<id>/agui`，其他路径需同步[自定义接口代理](frontend/README.md#自定义接口代理)。
+1. 用[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。
+2. 在 `frontend/src/features/<id>/index.tsx` 默认导出 `defineAgent(...)`，调试台自动注册。接口默认使用 `/api/<id>` 和 `/api/<id>/agui`。自定义同源路径时同步[代理配置](frontend/README.md#自定义接口代理)。
+3. 补齐[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。首条页面样例使用 Agent 默认输入，供 React 联调和浏览器验收复用。
 
 ### 开发与验收
 

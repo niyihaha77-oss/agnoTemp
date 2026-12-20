@@ -92,6 +92,38 @@ def test_ambiguous_registrations_fail_at_startup(
         create_app(settings)
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"json_path": ""},
+        {"json_path": "/home"},
+        {"json_path": "/home/review"},
+        {"json_path": "/health"},
+        {"json_path": "/api/health"},
+        {"json_path": "/api/../home/review"},
+        {"json_path": "/business/review?source=app"},
+        {"agui_prefix": "/home"},
+        {"agui_prefix": "business/review"},
+        {"agui_prefix": "/business/review/"},
+        {"agui_prefix": "//other.example"},
+    ],
+)
+def test_unusable_routes_are_rejected(settings, monkeypatch, registration, changes):
+    _, spec = registration
+    monkeypatch.setattr(registry, "AGENTS", (replace(spec, **changes),))
+    with pytest.raises(ValueError, match="Agent 路由"):
+        registry.build_registry(settings)
+
+
+def test_custom_routes_allow_distinct_prefixes(settings, monkeypatch, registration):
+    _, spec = registration
+    custom = replace(spec, json_path="/homework/review", agui_prefix="/business/v1.1")
+    monkeypatch.setattr(registry, "AGENTS", (custom,))
+    paths = create_app(settings).openapi()["paths"]
+    assert "post" in paths["/homework/review"]
+    assert "post" in paths["/business/v1.1/agui"]
+
+
 def test_inconsistent_stream_id_is_rejected(settings, monkeypatch, registration):
     agent_id, spec = registration
 

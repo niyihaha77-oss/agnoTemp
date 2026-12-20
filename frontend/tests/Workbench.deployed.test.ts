@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { agents } from '../src/features/agents'
 import type { AgentFeature } from '../src/features/defineAgent'
 import { localService } from './liveService'
-import { previewCases, type PreviewCase } from './previewCases'
+import { casesFor, type PreviewCase } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
 
@@ -40,7 +40,7 @@ async function runCase(page: Page, base: string, agent: AgentFeature, sample: Pr
       expected = JSON.parse(agent.decode(await response.json()).json)
       expect(expected, label).toMatchObject(sample.expected)
     }
-    await output.getByText('已完成', { exact: true }).waitFor()
+    await output.locator('.run-meta').getByText('已完成', { exact: true }).waitFor()
     await output.getByRole('tab', { name: '结果预览', selected: true }).waitFor()
     const preview = (await output.locator('.output-body').innerText()).trim()
     expect(preview, label).not.toBe('')
@@ -70,9 +70,14 @@ it.runIf(port)('从部署页面逐个运行 Agent 并核对 HTTP 与 AG-UI 展�
     expect(entry?.ok()).toBe(true)
     await page.getByText(/本地模型/).waitFor()
     expect(await page.locator('.agent-switch input[type=radio]').count()).toBe(agents.length)
+    const viewport = page.viewportSize()
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    }
+    if (viewport) await page.setViewportSize(viewport)
     for (const agent of agents) {
-      const cases = previewCases.get(agent.id)
-      if (!cases?.length) throw new Error(`${agent.id} 缺少页面验收样例，请更新 tests/previewCases.ts`)
+      const cases = casesFor(agent.id)
       await page.locator('.agent-switch').getByText(agent.name, { exact: true }).click()
       const input = page.getByLabel(agent.inputLabel, { exact: true })
       expect(await input.inputValue()).toBe(agent.example)

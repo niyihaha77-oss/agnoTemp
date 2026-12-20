@@ -76,7 +76,8 @@ describe('Agent 调试台', () => {
 
   it('ID 与对象原型属性同名时仍能读写独立草稿', async () => {
     request.mockResolvedValueOnce(Response.json(health))
-    agents.push({
+    // 隔离额外业务包，真实项目也可能已经注册 constructor。
+    const others = agents.splice(1, agents.length - 1, {
       ...agents[0], id: 'constructor', name: '构造分析', inputLabel: '构造内容', example: '初始内容',
       endpoints: { json: '/api/constructor', stream: '/api/constructor/agui' },
     })
@@ -90,7 +91,7 @@ describe('Agent 调试台', () => {
       await user.click(screen.getByText('构造分析'))
       expect(screen.getByDisplayValue('独立草稿')).toBeTruthy()
     } finally {
-      agents.pop()
+      agents.splice(1, 1, ...others)
     }
   })
 

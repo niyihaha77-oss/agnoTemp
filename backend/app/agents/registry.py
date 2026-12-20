@@ -14,7 +14,7 @@ from app.schemas.common import TextRequest
 from app.schemas.triage import TriageRequest
 
 from .brief import build_brief_agent
-from .factory import validate_agent_id
+from .factory import validate_agent_id, validate_agent_route
 from .triage import build_triage_agent
 
 
@@ -61,7 +61,7 @@ class RegisteredAgent:
 def build_registry(settings: Settings) -> list[RegisteredAgent]:
     result = []
     ids = set()
-    routes = {"/api/health"}
+    routes = set()
     for spec in AGENTS:
         model = build_model(settings, spec.local_type)
         agent = spec.factory(model)
@@ -76,9 +76,10 @@ def build_registry(settings: Settings) -> list[RegisteredAgent]:
         if streaming.id != agent.id or streaming.output_schema is not schema:
             raise ValueError(f"{agent.id} 的普通与流式 Agent 必须使用相同的 ID 和输出类型")
         path = f"/api/{agent.id}"
-        json_path = spec.json_path or path
+        json_path = path if spec.json_path is None else spec.json_path
         prefix = path if spec.agui_prefix is None else spec.agui_prefix
         for route in (json_path, f"{prefix}/agui", f"{prefix}/status"):
+            validate_agent_route(route)
             if route in routes:
                 raise ValueError(f"重复的 Agent 路由 · {route}")
             routes.add(route)
