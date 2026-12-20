@@ -18,6 +18,17 @@ LOCAL_ONLY = (
     "services/agent-data-review-service/.github/workflows/boundaries.yml",
     "services/tmp-export/agent-data-review-service/README.md",
     "cache/download.bin",
+    "build/output.bin",
+    "dist/release.sha256",
+    "logs/server.txt",
+    "pids/server.pid",
+    "output/result.json",
+    "coverage/index.html",
+    "backend/build/lib/app.py",
+    "backend/dist/package.whl",
+    "backend/htmlcov/index.html",
+    "frontend/dist/index.html",
+    "frontend/coverage/index.html",
 )
 
 
@@ -99,6 +110,15 @@ class TemplateTest(unittest.TestCase):
                 "frontend/src/output_lora/view.ts",
                 "frontend/src/unsloth_compiled_cache/info.ts",
             ]
+            for name in ("output", "logs", "pids", "build", "dist", "coverage", "htmlcov"):
+                paths.extend(
+                    (
+                        f"backend/app/agents/{name}.py",
+                        f"backend/app/domain/{name}/rules.py",
+                        f"frontend/src/features/{name}/index.tsx",
+                        f"frontend/src/features/{name}/contract.ts",
+                    )
+                )
             # 只验证项目的规则，避免开发机的全局忽略清单影响结果。
             result = subprocess.run(
                 ["git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "--", *paths],
@@ -143,6 +163,7 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/agents/factory.py",
                 "backend/app/agents/registry.py",
                 "backend/app/domain/triage_rules.py",
+                "backend/app/resources/agent_id.json",
                 "backend/app/resources/triage.json",
                 "backend/app/config/prod.env.example",
                 "frontend/src/features/triage/index.tsx",

@@ -37,6 +37,10 @@ cd ..
 
 ## 2. 先写清输入、输出与验收标准
 
+本例选用业务 ID `summary`。开发自己的 Agent 时，先按[命名规则](../README.md#agent-id)确定 ID。以 `data_review` 为例，模块、工厂、提示词和前端目录分别是 `agents/data_review.py`、`build_data_review_agent`、`prompts/data_review.md`、`features/data_review/`，默认接口为 `/api/data_review` 和 `/api/data_review/agui`。
+
+[共享规则](../backend/app/resources/agent_id.json)中的 `reservedNames` 排除 Python 关键字、Windows 设备名、已有公共模块与固定路由等名称。`reservedParts` 排除用下划线分隔的测试标记。例如 `class`、`con`、`review_test` 都会被拒绝。后端加载提示词前和前端注册业务包时都会校验。
+
 输入第一行是标题，后续每行是一个要点。以下是本地模型的固定验收样例。
 
 ```text
@@ -218,7 +222,7 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 uv run --python 3.13 python -m tests check tests.integration.test_smoke
 ```
 
-两份补丁合计 13 个文件，其中 5 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。
+两份补丁合计 13 个文件，其中 5 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。确认 `frontend/src/features/summary/` 下的 `index.tsx` 和 `contract.ts` 都在清单中。若缺失，用 `git check-ignore -v --no-index -- frontend/src/features/summary/index.tsx` 定位忽略规则。未匹配时无输出，退出码为 1。即使业务 ID 是 `dist`，也应保留业务包，只忽略实际构建目录 `frontend/dist/`。
 
 ```sh
 cd backend

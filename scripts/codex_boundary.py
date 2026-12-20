@@ -13,6 +13,7 @@ else:
 HEADER = re.compile(r"^\*\*\* (Add File|Update File|Delete File|Move to): (.+)$")
 # 只解析字面量目标，绝不运行传入的命令，也不将命令或代码写入日志。
 ARG = r"""(?:"[^"\r\n]+"|'[^'\r\n]+'|[^\s|;()<>,"']+)"""
+GIT_APPLY = re.compile(r"\bgit(?:\.exe)?[ \t]+apply[ \t]+([^\r\n;|&]+)", re.I)
 WRITE = re.compile(
     rf"(?:\b(?:Set-Content|Add-Content|Out-File|New-Item|tee|touch)\s+"
     rf"(?:(?:-LiteralPath|-Path|-FilePath|-a)\s+)?|>>?\s*|"
@@ -51,24 +52,23 @@ def patch_problems(cwd: Path, command: str) -> list[str]:
     target = source = ""
     updating = False
     added = []
-    removed_targets = set()
+    removed = set()
 
     def inspect():
-        if target and (added or source or removed_targets):
-            name = relative(cwd, target)
-            content = "\n".join(added)
-            if updating and not source and name and policy.is_exercise_patch(name):
-                # 局部修改通常不重复补丁的目标行。保留未删除的目标，再检查新增内容。
-                current = (policy.ROOT / name).read_text(encoding="utf-8-sig")
-                kept = [
-                    line
-                    for line in current.splitlines()
-                    if line.startswith("+++ ") and line not in removed_targets
-                ]
-                content = "\n".join(kept + added)
-            problem = inspect_write(cwd, target, content, source)
-            if problem:
-                problems.append(problem)
+        if not target:
+            return
+        name = relative(cwd, target)
+        if updating and not source and name and policy.is_exercise_patch(name):
+            # 局部编辑没有完整的差异块。合并新旧文件头，包括无正文的移动与复制。
+            current = (policy.ROOT / name).read_text(encoding="utf-8-sig")
+            kept = [line for line in current.splitlines() if line not in removed]
+            problem = policy.exercise_problem(name, "\n".join(kept + added), partial=True)
+        elif added or source or not updating:
+            problem = inspect_write(cwd, target, "\n".join(added) + "\n", source)
+        else:
+            return
+        if problem:
+            problems.append(problem)
 
     for line in command.splitlines():
         if header := HEADER.match(line):
@@ -80,11 +80,11 @@ def patch_problems(cwd: Path, command: str) -> list[str]:
             target = "" if operation == "Delete File" else name
             updating = operation == "Update File"
             source, added = "", []
-            removed_targets.clear()
+            removed.clear()
         elif target and line.startswith("+"):
             added.append(line[1:])
-        elif target and line.startswith("-+++ "):
-            removed_targets.add(line[1:])
+        elif target and line.startswith("-"):
+            removed.add(line[1:])
     inspect()
     return problems
 
@@ -93,6 +93,24 @@ def shell_problems(cwd: Path, command: str) -> list[str]:
     if "*** Begin Patch" in command:
         return patch_problems(cwd, command)
     problems = []
+    for apply in GIT_APPLY.finditer(command):
+        args = [arg.strip("\"'") for arg in re.findall(ARG, apply[1])]
+        if "--apply" not in args and {"--check", "--stat", "--numstat", "--summary"}.intersection(
+            args
+        ):
+            continue
+        for arg in args:
+            if not arg.endswith("01-tests.patch"):
+                continue
+            name = relative(cwd, arg)
+            if not name or not policy.is_exercise_patch(name):
+                continue
+            if any(opt.startswith(("--directory", "-p", "--unsafe-paths")) for opt in args):
+                problems.append(f"{name} · 无法按原路径检查，请使用默认 git apply 参数")
+                continue
+            text = (policy.ROOT / name).read_text(encoding="utf-8-sig")
+            if problem := policy.exercise_problem(name, text):
+                problems.append(problem)
     for transfer in TRANSFER.finditer(command):
         if problem := inspect_write(cwd, transfer["path"], "", transfer["src"]):
             problems.append(problem)

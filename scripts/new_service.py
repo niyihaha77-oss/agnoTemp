@@ -39,6 +39,7 @@ FILES = (
     "backend/app/**/*.py",
     "backend/app/config/*.env.example",
     "backend/app/resources/application*.yml",
+    "backend/app/resources/agent_id.json",
     "backend/app/resources/triage.json",
     "backend/app/prompts/**/*.md",
     "backend/tests/**/*.py",

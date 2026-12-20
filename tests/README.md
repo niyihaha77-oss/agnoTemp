@@ -30,7 +30,7 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 ### 本机平台验收
 
-按[快速启动](../README.md)启动免令牌的 `local` 服务。以下命令使用本机 7777 端口，其他端口加 `--port`。`smoke` 只依赖 Python 标准库。`platform` 包含相同的冒烟检查，再调用 [React 联调用例](../frontend/tests/Workbench.live.test.tsx)，运行前需在 `frontend/` 完成 `npm ci`。
+按[快速启动](../README.md)启动免令牌的 `local` 服务。以下命令使用本机 7777 端口，其他端口加 `--port`。启动前的边界检查使用 Git 解析练习补丁，`smoke` 的 HTTP 检查只使用 Python 标准库。`platform` 包含相同的冒烟检查，再调用 [React 联调用例](../frontend/tests/Workbench.live.test.tsx)，运行前需在 `frontend/` 完成 `npm ci`。
 
 ```sh
 uv run --python 3.13 python -m tests smoke --check-page
@@ -44,6 +44,10 @@ uv run --python 3.13 python -m tests platform --check-page
 冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、分片不完整和 JSON 内容不一致。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。
 
 ## 越界确认
+
+维护 `examples/<主题>/01-tests.patch` 时，使用带 `diff --git a/… b/…` 文件头的 Git 补丁。新增、修改、删除、重命名和复制均限于三处测试目录。即使文件内容未变，也要核对移动和复制的来源与目标。路径使用正斜线，避免空格和需要 Git 转义的名称。
+
+写入前检查会合并局部编辑涉及的新旧路径。Codex 钩子识别直接指定测试补丁路径的 `git apply` 命令。使用默认路径参数，改写目标目录时需重新确认。工作区和暂存区检查使用 `git apply --numstat -z` 只读解析完整补丁，不会应用变更。Git 不可用、文件头不完整或路径无法识别时按越界处理。
 
 1. **写入前**，团队成员和 Harness 先确认目的目录。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
 2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `npm run dev`、`npm test`、`npm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run --python 3.13 python scripts/check_boundaries.py`。

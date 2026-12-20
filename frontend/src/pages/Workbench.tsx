@@ -18,11 +18,11 @@ export function Workbench() {
   const { connection, retry } = useHealth()
   const { run, start, cancel, reset } = useAgentRun()
   const [agent, setAgent] = useState<(typeof agents)[number]>(agents[0])
-  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [drafts, setDrafts] = useState(() => new Map<string, string>())
   const [mode, setMode] = useState<Mode>('stream')
   const [token, setToken] = useState('')
   const [tab, setTab] = useState('preview')
-  const text = drafts[agent.id] ?? agent.example
+  const text = drafts.get(agent.id) ?? agent.example
   const running = run.status === 'running'
   const auth = connection.state === 'ready' && connection.health.auth_required
   const length = Array.from(text).length
@@ -35,7 +35,7 @@ export function Workbench() {
   }
 
   function edit(value: string) {
-    setDrafts((prev) => ({ ...prev, [agent.id]: value }))
+    setDrafts((prev) => new Map(prev).set(agent.id, value))
     if (run.status !== 'idle') clearOutput()
   }
 

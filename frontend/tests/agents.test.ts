@@ -3,9 +3,9 @@ import { z } from 'zod'
 import { agents } from '../src/features/agents'
 import { defineAgent } from '../src/features/defineAgent'
 
-it('新增业务包按 ID 获得 JSON 和流式地址', () => {
-  const feature = defineAgent({
-    id: 'minutes',
+function minutes(id: string) {
+  return defineAgent({
+    id,
     name: '纪要',
     description: '生成纪要',
     icon: null,
@@ -15,7 +15,23 @@ it('新增业务包按 ID 获得 JSON 和流式地址', () => {
     schema: z.strictObject({ title: z.string() }),
     Result: () => null,
   })
+}
+
+it('新增业务包按 ID 获得 JSON 和流式地址', () => {
+  const feature = minutes('minutes')
   expect(feature.endpoints).toEqual({ json: '/api/minutes', stream: '/api/minutes/agui' })
+})
+
+it('Agent ID 必须可用作后端模块名和前端业务目录名', () => {
+  for (const id of ['summary', 'data_review', 'review_v2', 'output', 'dist', 'constructor']) {
+    expect(minutes(id).endpoints.json).toBe('/api/' + id)
+  }
+  for (const id of [
+    'data-review', 'Review', '2review', 'a__b', 'a_', 'class', 'con', 'com1', 'node_modules',
+    'factory', 'health', 'review_test', 'test_report', 'summary\n', '../private', '__proto__',
+  ]) {
+    expect(() => minutes(id), id).toThrow(/Agent ID/)
+  }
 })
 
 it('调试台保留默认顺序和已有接口，收录每一个业务目录', () => {

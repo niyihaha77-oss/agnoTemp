@@ -133,21 +133,69 @@ def misplaced(name: str) -> bool:
     )
 
 
+def exercise_problem(name: str, text: str, *, partial: bool = False) -> str | None:
+    """练习只接受标准 Git 补丁。写入前的局部编辑只有文件头，完整文件还要核对 Git 的解析。"""
+    problem = f"{name} · 练习测试补丁的路径必须在三处测试目录中"
+    paths = []
+    sections = targets = 0
+    for line in text.splitlines():
+        if line.startswith("diff "):
+            pair = re.fullmatch(r"diff --git a/(\S+) b/(\S+)", line)
+            if not pair:
+                return f"{name} · 无法识别练习补丁的文件头"
+            sections += 1
+            paths.extend(pair.groups())
+        elif line.startswith(("--- ", "+++ ")):
+            path = line[4:]
+            targets += line.startswith("+++ ")
+            if path == "/dev/null":
+                continue
+            if not path.startswith("a/" if line.startswith("--- ") else "b/"):
+                return f"{problem} · {path}"
+            paths.append(path[2:])
+        elif line.startswith(("rename ", "copy ")):
+            transfer = re.fullmatch(r"(?:rename|copy) (from|to) (\S+)", line)
+            if not transfer:
+                return f"{name} · 无法识别练习补丁的移动或复制路径"
+            targets += transfer[1] == "to"
+            paths.append(transfer[2])
+
+    if partial:
+        if not sections or targets < sections:
+            return f"{name} · 缺少练习补丁目标"
+    else:
+        # --numstat 只解析，不应用。显式指定仓库，避免嵌套服务被上层仓库过滤。
+        try:
+            result = subprocess.run(
+                ["git", "--git-dir=.git", "apply", "--numstat", "-z", "-"],
+                cwd=ROOT,
+                input=text.encode("utf-8"),
+                capture_output=True,
+                timeout=10,
+            )
+            records = result.stdout.decode("utf-8").split("\0")[:-1]
+        except (OSError, UnicodeError, subprocess.TimeoutExpired):
+            return f"{name} · 无法用 Git 读取练习补丁，请检查 Git 和文件编码"
+        if result.returncode or not sections or len(records) != sections:
+            return f"{name} · 无法完整识别练习补丁的所有目标"
+        paths.extend(record.split("\t", 2)[-1] for record in records)
+
+    for path in paths:
+        if (
+            not path.startswith(TEST_ROOTS)
+            or "\\" in path
+            or ":" in path
+            or any(not part or part.endswith((".", " ")) for part in path.split("/"))
+        ):
+            return f"{problem} · {path}"
+    return None
+
+
 def violation(name: str, text: str) -> str | None:
     if not candidate(name):
         return None
     if is_exercise_patch(name):
-        # 练习材料按补丁实际写入路径检查，拒绝无目标、跨目录或无法识别的路径。
-        targets = re.findall(r"^\+\+\+ (.+)$", text, re.M)
-        if not targets or any(
-            not path.startswith("b/")
-            or not path[2:].startswith(TEST_ROOTS)
-            or ".." in PurePosixPath(path).parts
-            or "\\" in path
-            for path in targets
-        ):
-            return f"{name} · 练习测试补丁的目标必须在三处测试目录中"
-        return None
+        return exercise_problem(name, text)
     if misplaced(name):
         return f"{name} · 测试文件或测试目录位置错误"
     path = PurePosixPath(project_path(name).lower())
@@ -204,7 +252,7 @@ def workspace(root: Path, scope: str):
         dirs[:] = [
             d
             for d in dirs
-            if (d not in SKIP or (in_source and d in {"build", "dist", "coverage"}))
+            if (d not in SKIP or (in_source and d in {"build", "dist", "coverage", "htmlcov"}))
             and not is_test_root((relative / d).as_posix() + "/")
         ]
         for file in names:

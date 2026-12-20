@@ -4,6 +4,7 @@ from agno.run.base import RunStatus
 from pydantic import ValidationError
 
 from app.agents.brief import build_brief_agent
+from app.agents.factory import validate_agent_id
 from app.agents.streaming import ValidatedStreamAgent
 from app.agents.triage import build_triage_agent
 from app.core.config import APP_DIR
@@ -36,6 +37,29 @@ def test_factory_modes_share_contract_and_prompt(factory, local, agent_id, schem
     assert normal.instructions == stream.instructions
     prompt = (APP_DIR / "prompts" / f"{agent_id}.md").read_text(encoding="utf-8")
     assert normal.instructions.startswith(prompt.strip())
+
+
+def test_agent_ids_match_source_packages_and_portable_filenames():
+    for agent_id in ("summary", "data_review", "review_v2", "output", "dist", "constructor"):
+        validate_agent_id(agent_id)
+    for agent_id in (
+        "data-review",
+        "Review",
+        "2review",
+        "a__b",
+        "a_",
+        "class",
+        "con",
+        "com1",
+        "node_modules",
+        "factory",
+        "health",
+        "review_test",
+        "test_report",
+        "summary\n",
+    ):
+        with pytest.raises(ValueError, match="Agent ID"):
+            validate_agent_id(agent_id)
 
 
 def test_factory_rejects_non_id_before_loading_a_prompt():

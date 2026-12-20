@@ -7,6 +7,7 @@ import subprocess
 import sys
 import unittest
 from contextlib import redirect_stderr
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import check_boundaries as policy
@@ -25,6 +26,13 @@ def event(command, tool="apply_patch"):
 PROPOSAL = (
     "*** Begin Patch\n*** Update File: backend/app/entry.py\n@@\n+import pytest\n*** End Patch"
 )
+
+
+def transfer_patch(action, source, target):
+    return (
+        f"diff --git a/{source} b/{target}\nsimilarity index 100%\n"
+        f"{action} from {source}\n{action} to {target}\n"
+    )
 
 
 class SourceTest(unittest.TestCase):
@@ -52,6 +60,38 @@ class SourceTest(unittest.TestCase):
             with self.subTest(target=target):
                 self.assertIsNotNone(policy.violation(name, patch_text + f"+++ b/{target}\n"))
         self.assertIsNotNone(policy.violation(name, "no targets"))
+
+    def test_exercise_checks_every_transfer_even_without_a_content_hunk(self):
+        name = "examples/summary/01-tests.patch"
+        valid = (policy.ROOT / name).read_text(encoding="utf-8")
+        for action in ("rename", "copy"):
+            source = "backend/tests/inputs.py"
+            inside = transfer_patch(action, source, "tests/integration/inputs.py")
+            self.assertIsNone(policy.violation(name, inside))
+            self.assertIsNone(policy.violation(name, valid + inside))
+            for target in ("backend/app/inputs.py", "frontend/src/id.ts", "tests/../app.py"):
+                with self.subTest(action=action, target=target):
+                    mixed = valid + transfer_patch(action, source, target)
+                    self.assertIsNotNone(policy.violation(name, mixed))
+        # 重命名也会移除原位置的文件，不能从正式目录移走业务代码。
+        move = transfer_patch("rename", "backend/app/data.py", "backend/tests/data.py")
+        self.assertIsNotNone(policy.violation(name, valid + move))
+
+    def test_exercise_cannot_hide_unreadable_or_mode_only_sections(self):
+        name = "examples/triage/01-tests.patch"
+        valid = (policy.ROOT / name).read_text(encoding="utf-8")
+        for extra in (
+            "diff --git a/backend/app/main.py b/backend/app/main.py\nold mode 100644\nnew mode 100755\n",
+            "diff --git a/tests/a b/tests/a\nrename from tests/a\n",
+            "diff --git a/tests/a b/tests/a\n",
+            "diff --git unknown\n",
+            "copy to tests/..\\frontend/src/one.ts\n",
+            "rename to /dev/null\n",
+        ):
+            with self.subTest(extra=extra):
+                self.assertIsNotNone(policy.violation(name, valid + extra))
+        with patch.object(subprocess, "run", side_effect=FileNotFoundError):
+            self.assertIsNotNone(policy.violation(name, valid))
 
     def test_test_data_names_are_checked_before_writes_and_on_disk(self):
         for name in (
@@ -171,6 +211,17 @@ class SourceTest(unittest.TestCase):
         self.assertIn("frontend/tests/dom.ts", problems[0])
         self.assertIn("frontend/src/layout.ts", problems[0])
 
+    def test_staged_exercise_reports_the_cross_boundary_destination(self):
+        name = "examples/triage/01-tests.patch"
+        blob = (policy.ROOT / name).read_bytes() + transfer_patch(
+            "copy", "frontend/tests/dom.ts", "frontend/src/layout.ts"
+        ).encode()
+        with patch.object(subprocess, "check_output", side_effect=[f"M\0{name}\0".encode(), blob]):
+            problems = policy.scan(index=True)
+        self.assertEqual(len(problems), 1)
+        self.assertIn(name, problems[0])
+        self.assertIn("frontend/src/layout.ts", problems[0])
+
     def test_moving_unmarked_test_data_is_checked_before_extension_filter(self):
         changed = b"R100\0frontend/tests/data.json\0frontend/src/data.json\0"
         with patch.object(subprocess, "check_output", return_value=changed):
@@ -193,6 +244,20 @@ class ConfirmationTest(unittest.TestCase):
         self.assertIn("backend/app/entry.py", prompt.call_args.args[0])
         self.assertEqual(output["permissionDecision"], "deny")
         self.assertIn("backend/app/entry.py", output["permissionDecisionReason"])
+
+    def test_exercise_move_requires_confirmation_for_each_write(self):
+        move = transfer_patch("rename", "tests/notes.py", "backend/app/notes.py")
+        command = (
+            "*** Begin Patch\n*** Update File: examples/summary/01-tests.patch\n@@\n"
+            + "".join("+" + line for line in move.splitlines(keepends=True))
+            + "*** End Patch"
+        )
+        with patch.object(policy, "dialog", side_effect=[True, False]) as prompt:
+            self.assertEqual(hook.decision(event(command)), {})
+            second = hook.decision(event(command))["hookSpecificOutput"]
+        self.assertEqual(second["permissionDecision"], "deny")
+        self.assertEqual(prompt.call_count, 2)
+        self.assertIn("backend/app/notes.py", prompt.call_args.args[0])
 
     def test_headless_or_ci_cannot_approve(self):
         with patch.object(policy, "dialog") as prompt:
@@ -232,6 +297,35 @@ class ConfirmationTest(unittest.TestCase):
 
 
 class PreToolUseTest(unittest.TestCase):
+    def test_git_apply_checks_exercise_content_before_writing(self):
+        name = "examples/triage/01-tests.patch"
+        valid = (policy.ROOT / name).read_text(encoding="utf-8")
+        command = f"git apply '{name}'"
+        self.assertEqual(hook.shell_problems(policy.ROOT, command), [])
+        self.assertTrue(
+            hook.shell_problems(policy.ROOT, f"git apply --directory=backend/app {name}")
+        )
+        mixed = valid + transfer_patch("rename", "tests/input.py", "backend/app/input.py")
+        with patch.object(Path, "read_text", return_value=mixed):
+            problems = hook.shell_problems(policy.ROOT, command)
+            self.assertEqual(len(problems), 1)
+            self.assertIn("backend/app/input.py", problems[0])
+            self.assertEqual(hook.shell_problems(policy.ROOT, f"git apply --check {name}"), [])
+            reverse = f"git apply -R examples/triage/02-implementation.patch {name}"
+            self.assertTrue(hook.shell_problems(policy.ROOT, reverse))
+
+    def test_partial_exercise_checks_new_transfer_headers_before_writing(self):
+        begin = "*** Begin Patch\n*** Update File: examples/triage/01-tests.patch\n@@\n"
+        for action in ("rename", "copy"):
+            for dest, blocked in (("tests/input.py", False), ("backend/app/input.py", True)):
+                change = transfer_patch(action, "backend/tests/input.py", dest)
+                lines = "".join("+" + line for line in change.splitlines(keepends=True))
+                with self.subTest(action=action, dest=dest):
+                    problems = hook.patch_problems(policy.ROOT, begin + lines + "*** End Patch")
+                    self.assertEqual(bool(problems), blocked)
+                    if blocked:
+                        self.assertIn(dest, problems[0])
+
     def test_partial_exercise_edits_preserve_and_recheck_patch_targets(self):
         begin = "*** Begin Patch\n*** Update File: examples/triage/01-tests.patch\n@@\n"
         end = "\n*** End Patch"

@@ -25,10 +25,20 @@ __pycache__/
 .mypy_cache/
 .coverage
 .coverage.*
-htmlcov/
 coverage.xml
-build/
-dist/
+
+# Scope generated directories to project roots. Source packages may share these names.
+/htmlcov/
+/backend/htmlcov/
+/build/
+/backend/build/
+/frontend/build/
+/dist/
+/backend/dist/
+/frontend/dist/
+/coverage/
+/backend/coverage/
+/frontend/coverage/
 
 # Local artifacts
 /services/
@@ -39,12 +49,17 @@ dist/
 *.db-*
 *.sqlite*
 *.log
-logs/
-pids/
-output/
+/logs/
+/backend/logs/
+/frontend/logs/
+/pids/
+/backend/pids/
+/frontend/pids/
+/output/
+/backend/output/
+/frontend/output/
 /cache/
 node_modules/
-coverage/
 *.tsbuildinfo
 .vite/
 *.bundle

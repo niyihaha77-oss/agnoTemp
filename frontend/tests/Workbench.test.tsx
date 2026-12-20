@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installLayoutMocks } from './dom'
 import { App } from '../src/app/App'
+import { agents } from '../src/features/agents'
 
 const ticket = {
   category: '账号访问', team: '身份与权限组', priority: 'P1',
@@ -71,6 +72,26 @@ describe('Agent 调试台', () => {
     await user.click(screen.getByText('工单分诊'))
     expect((screen.getByLabelText('工单内容') as HTMLTextAreaElement).value).toBe('用户报障')
     expect(screen.queryByText('发会议纪要')).toBeNull()
+  })
+
+  it('ID 与对象原型属性同名时仍能读写独立草稿', async () => {
+    request.mockResolvedValueOnce(Response.json(health))
+    agents.push({
+      ...agents[0], id: 'constructor', name: '构造分析', inputLabel: '构造内容', example: '初始内容',
+      endpoints: { json: '/api/constructor', stream: '/api/constructor/agui' },
+    })
+    try {
+      const user = await setup()
+      await user.click(screen.getByText('构造分析'))
+      expect(screen.getByDisplayValue('初始内容')).toBeTruthy()
+      fireEvent.change(screen.getByLabelText('构造内容'), { target: { value: '独立草稿' } })
+      await user.click(screen.getByText('工单分诊'))
+      expect(screen.queryByDisplayValue('独立草稿')).toBeNull()
+      await user.click(screen.getByText('构造分析'))
+      expect(screen.getByDisplayValue('独立草稿')).toBeTruthy()
+    } finally {
+      agents.pop()
+    }
   })
 
   it('只在请求头携带服务令牌，401 不展示上游错误正文', async () => {

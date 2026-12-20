@@ -14,7 +14,7 @@
 
 1. 查看 `git status --short` 和目标文件的现有改动。写清用户场景、输入、成功与失败示例、受影响入口。保留他人工作。
 2. 在根目录运行 `uv run --python 3.13 python scripts/check_env.py` 预检开发工具，容器验收时加 `--require-docker`。常规业务在当前服务中按 Agent 分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。根目录的 `services/` 与 `cache/` 仅用于本机产物。
-3. 跨端任务先约定 Agent ID、JSON 路由、AG-UI 路由、输入输出字段及错误语义。由一位成员合并配置和锁文件。按可回退的变更安排提交。
+3. 跨端任务先约定 [Agent ID](README.md#agent-id)、JSON 路由、AG-UI 路由、输入输出字段及错误语义。前后端共用 [agent_id.json](backend/app/resources/agent_id.json)。由一位成员合并配置和锁文件。按可回退的变更安排提交。
 4. 新增外部依赖前核对锁定版本和调用方式。Python 或 Agno 升级需单独评估兼容性、流式事件和模型行为，并取得项目负责人确认。
 5. 技术约定以根目录和两端的 AGENTS、README 与可执行测试为准。README 只描述当前项目的配置、接口和使用方法。
 
@@ -27,6 +27,7 @@
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
+- 构建和日志目录按实际产物路径忽略。保留 `frontend/src/features/` 下的 `dist`、`output` 等同名业务包。新增 Agent 后用 `git status --short --untracked-files=all` 核对两端源码、提示词和测试是否齐全。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。
 
 ## 测试隔离与越界确认
@@ -35,7 +36,7 @@
 - 写入、复制、移动、生成、运行、提交和打包前先核对范围。发现要把测试写入正式代码、混用测试配置或已有越界时，立即暂停相关操作。**必须弹窗，用户明确同意后才能执行本次动作。** 弹窗列出目标路径、拟执行动作、违规原因、影响和推荐测试目录。Codex 优先使用 `request_user_input_async` 或宿主等效确认弹窗。没有弹窗能力时保持阻止。
 - 拒绝、关闭、超时、无回复、无交互条件均不得视为同意。不得预选同意、自行点选、记住授权、绕过钩子或更换工具执行同一动作。一次同意只覆盖弹窗列明的路径和操作。优先把测试移回合规目录，修复后复查。用户同意修复某处不等于允许其他越界。
 - 修改优先使用可审阅补丁。按[启用说明](tests/README.md)配置项目级写入前检查和 Git 提交前检查。自动检查未覆盖的工具、外部编辑器和动态生成也受本规范约束。CI 与 Docker 构建阶段遇到越界直接失败，禁止将测试带入运行镜像。
-- 练习按 `examples/<主题>/01-tests.patch` 与 `02-implementation.patch` 分开提交。前者的所有写入目标必须位于三处测试目录。GitHub 在拉取请求和推送到 `main` 时执行[边界检查](.github/workflows/boundaries.yml)。
+- 练习按 `examples/<主题>/01-tests.patch` 与 `02-implementation.patch` 分开提交。测试补丁的增删、修改、重命名和复制均限于三处测试目录，移动和复制需检查来源及目标。无法完整识别路径时按越界处理。GitHub 在拉取请求和推送到 `main` 时执行[边界检查](.github/workflows/boundaries.yml)。
 
 ## 镜像打包
 

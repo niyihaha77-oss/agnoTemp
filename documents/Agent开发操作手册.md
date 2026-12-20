@@ -9,6 +9,8 @@
 
 两条练习分别从干净的 `main` 开始，各自使用同名目录下的两份补丁。只需跑通基线时，阅读本文第 1 至 3 节。
 
+新建 Agent 时先确定[业务 ID](../README.md#agent-id)。例如 `data_review` 可用于 Python 模块与前端目录，`data-review` 可用于生成独立服务。两份练习的 `01-tests.patch` 都只涉及测试目录。自行制作补丁时，按[测试边界说明](../tests/README.md#越界确认)核对移动和复制的两端路径。
+
 [技术规范](../README.md) · [项目文件树](../README.md#项目文件树) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md) · [平台测试](../tests/README.md) · [Docker 打包准则](Docker打包准则.md)
 
 ## 本次验收

@@ -186,7 +186,13 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 
 首次开发可在独立分支完成[文档摘要 Agent](documents/从零开发文档摘要Agent.md)，从定义输出到注册三个接口、接入调试台、容器验收和回退。修改已有 Agent 可参考[工单分诊练习](documents/Agent开发操作手册.md)。两条练习分别从干净的主分支开始。
 
+### Agent ID
+
+业务 ID 以小写英文字母开头，后续使用小写字母或数字，单词间用单个下划线分隔。例如 `data_review` 对应后端模块 `agents/data_review.py`、提示词 `prompts/data_review.md` 和前端入口 `features/data_review/index.tsx`。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。独立服务名可使用短横线，例如 `data-review`。
+
 新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。前端自动加载 `frontend/src/features/<id>/index.tsx` 的默认导出。每个 ID 都要在[平台验收样例](tests/integration/smoke.py)中提供独立预期。
+
+### 开发与验收
 
 扩展工单分类时，在[分诊规则表](backend/app/resources/triage.json)维护分类、处理组、关键词和排查建议。后端和前端构建共用该文件，发布时一起更新。详见[VPN 练习](documents/Agent开发操作手册.md)。
 
@@ -195,7 +201,7 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个�
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |
 | 修改工单分诊 | `backend` | `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py` |
-| 修改 Agent 注册 | `backend` | `uv run --locked pytest -q tests/test_registry.py` |
+| 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
 | 修改调试台入口 | `frontend` | `npm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
 | 修改前端契约和交互 | `frontend` | `npm test -- tests/contracts.test.ts tests/Workbench.test.tsx` |
 | 修改分片处理 | `frontend` | `npm test -- tests/stream.test.ts` |

@@ -1,6 +1,20 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { ZodType } from 'zod'
+import type { AgentIdRules } from '../../vite.config'
 import type { Endpoints } from '../api/protocol'
+
+declare const __AGENT_ID_RULES__: AgentIdRules
+const { pattern, reservedNames, reservedParts } = __AGENT_ID_RULES__
+const idPattern = new RegExp(pattern)
+
+export function validateAgentId(id: string) {
+  if (typeof id !== 'string' || !idPattern.test(id)) {
+    throw new Error(`无效的 Agent ID · ${id}，请使用小写蛇形命名，如 data_review`)
+  }
+  if (reservedNames.includes(id) || id.split('_').some((part) => reservedParts.includes(part))) {
+    throw new Error(`无效的 Agent ID · ${id} 使用了保留名称或测试标记`)
+  }
+}
 
 interface Feature<T> {
   id: string
@@ -18,6 +32,7 @@ interface Feature<T> {
 
 // 保持每个业务组件和对应的 Zod 输出类型绑定，页面只消费校验后的展示结果。
 export function defineAgent<T>({ schema, Result, endpoints, order = 100, ...meta }: Feature<T>) {
+  validateAgentId(meta.id)
   const json = '/api/' + meta.id
   return {
     ...meta,

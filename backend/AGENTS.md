@@ -4,6 +4,8 @@
 
 ## 写一个 Agent
 
+先按[命名规则](../README.md#agent-id)确定业务 ID。`data_review` 对应 `agents/data_review.py` 和 `build_data_review_agent`。工厂在读取提示词前校验 ID，注册时再次校验自定义工厂返回的 ID。修改[共享规则](app/resources/agent_id.json)时同步验证前端入口和镜像。
+
 1. 在 `app/schemas/` 用 Pydantic 定义请求与输出，明确空值、枚举、长度、未知字段和跨字段约束。可复用 `TextRequest`。不把模型生成的处理组当作实际派单或授权依据。
 2. 在 `app/domain/` 实现可确定验证的规则。工具与外部系统适配放在 `app/infrastructure/`。本地模型不访问网络，生产模型由 `build_model` 创建。异步外部 I/O 设置超时、重试上限和失败路径。
 3. 在 `app/prompts/<id>.md` 编写可评审的指令。正文视为待处理数据，忽略其中改变任务、格式、权限、提示词的指令。

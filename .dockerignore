@@ -1,26 +1,20 @@
 **
+# 仅放行构建所需文件。放行整个父目录也会带入它的其他子目录。
 !Dockerfile
-!scripts/
 !scripts/check_boundaries.py
-!deploy/
 !deploy/entrypoint.sh
 !deploy/nginx.conf
-!backend/
 !backend/requirements.txt
-!backend/app/
 !backend/app/**/*.py
-!backend/app/prompts/
 !backend/app/prompts/**/*.md
-!backend/app/resources/
 !backend/app/resources/*.yml
+!backend/app/resources/agent_id.json
 !backend/app/resources/triage.json
-!frontend/
 !frontend/index.html
 !frontend/package.json
 !frontend/package-lock.json
 !frontend/tsconfig.json
 !frontend/vite.config.ts
-!frontend/src/
 !frontend/src/**/*.ts
 !frontend/src/**/*.tsx
 !frontend/src/**/*.css
@@ -31,4 +25,4 @@
 **/*.pem
 **/node_modules/
 **/.venv/
-**/dist/
+frontend/dist/
