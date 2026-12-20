@@ -1,0 +1,13 @@
+services:
+  agent:
+    build: ./zhonghang-service/agent-aaa-service
+    ports:
+      - "127.0.0.1:${AGENT_HTTP_PORT:-7777}:80"
+    env_file:
+      - path: ./zhonghang-service/agent-aaa-service/basic-service/app/config/${SPRING_PROFILES_ACTIVE:-dev}.env
+        required: false
+    environment:
+      SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE:-dev}"
+      AGENT_HOST: 127.0.0.1
+      AGENT_PORT: "7777"
+    stop_grace_period: 12s

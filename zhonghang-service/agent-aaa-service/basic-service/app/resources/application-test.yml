@@ -1,0 +1,3 @@
+model_provider: local
+log_level: WARNING
+model_max_retries: 0
