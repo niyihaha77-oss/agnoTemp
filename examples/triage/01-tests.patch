@@ -37,3 +37,19 @@ diff --git a/frontend/tests/contracts.test.ts b/frontend/tests/contracts.test.ts
    it('简报允许零条行动项，拒绝空白标题或行动项', () => {
      const output = { title: '项目例会', summary: '无后续任务', actions: [] }
      expect(briefSchema.parse(output)).toEqual(output)
+diff --git a/frontend/tests/previewCases.ts b/frontend/tests/previewCases.ts
+--- a/frontend/tests/previewCases.ts
++++ b/frontend/tests/previewCases.ts
+@@ -23,6 +23,12 @@
+   ]],
+   ['triage', [
+     {
++      text: 'VPN 连接失败',
++      expected: { category: '网络连接', priority: 'P2', team: '网络运维组' },
++      visible: ['网络连接', 'P2 · 优先', '网络运维组', '核对 VPN 网关状态与内网连通性，记录报错时间。'],
++      absent: ['P1 · 紧急', 'P3 · 常规'],
++    },
++    {
+       text: '全公司用户无法登录审批系统，提示验证码失效，影响今天的发版。',
+       expected: { category: '账号访问', priority: 'P1', team: '身份与权限组' },
+       visible: ['账号访问', 'P1 · 紧急', '身份与权限组'],

@@ -20,7 +20,7 @@ cd agnoTemp
 <details>
 <summary>从源码目录建立独立 Git 仓库（已克隆项目跳过）</summary>
 
-将完整源码目录（含隐藏文件）放在其他 Git 工作区之外。从源码根目录执行，使用 Git 2.36 及以上版本，并确认已配置提交身份。
+使用 Git 2.36 及以上版本，并确认已配置提交身份。将完整源码目录（含隐藏文件）放在其他 Git 工作区之外。生成的服务副本先按[独立服务初始化](documents/从零开发文档摘要Agent.md#独立服务初始化)迁出，避免在 `services/` 下建库。以下命令从迁出或解压后的源码根目录执行。
 
 ```sh
 git init -b main
@@ -192,7 +192,7 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 业务 ID 以小写英文字母开头，后续使用小写字母或数字，单词间用单个下划线分隔。例如 `data_review` 对应后端模块 `agents/data_review.py`、提示词 `prompts/data_review.md` 和前端入口 `features/data_review/index.tsx`。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。独立服务名可使用短横线，例如 `data-review`。
 
-新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。前端自动加载 `frontend/src/features/<id>/index.tsx` 的默认导出。每个 ID 都要在[平台验收样例](tests/integration/smoke.py)中提供独立预期。
+新增 Agent 时，从[公共工厂](backend/app/agents/factory.py)创建业务实例，在[后端注册表](backend/app/agents/registry.py)增加一条 `AgentSpec` 并指定本地模型。前端自动加载 `frontend/src/features/<id>/index.tsx` 的默认导出。每个 ID 都要提供[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。新业务优先使用 `/api/<id>` 和 `/api/<id>/agui`，其他路径需同步[自定义接口代理](frontend/README.md#自定义接口代理)。
 
 ### 开发与验收
 
@@ -215,7 +215,7 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。服务短名以小写字母开头，可含小写字母、数字和分词用的短横线，最长 40 个字符。生成的 `services/agent-data-review-service/` 包含前后端源码、配置样例、测试、文档和部署文件，重名会中止。
 
-副本以 `agent-data-review-service` 作为 Python 项目名、AgentOS ID、镜像名和 TAR 文件名的主干，npm 包名追加 `-ui`。各业务 Agent 的 ID 保持不变。根目录的 `services/` 和 `cache/` 不进 Git，按副本 README 初始化独立仓库。
+副本以 `agent-data-review-service` 作为 Python 项目名、AgentOS ID、镜像名和 TAR 文件名的主干，npm 包名追加 `-ui`。各业务 Agent 的 ID 保持不变。根目录的 `services/` 和 `cache/` 不进 Git。仅试运行时可直接使用副本。正式开发按[独立服务初始化](documents/从零开发文档摘要Agent.md#独立服务初始化)迁出、建库、安装依赖和部署，后续变更在独立仓库维护。
 
 #### 定向验收
 

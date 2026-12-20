@@ -171,10 +171,11 @@ def service_guide(path: str, text: str, release: dict[str, str], name: str) -> s
     if path == "README.md":
         start = text.index("### 获取源码\n")
         end = text.index("<details>\n", start)
-        setup = """### 获取源码
+        setup = f"""### 获取源码
 
-此目录已包含独立服务的全部源码，可直接启动和构建。首次建库按下方步骤操作。
-已有独立仓库时，使用团队提供的地址克隆并跳过初始化。
+从 `services/{name}/` 生成的副本包含完整源码。仅试运行时可直接启动 Docker。
+独立开发请从[独立服务初始化](documents/从零开发文档摘要Agent.md#独立服务初始化)第 2 步迁出整个目录，保留隐藏文件。
+已迁出时从第 3 步建库。已有独立仓库时直接克隆团队提供的地址，跳过迁出和建库。
 
 """
         text = text[:start] + setup + text[end:]
@@ -309,4 +310,7 @@ if __name__ == "__main__":
         parser.error("目标服务已存在，未覆盖任何文件")
     except ValueError as exc:
         parser.error(str(exc))
-    print(f"已创建 {path}\n进入该目录后运行 docker compose up --build")
+    print(f"已创建 {path}")
+    print("独立开发请先将完整目录复制到其他 Git 工作区之外，再初始化仓库。")
+    print("见副本 README.md 的“独立服务初始化”。")
+    print("仅试运行可在副本中执行 docker compose up --build。")

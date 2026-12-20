@@ -8,7 +8,7 @@
 - React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `npm ci` 复现锁文件。新增依赖同步 `package.json` 和 `package-lock.json`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
 - `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
 - `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，`index.tsx` 使用 `export default defineAgent(...)`。`src/features/agents.ts` 自动发现业务包，目录名和 ID 必须一致。默认地址按 ID 推导，定制地址时与后端注册表、平台验收样例同步。
-- API 地址用同源相对路径。开发期由 `vite.config.ts` 代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
+- API 地址用同源路径，优先使用 `/api/<id>`。其他前缀按[自定义接口代理](README.md#自定义接口代理)同步 `vite.config.ts` 的 `agentProxyPrefixes`、后端和联调用例。开发与预览共用代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
 
 ## 契约与交互
 
@@ -19,6 +19,8 @@
 - 处理等待、空输入、离线重试、鉴权、超长、运行中、停止、异常及成功状态。表单提供关联标签，图标按钮提供可访问名称。核对键盘操作、中文输入法、窄屏、长文本及错误反馈。
 
 ## 测试边界
+
+每个 Agent 在 [previewCases.ts](tests/previewCases.ts) 中提供独立预期，首条输入对应默认示例。涉及允许和拒绝、有无结果等分支时同时覆盖正反例，明确应显示和不应显示的内容。期望值不得从业务组件或接口响应自动生成。
 
 `*.test.ts(x)`、`*.spec.ts(x)`、DOM 模拟、测试数据和测试专用配置只放在 `frontend/tests/`。平台验收由根目录 `tests/` 编排。`src/` 不得导入测试模块、Vitest 或 Testing Library，不添加测试专用组件和模拟响应。`vite.config.ts` 与根 `tsconfig.json` 仅服务于正式应用，测试配置独立放在 [tests/vitest.config.ts](tests/vitest.config.ts) 和 [tests/tsconfig.json](tests/tsconfig.json)。
 

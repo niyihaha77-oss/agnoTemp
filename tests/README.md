@@ -49,6 +49,10 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 部署验收直接打开目标端口的 `/home/index.html`，逐个选择 Agent，核对默认示例、实际 POST 路径、结果预览、JSON 和流式完成事件。若接口和资源正常但页面选项或示例过期，检查镜像中的前端版本并重新构建。目标设备上的布局和键盘体验仍需人工确认。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
 
+在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。第一条 `text` 对应调试台默认示例。`expected` 指定独立预期字段，`visible` 列出必须出现的完整文本行，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，JSON 选项卡均须与经契约校验的 HTTP 结果一致。判断类业务应同时配置[肯定与否定样例](../documents/从零开发文档摘要Agent.md#页面正反例)。
+
+在 `frontend/` 执行 `npm test -- tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
+
 `smoke` 在发送业务请求前核对 `GET /agents` 和 [SAMPLES](integration/smoke.py)。重复 ID、缺失服务或未配置样例都会失败。新增 Agent 必须提供独立的合成输入与预期输出，默认使用 `/api/<id>` 和 `/api/<id>/agui`，路径例外由 `Sample` 指定。`platform` 还会比对本地前端与服务端 ID，核对 OpenAPI 中的 POST 路径和页面选择器。调试台联调需要可访问的 `/openapi.json`。
 
 短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。

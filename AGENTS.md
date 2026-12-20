@@ -23,7 +23,8 @@
 - 后端运行 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html`、`/api/briefs`、`/agui` 可用。
 - 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册和练习补丁。
 - 工单分类只在[分诊规则表](backend/app/resources/triage.json)维护。后端加载完整规则，前端构建只提取分类和处理组。验收样例保留独立期望。修改后检查后端规则、提示词、前端契约和容器交付。
-- 新增 Agent 时在 [AGENTS 注册表](backend/app/agents/registry.py)声明工厂、本地模型和请求类型。前端按 `features/<id>/index.tsx` 的默认导出自动发现。同步[验收样例](tests/integration/smoke.py)与 React 联调，核对业务 JSON、原生表单和 AG-UI。服务端、调试台和样例的 ID 集合必须一致。
+- 新增 Agent 时在 [AGENTS 注册表](backend/app/agents/registry.py)声明工厂、本地模型和请求类型。前端按 `features/<id>/index.tsx` 的默认导出自动发现。同步[验收样例](tests/integration/smoke.py)、[页面预期](frontend/tests/previewCases.ts)与 React 联调，核对业务 JSON、原生表单和 AG-UI。服务端、调试台和样例的 ID 集合必须一致。测试临时 ID 应避开已注册的业务名称和路由。
+- 自定义路径同步[开发代理](frontend/README.md#自定义接口代理)，分别经 Vite 和部署页面验证两种调用。正式维护生成的独立服务前，先按[独立服务初始化](documents/从零开发文档摘要Agent.md#独立服务初始化)将完整副本迁出原工作区。
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。

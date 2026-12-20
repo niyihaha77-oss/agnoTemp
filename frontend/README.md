@@ -25,9 +25,26 @@ npm run dev
 
 新增 Agent 时可参考[文档摘要练习](../documents/从零开发文档摘要Agent.md)与 `features/triage/`。在 `features/<id>/contract.ts` 声明严格的 Zod 结构，`index.tsx` 使用 `export default defineAgent(...)`。Vite 会发现该目录并生成入口。目录名、`id` 与[后端注册](../backend/app/agents/registry.py)保持一致。`order` 越小越靠前，默认 100，同值按 ID 排序。现有工单为 0、简报为 1。
 
-默认 URL 是 `/api/<id>` 和 `/api/<id>/agui`。需要自定义地址时用 `endpoints` 同时指定两项，例如会议简报的 `/api/briefs` 与 `/agui`。重复地址或目录与 ID 不符会阻止调试台加载，先运行下方入口测试定位。
+默认 URL 是 `/api/<id>` 和 `/api/<id>/agui`。需要自定义地址时用 `endpoints` 同时指定两项，例如会议简报的 `/api/briefs` 与 `/agui`。重复地址或目录与 ID 不符会阻止调试台加载，先运行下方入口测试定位。其他前缀按[自定义接口代理](#自定义接口代理)配置。
 
 工单分类共用[分诊规则表](../backend/app/resources/triage.json)。[Vite 配置](vite.config.ts)在启动和构建时只注入分类名与处理组，[Zod 契约](src/features/triage/contract.ts)据此校验分类和处理组是否匹配。前端安装、测试和构建时保留完整项目目录。规则变更后重启 Vite，发布前重新构建。
+
+## 自定义接口代理
+
+新业务优先沿用 `/api/<id>`。Vite 开发和预览服务器共用[代理清单](vite.config.ts)，默认代理 `/api`、`/agui`、`/agents`、`/health`、`/docs`、`/openapi.json` 及对应子路径。`API_PROXY_TARGET` 只改变后端地址。`/home/` 留给调试台，API 使用同源绝对路径，不要写入域名、令牌或查询参数。
+
+例如业务要求 `POST /business/review` 和 `POST /business/review/agui`，需同时完成以下配置。
+
+| 位置 | 配置 |
+| --- | --- |
+| [后端注册](../backend/app/agents/registry.py) | `AgentSpec` 设置 `json_path="/business/review", agui_prefix="/business/review"`。后者由 Agno 追加 `/agui` 和 `/status` |
+| 业务包 `index.tsx` | `endpoints: { json: '/business/review', stream: '/business/review/agui' }` |
+| [Vite](vite.config.ts) | 将 `agentProxyPrefixes` 改为 `['/api', '/agui', '/business/review']`，按路径段匹配。前缀不带尾斜杠，两条路径分属不同前缀时分别登记 |
+| [平台验收](../tests/integration/smoke.py) | 在对应的 `Sample` 上同时指定 `json_path="/business/review", stream_path="/business/review/agui"` |
+
+重启后端和 Vite。在 `frontend/` 执行 `npm test -- tests/agents.test.ts`，再从根目录执行 `uv run --python 3.13 python -m tests platform --port 5173`。在浏览器切换两种调用，检查网络面板中的实际 POST 路径和流式事件。只改目标主机无法补齐缺失的前缀。
+
+部署后 [Nginx](../deploy/nginx.conf) 将页面以外的请求交给后端。重建镜像并按[本机平台验收](../tests/README.md#本机平台验收)在容器端口执行 `platform --check-page`，分别验证开发与部署路径。
 
 ## 业务资源
 

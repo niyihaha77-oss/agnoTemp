@@ -137,12 +137,17 @@ class TemplateTest(unittest.TestCase):
                 readme = (service / "README.md").read_text(encoding="utf-8")
                 self.assertIn(f"# {name}\n", readme)
                 self.assertIn(f"\n{name}/\n", readme)
+                self.assertIn(f"`services/{name}/`", readme)
+                self.assertIn("documents/从零开发文档摘要Agent.md#独立服务初始化", readme)
                 self.assertIn("git init -b main", readme)
                 self.assertIn(
                     "git update-index --chmod=+x .githooks/pre-commit build_.sh deploy/entrypoint.sh",
                     readme,
                 )
                 self.assertFalse((service / ".git").exists())
+                guide = (service / "documents/从零开发文档摘要Agent.md").read_text(encoding="utf-8")
+                self.assertIn("## 独立服务初始化", guide)
+                self.assertIn("git remote add origin", guide)
                 # 独立服务有自己的 AgentOS ID，练习补丁不能依赖脚手架的固定 ID。
                 example = service / "examples/summary/02-implementation.patch"
                 self.assertNotIn('id="zhonghang-starter"', example.read_text(encoding="utf-8"))
@@ -418,6 +423,7 @@ class TemplateTest(unittest.TestCase):
                 "frontend/tests/tsconfig.json",
                 "frontend/tests/agents.test.ts",
                 "frontend/tests/liveService.ts",
+                "frontend/tests/previewCases.ts",
                 "frontend/tests/Workbench.live.test.tsx",
                 "frontend/tests/Workbench.deployed.test.ts",
                 "tests/README.md",

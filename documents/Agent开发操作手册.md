@@ -270,7 +270,7 @@ AgentSpec(
 ### 4.4 接入 React 调试台
 
 1. [Vite 配置](../frontend/vite.config.ts) 从规则表提取分类名和处理组。[features/triage/contract.ts](../frontend/src/features/triage/contract.ts) 用这些分类名创建 Zod 枚举，并校验处理组是否匹配。只有通过校验的结果才能进入预览。
-2. [features/triage/index.tsx](../frontend/src/features/triage/index.tsx) 使用 `export default defineAgent(...)` 绑定 ID、文案、示例、校验结构和展示组件。根据 `triage` 自动生成 `/api/triage` 和 `/api/triage/agui`。会议简报通过 `endpoints` 显式指定自定义路径。
+2. [features/triage/index.tsx](../frontend/src/features/triage/index.tsx) 使用 `export default defineAgent(...)` 绑定 ID、文案、示例、校验结构和展示组件。根据 `triage` 自动生成 `/api/triage` 和 `/api/triage/agui`。会议简报通过 `endpoints` 显式指定自定义路径。选择其他业务前缀时，同步[开发与预览代理](../frontend/README.md#自定义接口代理)、后端注册和平台样例。
 3. [features/agents.ts](../frontend/src/features/agents.ts) 自动加载 `features/*/index.tsx` 的默认导出，目录名与 Agent ID 一致。选择器按 `order` 从小到大排序，同值按 ID 排序。修改现有分类无需新增菜单。
 4. [useAgentRun.ts](../frontend/src/hooks/useAgentRun.ts) 控制请求、取消与迟到响应。`api/stream.ts` 解析 UTF-8 和 SSE，`OutputPanel.tsx` 提供预览、JSON 和事件视图。页面不存储令牌，不把模型内容当 HTML 执行。
 
@@ -289,7 +289,7 @@ git apply examples/triage/01-tests.patch
 git diff --stat
 ```
 
-这一步只增加后端一条参数化用例和前端一条契约用例。分别执行两个命令块，保留失败输出。
+测试补丁增加后端参数化用例、前端契约用例，并把 VPN 作为[浏览器验收](../frontend/tests/previewCases.ts)的第一条分诊样例。分别执行两个命令块，保留失败输出。
 
 ```sh
 cd backend
@@ -328,7 +328,7 @@ git diff --check
 git diff --stat
 ```
 
-两份补丁合计修改 4 个文件，分别是前后端两份测试、分诊规则表和调试台示例。`triage` 的 ID、调用地址、权限和依赖不变。
+两份补丁合计修改 5 个文件，分别是后端分类测试、前端契约测试、页面验收样例、分诊规则表和调试台示例。`triage` 的 ID、调用地址、权限和依赖不变。
 
 ### 5.3 复验受影响文件
 
@@ -342,7 +342,7 @@ uv run --locked black --check tests/test_triage.py
 ```sh
 cd frontend
 npm run typecheck:tests
-npm test -- tests/contracts.test.ts
+npm test -- tests/contracts.test.ts tests/agents.test.ts
 npm run build
 ```
 
@@ -516,7 +516,7 @@ docker compose -p agno-training ps
 uv run --python 3.13 python -m tests platform --port 18777 --check-page --exercise
 ```
 
-初始主分支版本去掉 `--exercise`。`config --quiet` 只检查编排配置。容器应为 healthy，健康接口应返回 `profile=dev`。练习版本应通过简报、全公司登录故障、VPN 分诊和页面资源校验。浏览器会打开[容器调试台](http://127.0.0.1:18777/home/index.html)，在实际页面逐个运行两种调用，检查默认示例、结果和完成事件。可停掉 Vite 后手动复核页面布局。离线机仅做接口和静态文件检查时，用 `smoke` 替换 `platform`，单独记录尚未做浏览器验收。
+初始主分支版本去掉 `--exercise`。`config --quiet` 只检查编排配置。容器应为 healthy，健康接口应返回 `profile=dev`。练习版本应通过简报、全公司登录故障、VPN 分诊和页面资源校验。浏览器会打开[容器调试台](http://127.0.0.1:18777/home/index.html)，对每条页面样例运行两种调用，核对业务文案、JSON 和完成事件。VPN 预览应显示“网络连接”“P2 · 优先”“网络运维组”及网关排查建议。可停掉 Vite 后手动复核页面布局。离线机仅做接口和静态文件检查时，用 `smoke` 替换 `platform`，单独记录尚未做浏览器验收。
 
 | 观察点 | 预期 |
 | --- | --- |
@@ -589,8 +589,8 @@ docker rm agno-training-offline
 ### 10.1 交付或回退
 
 - 练习完成后运行 `docker compose -p agno-training down`。使用 PowerShell 时用 `Remove-Item Env:AGENT_HTTP_PORT, Env:SPRING_PROFILES_ACTIVE` 清理刚才设置的值，Bash 使用 `unset AGENT_HTTP_PORT SPRING_PROFILES_ACTIVE`。若原来已有自定义值，恢复原值。
-- 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 4 个文件，依次运行 `git diff --cached --check` 和 `git diff --cached --stat`。第一条应无报错，第二条应只列出本次练习文件。确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
-- 仅想撤销补丁时，先确认这 4 个文件没有另外的改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异，不要强制清空工作区。
+- 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 5 个文件，依次运行 `git diff --cached --check` 和 `git diff --cached --stat`。第一条应无报错，第二条应只列出本次练习文件。确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
+- 仅想撤销补丁时，先确认这 5 个文件没有另外的改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异，不要强制清空工作区。
 - 已部署版本出现问题时，切回上一次通过验收的镜像和配套配置，重新检查健康、鉴权和业务请求。生产回退不应切换到 local。开发练习可回到 `main` 使用原来版本，再次部署并执行不带 `--exercise` 的冒烟命令。
 
 ```sh
@@ -607,6 +607,7 @@ git status --short
 | 端口占用或页面显示旧服务 | 查本机监听和 `docker compose ps`。确认前端代理与实际启动的后端属于同一个副本 |
 | `npm ci` 或 Vitest 启动失败 | 检查 uv、Python 3.13、Node 版本、npm 源和锁文件。使用项目声明的 22.x 或 24.x 版本 |
 | 5173 页面离线 | 先直连后端 `/api/health`，再访问 5173 的同一路径。改 `frontend/.env` 后重启 Vite |
+| 自定义接口在容器可用、经 5173 返回 404 或 HTML | 对照[自定义接口代理](../frontend/README.md#自定义接口代理)核对业务前缀，重启 Vite，执行 `npm test -- tests/agents.test.ts` 和 `platform --port 5173` |
 | 7777 的页面 404，接口正常 | 本地调试先用 5173。要由 FastAPI 提供页面，完成 `npm run build` 后重启后端 |
 | 401、422、502 | 分别核对服务令牌、业务请求字段、模型和上游状态。Nginx 502 还要查看容器内后端是否启动 |
 | 请求返回 200 但没有结果 | 查 `RUN_ERROR`、末尾 `RUN_FINISHED` 和 `X-Correlation-ID`。再查前端输出契约 |
@@ -617,4 +618,4 @@ git status --short
 
 可通过[项目文件树](../README.md#项目文件树)查看各目录的用途。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。
 
-父仓库只忽略根目录的 `services/` 和 `cache/`，业务包中的同名目录可正常提交。生成后在新服务根目录执行 `uv run --python 3.13 python scripts/check_env.py`，按 [README](../README.md#获取源码) 的独立副本步骤建立自己的版本库。
+父仓库忽略根目录的 `services/` 和 `cache/`，业务包中的同名目录可正常提交。试运行可以留在生成目录。独立开发时从[独立服务初始化](从零开发文档摘要Agent.md#独立服务初始化)第 2 步开始，迁出完整目录后再建库、安装依赖和部署。

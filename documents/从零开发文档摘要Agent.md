@@ -2,7 +2,7 @@
 
 这次练习从一个只有工单分诊和会议简报的项目开始，新增 `summary`，让用户在调试台粘贴多行文档，看到标题和要点。全程使用合成文本和本地规则，无需模型密钥。
 
-开发自己的业务时，按第 1 节准备环境，把 `practice/summary` 换为自己的分支名，然后直接使用[新业务 Agent 开发检查清单](#新业务-agent-开发检查清单)，跳过摘要补丁。
+在现有平台开发业务时，按第 1 节准备环境，把 `practice/summary` 换为自己的分支名，再使用[新业务 Agent 开发检查清单](#新业务-agent-开发检查清单)。需要独立仓库时先做[独立服务初始化](#独立服务初始化)。两种方式都跳过摘要练习补丁。
 
 [获取源码](../README.md#获取源码) · [环境与调试手册](Agent开发操作手册.md) · [测试补丁](../examples/summary/01-tests.patch) · [实现补丁](../examples/summary/02-implementation.patch) · [打包准则](Docker打包准则.md)
 
@@ -67,7 +67,7 @@ cd ..
 
 ## 3. 先增加测试，确认功能还不存在
 
-打开[测试补丁](../examples/summary/01-tests.patch)查看五个文件的完整变更。它只写入三处测试目录。先检查，再应用一次。
+打开[测试补丁](../examples/summary/01-tests.patch)查看六个文件的完整变更。它只写入三处测试目录。先检查，再应用一次。
 
 ```sh
 git apply --check examples/summary/01-tests.patch
@@ -80,6 +80,7 @@ git status --short --untracked-files=all
 | `backend/tests/test_summary.py` | HTTP、原生表单、SSE、输入长度、空行和要点上限 |
 | `frontend/tests/summary.test.ts` | 注册表、两个地址、Zod 成功和失败样例 |
 | `frontend/tests/Workbench.live.test.tsx` | 真实服务上切换到新 Agent 并读取流式结果 |
+| `frontend/tests/previewCases.ts` | 浏览器验收多行正文和只有标题的文档，核对两种调用的页面预览 |
 | `tests/integration/smoke.py` | 在 `SAMPLES` 增加 `summary` 的输入和预期输出，核对 JSON 和流式分片 |
 | `tests/integration/test_smoke.py` | 给冒烟检查的内存响应补齐第三个 Agent |
 
@@ -213,7 +214,7 @@ export const summarySchema = z.strictObject({
 })
 ```
 
-[defineAgent](../frontend/src/features/defineAgent.tsx) 根据 ID 生成 `/api/summary` 和 `/api/summary/agui`。只有自定义路由才需要填写 `endpoints`。共用调试台已经支持连接、草稿、令牌、取消和分片解析。
+[defineAgent](../frontend/src/features/defineAgent.tsx) 根据 ID 生成 `/api/summary` 和 `/api/summary/agui`。自定义路由时填写 `endpoints`，再核对[开发与预览代理](../frontend/README.md#自定义接口代理)。共用调试台已经支持连接、草稿、令牌、取消和分片解析。
 
 ## 6. 复验代码与构建
 
@@ -224,7 +225,7 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 uv run --python 3.13 python -m tests check tests.integration.test_smoke
 ```
 
-两份补丁合计 13 个文件，其中 5 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。确认 `frontend/src/features/summary/` 下的 `index.tsx` 和 `contract.ts` 都在清单中。若缺失，用 `git check-ignore -v --no-index -- frontend/src/features/summary/index.tsx` 定位忽略规则。未匹配时无输出，退出码为 1。即使业务 ID 是 `dist`，也应保留业务包，只忽略实际构建目录 `frontend/dist/`。
+两份补丁合计 14 个文件，其中 6 个测试文件和 8 个实现文件。新文件在暂存前以 `??` 显示，`git diff --stat` 不包含它们。确认 `frontend/src/features/summary/` 下的 `index.tsx` 和 `contract.ts` 都在清单中。若缺失，用 `git check-ignore -v --no-index -- frontend/src/features/summary/index.tsx` 定位忽略规则。未匹配时无输出，退出码为 1。即使业务 ID 是 `dist`，也应保留业务包，只忽略实际构建目录 `frontend/dist/`。
 
 ```sh
 cd backend
@@ -331,7 +332,7 @@ uv run --python 3.13 python -m tests platform --port 18777 --check-page
 docker compose -p agno-summary-lab down
 ```
 
-- **保留成果**。先确认 13 个路径与两份补丁一致，仅暂存本次文件，检查 `git diff --cached --check` 和 `git diff --cached --stat`，通过后提交到练习分支。实际交付还需同步项目的接口清单和业务说明。
+- **保留成果**。先确认 14 个路径与两份补丁一致，仅暂存本次文件，检查 `git diff --cached --check` 和 `git diff --cached --stat`，通过后提交到练习分支。实际交付还需同步项目的接口清单和业务说明。
 - **撤销未提交的练习**。先确认未暂存补丁，也没有其他修改。下面的反向命令会移除新增文件。第一条检查失败时停止，保留工作区逐项核对。
 - **部署回退**。重新部署上一个已验证的镜像与配套配置，使用同版本的验收脚本。原始版本只包含工单分诊和会议简报。
 
@@ -341,13 +342,104 @@ git apply -R examples/summary/02-implementation.patch examples/summary/01-tests.
 git status --short
 ```
 
+## 独立服务初始化
+
+共用鉴权、依赖和发布周期时直接在现有工程中开发。需要单独维护和部署时，按以下六步操作。示例服务短名是 `status-check`，业务 ID 是 `status_check`。已拿到生成副本的成员从第 2 步开始，已克隆独立仓库的成员从第 4 步开始。
+
+### 1. 生成源码副本
+
+在原项目根目录确认当前代码是要交付的版本。生成器按清单复制工作区内的文件，包括尚未提交的源码。它不复制 Git 历史、依赖和本机配置，也不自动注册新 Agent。重名会停止，保留已有目录。
+
+```sh
+git status --short --branch
+uv run --python 3.13 python scripts/new_service.py status-check
+cd services/agent-status-check-service
+```
+
+### 2. 迁出完整目录
+
+从刚生成的副本根目录执行下列一组命令。目标父目录默认是用户主目录，可改为其他已有目录，须在所有 Git 工作区之外。保留隐藏文件，拒绝覆盖同名目录。仅试运行可以留在 `services/` 内，**不要在这里执行 `git init`**。
+
+**PowerShell**
+
+```powershell
+$source = Get-Item -LiteralPath .
+$parent = $HOME
+$target = Join-Path $parent $source.Name
+if (Test-Path -LiteralPath .git) { throw '源目录已有仓库，请确认所在位置' }
+if (Test-Path -LiteralPath $target) { throw '目标已存在，请另选父目录' }
+git -C $parent rev-parse --show-toplevel 2>$null
+if ($LASTEXITCODE -eq 0) { throw '目标仍在 Git 工作区内' }
+Copy-Item -LiteralPath $source.FullName -Destination $target -Recurse -Force -ErrorAction Stop
+Set-Location -LiteralPath $target
+Get-ChildItem -Force -Name
+```
+
+**Bash**
+
+```bash
+parent="$HOME"
+target="$parent/$(basename "$PWD")"
+test ! -e .git &&
+  ! git -C "$parent" rev-parse --show-toplevel >/dev/null 2>&1 &&
+  mkdir "$target" &&
+  cp -R . "$target/" &&
+  cd "$target" &&
+  ls -a
+```
+
+任一操作失败就停止。核对当前路径已在新位置，且包含 `.gitignore`、`.gitattributes`、`.codex/hooks.json`、`.githooks/pre-commit`、`.github/workflows/` 和三处测试目录。原项目中的生成副本只用于中转，后续只编辑迁出的源码。
+
+### 3. 初始化独立仓库
+
+在新位置运行 `git rev-parse --show-toplevel`，预期提示不属于 Git 仓库。如果输出了已有仓库路径，先换位置。按[副本 README 的建库步骤](../README.md#获取源码)执行 `git init -b main`、审阅并启用钩子、检查暂存区、记录脚本执行权限并完成首次提交。然后核对仓库根目录、首个提交和远端。
+
+```sh
+git rev-parse --show-toplevel
+git log -1 --oneline
+git remote -v
+```
+
+新建仓库默认没有远端。本机练习可跳过关联。团队分配空仓库后，在独立仓库执行 `git remote add origin "团队提供的独立仓库地址"`，用 `git remote -v` 核对地址。确认首个提交可以发布后再执行 `git push -u origin main`。已有远端历史时先克隆并按团队流程合并。源项目和服务各自维护，后续更新需评审后单独合入。
+
+### 4. 安装依赖
+
+新终端从独立仓库根目录开始。按第 1 节核对工具版本，按需从配置样例建立本机文件。保持 `dev`、`local` 且无需令牌。
+
+```sh
+uv run --python 3.13 python scripts/check_env.py
+cd backend
+uv sync --locked
+cd ../frontend
+npm ci
+cd ..
+```
+
+### 5. 开发和测试
+
+执行 `git switch -c feature/status-check`，按[新业务开发清单](#新业务-agent-开发检查清单)完成注册、业务实现和验收样例。在独立仓库按第 7 节启动后端和 Vite，再运行 `uv run --python 3.13 python -m tests platform --port 5173`。与原项目并行运行时，分别选择空闲端口并同步代理目标。
+
+### 6. 独立部署
+
+按第 8 节准备浏览器并设置 `AGENT_HTTP_PORT=18777`。在独立仓库根目录运行以下命令，使用空闲端口和独立的 Compose 项目名。以下 `status-check` 是示例，按实际服务替换。
+
+```sh
+uv run --python 3.13 python scripts/check_env.py --require-docker
+docker compose -p status-check config --quiet
+docker compose -p status-check up --build --wait --wait-timeout 100
+uv run --python 3.13 python -m tests platform --port 18777 --check-page
+docker compose -p status-check down
+```
+
+离线交付使用独立仓库内的 `build_.sh` 和[打包准则](Docker打包准则.md)，镜像及 TAR 名称由服务短名派生。
+
 ## 新业务 Agent 开发检查清单
 
 以下用 `status_check` 演示如何判断工单状态是否允许归档。它是设计示例，仓库默认只注册工单分诊和会议简报。开发自己的功能时替换示例名称、规则和预期，不需要应用练习补丁。
 
 ### 定义业务边界
 
-- [ ] **选择部署方式。** 共用鉴权、依赖和发布周期时，在现有平台新增业务包。需要独立权限、依赖或发版时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py status-check`，进入 `services/agent-status-check-service/`，按副本 README 建库并安装两端依赖。生成器复制源码、测试和交付文件，原项目与副本后续各自维护。以下路径从选定项目的根目录算起。
+- [ ] **选择部署方式。** 在现有工程新增业务包，或先完成[独立服务初始化](#独立服务初始化)的前 4 步。以下路径从选定项目的根目录算起。
 - [ ] **确定 ID。** 使用小写英文字母开头、单个下划线分词的 `status_check`。先查[共享命名规则](../backend/app/resources/agent_id.json)，排除 `class`、`health`、`review_test` 等保留名称或片段。在后端目录执行 `uv run --locked python -c "from app.agents.factory import validate_agent_id; validate_agent_id('status_check')"`。再查[注册表](../backend/app/agents/registry.py)和[前端目录](../frontend/src/features)，确认 ID、路由、目录均未占用。服务短名 `status-check` 只用于生成副本。
 - [ ] **写出正反例。** 输入 `{"text":"已完成","biz_id":"case-001"}` 应返回 `{"ok":true}`，输入 `{"text":"办理中"}` 应返回 `{"ok":false}`。空白正文应返回 422。用继承 `TextRequest` 的 `StatusRequest` 接收单个状态，输出模型禁止额外字段，`ok` 使用 Pydantic `StrictBool`。前端使用 `z.strictObject({ ok: z.boolean() })`，拒绝 `1` 和 `"true"`。
 
@@ -362,15 +454,39 @@ git status --short
 | 后端注册 | 在 `backend/app/` 下完成 `schemas/status_check.py`、`prompts/status_check.md`、`agents/status_check.py` 和 `infrastructure/local.py` 中的本地模型。按[后端规范](../backend/AGENTS.md)把工厂、本地模型、请求类型及说明注册为 `AgentSpec`。 |
 | 调试台 | 在 `frontend/src/features/status_check/` 建立 `contract.ts` 和 `index.tsx`，默认导出 `defineAgent(...)`，设置示例“已完成”。结果组件应分别显示“允许归档”和“暂不可归档”，不能把 `false` 当成无结果。 |
 | 交付资源 | 使用独立文案和图标时，核对业务包内的 `labels.json`、`icon.svg` 等[前端资源](../frontend/README.md#业务资源)已提交，且在副本和容器页面中可用。[测试数据](../tests/README.md#测试数据交付)只放在三处测试目录。 |
-| 短输出 | 在 [SAMPLES](../tests/integration/smoke.py) 加入 `"status_check": Sample("已完成", {"ok": True})`，同步[冒烟回归](../tests/integration/test_smoke.py)的注册列表和内存响应，以及 [React 联调](../frontend/tests/Workbench.live.test.tsx)。短 JSON 允许只有一个文本分片。核对开始、完成事件和完整 JSON，空结果、截断或与 HTTP 不一致均失败。长样例仍保留多分片断言。 |
+| 短输出 | 在 [SAMPLES](../tests/integration/smoke.py) 加入 `"status_check": Sample("已完成", {"ok": True})`，同步 [React 联调](../frontend/tests/Workbench.live.test.tsx)和下方页面正反例。短 JSON 允许只有一个文本分片。核对开始、完成事件和完整 JSON，空结果、截断或与 HTTP 不一致均失败。长样例仍保留多分片断言。 |
+| 自定义地址 | 优先使用 `/api/status_check` 和 `/api/status_check/agui`。若改为 `/business/review` 和 `/business/review/agui`，按[代理配置表](../frontend/README.md#自定义接口代理)同步 `AgentSpec`、`endpoints`、`agentProxyPrefixes` 和 `Sample`，重启两端并经 Vite 和容器分别验收。 |
+
+### 页面正反例
+
+先将以下条目加入 [frontend/tests/previewCases.ts](../frontend/tests/previewCases.ts) 的 `previewCases`。第一条输入需与调试台的 `example` 一致。不要在业务模块中保存验收预期。
+
+```ts
+['status_check', [
+  {
+    text: '已完成',
+    expected: { ok: true },
+    visible: ['允许归档'],
+    absent: ['暂不可归档'],
+  },
+  {
+    text: '办理中',
+    expected: { ok: false },
+    visible: ['暂不可归档'],
+    absent: ['允许归档'],
+  },
+]],
+```
+
+在 `frontend/` 执行 `npm run typecheck:tests` 和 `npm test -- tests/agents.test.ts tests/status_check.test.ts`。页面结果组件用单独一行显示判断结论。部署后 `platform --check-page` 会针对两条输入分别执行 HTTP JSON 与 AG-UI，核对布尔值、预览文案和 JSON。即使请求成功且 JSON 正确，文案反转、两种结论同时出现或前一次结果残留都会导致验收失败。
 
 ### 核对交付内容
 
 按第 6、7 节执行定向测试和联调，将 `summary` 换成 `status_check`，把摘要正文换成上面的状态示例。检查 `GET /agents`、`POST /api/status_check`、`POST /agents/status_check/runs` 和 `POST /api/status_check/agui`。
 
 1. **检查 Git 暂存区**。运行 `git status --short --untracked-files=all`，对照上表逐项暂存，遗漏的文件用第 6 节的 `git check-ignore` 定位。运行 `git diff --cached --check`、`git diff --cached --stat`，用 `git ls-files --error-unmatch -- backend/app/resources/status_check/allowed.json` 确认资源已进入索引。
-2. **检查独立副本**。需要验证模板复制时，在完成开发的项目根目录执行 `uv run --python 3.13 python scripts/new_service.py status-review`。目标已存在时换一个未用的短名。进入新副本，核对前后端业务包、资源和测试，再执行 `uv lock --check`（在 `backend/`）与 `npm ci`（在 `frontend/`）。副本的 Git 仓库需独立初始化。
-3. **检查运行镜像**。回到部署项目根目录，按第 8 节设置环境并启动容器，统一将 Compose 项目名改为 `status-check`。以下命令使用实际映射端口。第一条应以 0 退出。第二条应看到 `status_check` 的 HTTP JSON 与单分片 AG-UI 结果一致，浏览器能选择该 Agent 并显示结果。停止容器前，手动输入“办理中”复核否定分支。缺少文件时核对 [Docker 白名单](../.dockerignore)、[构建步骤](../Dockerfile)与[独立服务清单](../scripts/new_service.py)。
+2. **检查独立副本**。只在需要验证生成器时执行 `uv run --python 3.13 python scripts/new_service.py status-review`，重名时换用其他短名。进入新副本，核对前后端业务包、资源和测试，再执行 `uv lock --check`（在 `backend/`）与 `npm ci`（在 `frontend/`）。试运行无需建库。计划长期维护时按[独立服务初始化](#独立服务初始化)先迁出再建库。
+3. **检查运行镜像**。回到部署项目根目录，按第 8 节设置环境并启动容器，统一将 Compose 项目名改为 `status-check`。以下命令使用实际映射端口。第一条应以 0 退出。第二条应看到 `status_check` 的 HTTP JSON 与单分片 AG-UI 结果一致，浏览器自动检查允许和拒绝两种结果。缺少文件时核对 [Docker 白名单](../.dockerignore)、[构建步骤](../Dockerfile)与[独立服务清单](../scripts/new_service.py)。
 
 ```sh
 docker compose -p status-check exec -T agent test -s /app/app/resources/status_check/allowed.json

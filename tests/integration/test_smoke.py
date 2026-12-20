@@ -5,11 +5,12 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from email.message import Message
+from itertools import count
 from pathlib import Path
 from unittest.mock import patch
 
 from tests.__main__ import main
-from tests.integration.smoke import Sample, check
+from tests.integration.smoke import SAMPLES, Sample, check
 
 
 def response(data, content_type="text/event-stream"):
@@ -23,12 +24,17 @@ def response(data, content_type="text/event-stream"):
 
 class SmokeTest(unittest.TestCase):
     def run_exercise(self, *, extra_event=None, advice="检查 VPN 网关", ids=None):
+        # 模拟响应只覆盖本练习。注册差异用例则基于完整的验收清单，在发起业务请求前失败。
+        samples = SAMPLES
+        if ids is None:
+            samples = {key: SAMPLES[key] for key in ("brief", "triage")}
+            ids = tuple(samples)
+
         def request(req, timeout):
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
             if req.selector == "/agents":
-                registered = ("brief", "triage") if ids is None else ids
-                return response([{"id": agent_id} for agent_id in registered])
+                return response([{"id": agent_id} for agent_id in ids])
             body = json.loads(req.data)
             streaming = req.selector.endswith("/agui")
             text = body["messages"][0]["content"] if streaming else body["text"]
@@ -57,6 +63,7 @@ class SmokeTest(unittest.TestCase):
             return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
 
         with (
+            patch("tests.integration.smoke.SAMPLES", samples),
             patch("tests.integration.smoke.build_opener") as client,
             redirect_stdout(io.StringIO()),
         ):
@@ -67,10 +74,12 @@ class SmokeTest(unittest.TestCase):
         self.run_exercise()
 
     def test_registered_agents_must_match_acceptance_cases(self):
+        registered = tuple(SAMPLES)
+        unknown = next(f"probe{n}" for n in count(1) if f"probe{n}" not in SAMPLES)
         for ids, reason in (
-            (("brief", "triage", "minutes"), "未配置验收样例.*minutes"),
-            (("triage",), "未找到.*brief"),
-            (("triage", "brief", "triage"), "重复.*triage"),
+            ((*registered, unknown), f"未配置验收样例.*{unknown}"),
+            (tuple(key for key in registered if key != "brief"), "未找到.*brief"),
+            ((*registered, "triage"), "重复.*triage"),
         ):
             with self.subTest(ids=ids), self.assertRaisesRegex(RuntimeError, reason):
                 self.run_exercise(ids=ids)

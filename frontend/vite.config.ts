@@ -13,13 +13,19 @@ export const contractDefines = {
   ),
 }
 
+// 新业务优先放在 /api 下。需要其他路径时，在这里登记最小的同源前缀，不带尾斜杠。
+const agentProxyPrefixes = ['/api', '/agui']
+const proxyPrefixes = [...agentProxyPrefixes, '/agents', '/health', '/docs', '/openapi.json']
+
 export default defineConfig(({ mode }) => {
   const { API_PROXY_TARGET } = loadEnv(mode, process.cwd(), 'API_')
   const target = API_PROXY_TARGET || 'http://127.0.0.1:7777'
   const proxy = Object.fromEntries(
-    ['/api', '/agui', '/agents', '/health', '/docs', '/openapi.json'].map((path) => [
-      path, { target, changeOrigin: true },
-    ]),
+    proxyPrefixes.map((prefix) => {
+      // Vite 对普通字符串按开头匹配。限制路径段边界，避免 /api 也代理 /apiary。
+      const literal = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      return [`^${literal}(?:[/?]|$)`, { target, changeOrigin: true }]
+    }),
   )
 
   return {

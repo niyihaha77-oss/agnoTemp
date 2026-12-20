@@ -107,15 +107,16 @@ diff --git a/tests/integration/smoke.py b/tests/integration/smoke.py
 diff --git a/tests/integration/test_smoke.py b/tests/integration/test_smoke.py
 --- a/tests/integration/test_smoke.py
 +++ b/tests/integration/test_smoke.py
-@@ -25,13 +25,15 @@ class SmokeTest(unittest.TestCase):
-             if req.selector == "/api/health":
-                 return response({"status": "ok", "provider": "local", "auth_required": False})
-             if req.selector == "/agents":
--                registered = ("brief", "triage") if ids is None else ids
-+                registered = ("brief", "triage", "summary") if ids is None else ids
-                 return response([{"id": agent_id} for agent_id in registered])
-             body = json.loads(req.data)
-             streaming = req.selector.endswith("/agui")
+@@ -27,7 +27,7 @@
+         # 模拟响应只覆盖本练习。注册差异用例则基于完整的验收清单，在发起业务请求前失败。
+         samples = SAMPLES
+         if ids is None:
+-            samples = {key: SAMPLES[key] for key in ("brief", "triage")}
++            samples = {key: SAMPLES[key] for key in ("brief", "triage", "summary")}
+             ids = tuple(samples)
+
+         def request(req, timeout):
+@@ -40,6 +40,8 @@
              text = body["messages"][0]["content"] if streaming else body["text"]
              if req.selector in {"/api/briefs", "/agui"}:
                  result = {"title": "周五发布", "summary": "周五发布", "actions": ["整理文档"]}
@@ -124,3 +125,26 @@ diff --git a/tests/integration/test_smoke.py b/tests/integration/test_smoke.py
              else:
                  vpn = text == "VPN 连接失败"
                  result = {
+diff --git a/frontend/tests/previewCases.ts b/frontend/tests/previewCases.ts
+--- a/frontend/tests/previewCases.ts
++++ b/frontend/tests/previewCases.ts
+@@ -21,6 +21,19 @@
+       absent: ['小李整理部署文档', '小周周四确认回归结果'],
+     },
+   ]],
++  ['summary', [
++    {
++      text: '发布说明\n周五上线。\n先备份配置。',
++      expected: { title: '发布说明', points: ['周五上线。', '先备份配置。'] },
++      visible: ['发布说明', '文档要点', '周五上线。', '先备份配置。'],
++    },
++    {
++      text: '单行标题',
++      expected: { title: '单行标题', points: ['单行标题'] },
++      visible: ['单行标题', '文档要点'],
++      absent: ['先备份配置。'],
++    },
++  ]],
+   ['triage', [
+     {
+       text: '全公司用户无法登录审批系统，提示验证码失效，影响今天的发版。',

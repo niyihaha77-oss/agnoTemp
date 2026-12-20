@@ -3,6 +3,7 @@ import { expect, it } from 'vitest'
 import { agents } from '../src/features/agents'
 import type { AgentFeature } from '../src/features/defineAgent'
 import { localService } from './liveService'
+import { previewCases, type PreviewCase } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
 
@@ -19,11 +20,9 @@ async function openBrowser() {
     '无法启动 Chromium、Chrome 或 Edge，请在 frontend/ 执行 npx playwright-core install chromium')
 }
 
-async function runAgent(page: Page, base: string, agent: AgentFeature) {
-  await page.locator('.agent-switch').getByText(agent.name, { exact: true }).click()
+async function runCase(page: Page, base: string, agent: AgentFeature, sample: PreviewCase) {
   const input = page.getByLabel(agent.inputLabel, { exact: true })
-  expect(await input.inputValue()).toBe(agent.example)
-  await input.fill('  ' + agent.example + '\n')
+  await input.fill('  ' + sample.text + '\n')
   const output = page.getByRole('region', { name: '运行结果' })
   let expected: unknown
   for (const mode of ['json', 'stream'] as const) {
@@ -33,15 +32,23 @@ async function runAgent(page: Page, base: string, agent: AgentFeature) {
         && reply.url() === base + agent.endpoints[mode]),
       page.getByRole('button', { name: /运行 Agent/ }).click(),
     ])
-    expect(response.status(), agent.id + ' ' + mode).toBe(200)
+    const label = `${agent.id} · ${mode} · ${sample.text}`
+    expect(response.status(), label).toBe(200)
     const body = response.request().postDataJSON()
-    expect(mode === 'json' ? body.text : body.messages[0].content).toBe(agent.example)
-    if (mode === 'json') expected = JSON.parse(agent.decode(await response.json()).json)
+    expect(mode === 'json' ? body.text : body.messages[0].content, label).toBe(sample.text)
+    if (mode === 'json') {
+      expected = JSON.parse(agent.decode(await response.json()).json)
+      expect(expected, label).toMatchObject(sample.expected)
+    }
     await output.getByText('已完成', { exact: true }).waitFor()
     await output.getByRole('tab', { name: '结果预览', selected: true }).waitFor()
-    expect((await output.locator('.output-body').innerText()).trim()).not.toBe('')
+    const preview = (await output.locator('.output-body').innerText()).trim()
+    expect(preview, label).not.toBe('')
+    const lines = preview.split(/\r?\n/).map((line) => line.trim())
+    for (const text of sample.visible) expect(lines, label).toContain(text)
+    for (const text of sample.absent ?? []) expect(lines, label).not.toContain(text)
     await output.getByRole('tab', { name: 'JSON', exact: true }).click()
-    expect(JSON.parse(await output.locator('pre').innerText())).toEqual(expected)
+    expect(JSON.parse(await output.locator('pre').innerText()), label).toEqual(expected)
     if (mode === 'stream') {
       await output.getByRole('tab', { name: '事件流' }).click()
       await output.getByText('RUN_FINISHED', { exact: true }).waitFor()
@@ -63,7 +70,15 @@ it.runIf(port)('从部署页面逐个运行 Agent 并核对 HTTP 与 AG-UI 展�
     expect(entry?.ok()).toBe(true)
     await page.getByText(/本地模型/).waitFor()
     expect(await page.locator('.agent-switch input[type=radio]').count()).toBe(agents.length)
-    for (const agent of agents) await runAgent(page, base, agent)
+    for (const agent of agents) {
+      const cases = previewCases.get(agent.id)
+      if (!cases?.length) throw new Error(`${agent.id} 缺少页面验收样例，请更新 tests/previewCases.ts`)
+      await page.locator('.agent-switch').getByText(agent.name, { exact: true }).click()
+      const input = page.getByLabel(agent.inputLabel, { exact: true })
+      expect(await input.inputValue()).toBe(agent.example)
+      expect(cases[0].text, agent.id).toBe(agent.example)
+      for (const sample of cases) await runCase(page, base, agent, sample)
+    }
     expect(errors).toEqual([])
   } finally {
     await browser.close()
