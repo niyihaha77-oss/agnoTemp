@@ -2,7 +2,7 @@
 
 **面向第一次拉取仓库的前端、后端和联调成员。** 本文以 `triage` 工单分诊助手为例，先跑通一个可工作的 Agent，再完成一项真实的跨端需求。所有示例使用合成文本，不需要 Azure 账号，不创建真实工单。
 
-[技术规范](../README.md) · [完整文件树](../PROJECT_TREE.md) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md)
+[技术规范](../README.md) · [完整文件树](../PROJECT_TREE.md) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md) · [平台测试](../tests/README.md) · [Docker 打包准则](Docker打包准则.md)
 
 ## 本次验收
 
@@ -63,6 +63,20 @@ git switch -c practice/triage-vpn
 **下文所有命令块都从仓库根开始，除非明确写了别的目录。** 多个终端分别打开根目录。若上一步使用过 `cd backend` 或 `cd frontend`，下一步先执行 `cd ..` 回到根目录。命令标明 PowerShell 或 Bash 时选择与你的终端匹配的一组。
 
 先读[根 AGENTS](../AGENTS.md)，再读[后端 Agno 规范](../backend/AGENTS.md)和[前端 Ant Design 规范](../frontend/AGENTS.md)。根目录的 `backend`、`frontend` 是两个独立的依赖工程。Docker 在根目录装配两端。
+
+### 1.3 启用测试边界检查
+
+跨端验收与脚本回归放根目录 `tests/`，pytest 用例和模型替身放 `backend/tests/`，React 用例、DOM 模拟和 Vitest 配置放 `frontend/tests/`。禁止在 `backend/app/`、`frontend/src/`、`scripts/` 和部署脚本中嵌入测试，业务模块不得导入测试模块。
+
+先按[测试工作包说明](../tests/README.md)审阅项目 Git 钩子并检查已有配置。确认没有已有 `core.hooksPath` 或 `.git/hooks/pre-commit` 后，执行下列命令。已有钩子时按说明接入原有流程，保留其余检查。
+
+```sh
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
+```
+
+使用 Codex CLI 时，在可信项目中打开 `/hooks`，审阅并信任项目 `PreToolUse` 定义。钩子仅覆盖支持的写入方式。所有工具都必须遵循同一规则。若检测到越界，先暂停，再弹窗说明路径、操作、影响和建议目录。明确同意只对该次操作生效，拒绝、超时或无法确认时终止。CI 和 Docker 构建阶段必须先解决越界才能继续。
 
 ## 2. 初始化依赖与环境
 
@@ -153,7 +167,7 @@ npm run dev
 ### 3.3 第三个终端 C 执行可重复的验收
 
 ```sh
-uv run --python 3.13 python scripts/smoke.py --port 5173
+uv run --python 3.13 python -m tests smoke --port 5173
 ```
 
 看到 `brief` 与 `triage` 两行通过，说明请求已从 Vite 代理到后端，离线 JSON 与 AG-UI 内容一致。此时没有要求构建静态页面，因此不加 `--check-page`。
@@ -309,6 +323,7 @@ uv run --locked black --check app/domain/triage.py app/schemas/triage.py tests/t
 
 ```sh
 cd frontend
+npm run typecheck:tests
 npm test -- tests/contracts.test.ts
 npm run build
 ```
@@ -390,7 +405,15 @@ uv run --locked pytest -q tests/test_triage_api.py tests/test_ui_assets.py
 
 `test_triage_api.py` 校验业务 JSON、原生表单和 AG-UI 三条路径，同时覆盖 401、422、502、异常脱敏、无效结构与提前终止。`test_ui_assets.py` 检查重定向、生产入口和分块，它要求 `frontend/dist` 已完成构建。
 
-### 7.1 连接真实服务执行前端联调
+### 7.1 从根目录进行平台验收
+
+完成两份练习补丁并重启后端后，在根目录执行以下命令。它会先检查测试目录边界，随后通过 Vite 验证两个 Agent 的 HTTP JSON 和 AG-UI，再运行指定的 React 联调用例。初始版本去掉 `--exercise`。对容器运行时把端口改为实际映射端口并加 `--check-page`。
+
+```sh
+uv run --python 3.13 python -m tests platform --port 5173 --exercise
+```
+
+只定位前端联调问题时，可单独运行下方等效的组件步骤。已通过整体验收且没有相关改动时，直接复用结果。
 
 保持终端 A、B 运行。以下用例在 jsdom 中渲染真正的 React 组件，向本机服务发送 HTTP 请求。不会打开可见浏览器。指定 `TRIAGE_EXERCISE=1` 会核对练习后的默认样例和处理组。
 
@@ -422,7 +445,9 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 | 修改云端适配 | backend · `uv run --locked pytest -q tests/test_azure.py` | 使用模拟传输检查 SDK、重试、序列化和生产探测 |
 | 修改前端协议 | frontend · `npm test -- tests/stream.test.ts` | 多字节分片、CRLF、异常、中断 |
 | 修改调试台交互 | frontend · `npm test -- tests/Workbench.test.tsx` | 令牌、取消、快捷键、错误、草稿、事件 |
-| 修改镜像脚本 | 根目录 · `uv run --python 3.13 python -m unittest -v scripts.tests.test_build` | 构建失败跳过导出，导出失败保留旧归档 |
+| 修改镜像脚本 | 根目录 · `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive` | 构建失败跳过导出，验证 legacy 格式与旧包保留 |
+| 修改边界检查 | 根目录 · `uv run --python 3.13 python -m tests check tests.governance.test_boundaries` | 拒绝、超时、无交互、跨目录移动和单次批准 |
+| 修改独立服务生成 | 根目录 · `uv run --python 3.13 python -m tests check tests.scaffold.test_template` | 三处测试目录和钩子都在新副本，凭据与依赖均排除 |
 
 失败时记录命令、文件、用例名和请求 ID。先复现失败点，再定点修改并复验对应文件。只因依赖关系明确时扩大范围，保留原始断言与超时。
 
@@ -430,7 +455,7 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 
 ### 8.1 在独立端口验证练习版本
 
-Docker 使用根目录作为构建上下文。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建。运行阶段只带 Python 依赖、后端代码、提示词、非敏感 YAML、Nginx 与构建好的页面。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
+Docker 使用根目录作为构建上下文。独立检查阶段验证允许进入镜像的源码，发现越界立即停止。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建。运行阶段只带 Python 依赖、后端代码、提示词、非敏感 YAML、Nginx 与构建好的页面。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
 
 在根目录选择一个空闲端口，下面使用 18777。项目名 `agno-training` 用于隔离练习容器。
 
@@ -454,7 +479,7 @@ export AGENT_HTTP_PORT=18777
 docker compose -p agno-training config --quiet
 docker compose -p agno-training up --build --wait --wait-timeout 100
 docker compose -p agno-training ps
-uv run --python 3.13 python scripts/smoke.py --port 18777 --check-page --exercise
+uv run --python 3.13 python -m tests smoke --port 18777 --check-page --exercise
 ```
 
 初始主分支版本去掉 `--exercise`。练习版本应同时通过简报、全公司登录故障、VPN 分诊和页面资源校验。打开 [容器调试台](http://127.0.0.1:18777/home/index.html)，确认默认工单和结果。停掉前端开发服务器后，容器中的页面仍然可以使用。
@@ -471,16 +496,17 @@ Nginx 和 AgentOS 由 `deploy/entrypoint.sh` 管理。任一主进程意外退�
 
 ### 8.2 导出离线部署镜像
 
-如需移交到不能访问依赖源的机器，在装有 Docker 的构建机使用 Bash 或 Git Bash。
+在装有 Docker、uv 和 Python 3.13 的构建机使用 Bash 或 Git Bash。当前上传平台要求制作端 Docker Server ≥ 1.11.2、标准 legacy Docker archive、顶层含 `manifest.json`。本项目的多阶段构建使用现代 Docker 环境。用户指定新打包方式时，按[打包准则](Docker打包准则.md)切换方法并更新验证条件。
 
 ```bash
-bash build_.sh
+bash build_.sh dist
+uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest
 docker image inspect agno-starter:latest --format '{{.Id}}'
 ```
 
-只有构建和导出都成功才会替换根目录的 `agno-starter.tar`。失败时不要把上一份同名归档当作新版本分发。复制归档时随附镜像 ID、Git 提交号、目标架构和校验值。服务生成器创建的独立副本使用自己的镜像和归档名称。
+构建、导出、转换、逐层验证和回灌比对成功后才能替换 `dist/agno-starter.tar`。只上传这个 TAR。保留同目录下的 `agno-starter.tar.sha256` 和 `agno-starter.tar.verification.json`，交接时记录 Git 提交号，核对镜像 ID、目标架构和校验值。失败时不要把旧包当作新版本。服务生成器创建的独立副本使用自己的镜像和归档名称。
 
-在与构建架构兼容的目标机器，用以下命令在另一个本地端口验证离线镜像。
+在兼容 `linux/amd64` 的目标机器进入存放 TAR 的目录，核对摘要后在另一个本地端口验证离线镜像。若有同名旧镜像需保留，先为其单独打标签。
 
 ```sh
 docker load -i agno-starter.tar
@@ -488,7 +514,7 @@ docker run -d --name agno-training-offline -p 127.0.0.1:18779:80 -e SPRING_PROFI
 docker inspect --format '{{.State.Health.Status}}' agno-training-offline
 ```
 
-健康状态从 `starting` 变为 `healthy` 后，可在有本仓库脚本的同机终端执行 `uv run --python 3.13 python scripts/smoke.py --port 18779 --check-page --exercise`。初始版本同样去掉 `--exercise`。若目标机只带镜像，可打开 [18779 调试台](http://127.0.0.1:18779/home/index.html) 手动验证。完成后仅停止并移除本次创建的容器。
+健康状态从 `starting` 变为 `healthy` 后，可在有本仓库脚本的同机终端执行 `uv run --python 3.13 python -m tests smoke --port 18779 --check-page --exercise`。初始版本同样去掉 `--exercise`。若目标机只带镜像，可打开 [18779 调试台](http://127.0.0.1:18779/home/index.html) 手动验证。完成后仅停止并移除本次创建的容器。
 
 ```sh
 docker stop agno-training-offline
@@ -536,7 +562,7 @@ git status --short
 | --- | --- |
 | `ModuleNotFoundError: app` | 当前目录应为 `backend`。用 `uv run --locked python -m app.main` 按包启动 |
 | 端口占用或页面显示旧服务 | 查本机监听和 `docker compose ps`。确认前端代理与实际启动的后端属于同一个副本 |
-| `npm ci` 或 Vitest 启动失败 | 检查 Node 版本、npm 源和锁文件。使用项目声明的 22.x 或 24.x 版本 |
+| `npm ci` 或 Vitest 启动失败 | 检查 uv、Python 3.13、Node 版本、npm 源和锁文件。使用项目声明的 22.x 或 24.x 版本 |
 | 5173 页面离线 | 先直连后端 `/api/health`，再访问 5173 的同一路径。改 `frontend/.env` 后重启 Vite |
 | 7777 的页面 404，接口正常 | 本地调试先用 5173。要由 FastAPI 提供页面，完成 `npm run build` 后重启后端 |
 | 401、422、502 | 分别核对服务令牌、业务请求字段、模型和上游状态。Nginx 502 还要查看容器内后端是否启动 |

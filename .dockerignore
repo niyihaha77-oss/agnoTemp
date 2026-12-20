@@ -1,5 +1,7 @@
 **
 !Dockerfile
+!scripts/
+!scripts/check_boundaries.py
 !deploy/
 !deploy/entrypoint.sh
 !deploy/nginx.conf

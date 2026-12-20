@@ -2,13 +2,18 @@ from shutil import copytree
 
 import httpx
 import pytest
+from scripts.check_boundaries import authorize, scan
 
-from app.application import create_app
-from app.core.config import APP_DIR, load_settings
+
+def pytest_configure(config):
+    if not authorize(scan(scope="backend"), "运行后端测试"):
+        pytest.exit("测试代码越界，未获本次许可", returncode=2)
 
 
 @pytest.fixture(scope="session")
 def config_root(tmp_path_factory):
+    from app.core.config import APP_DIR
+
     # 只复制非敏感模板，测试从不读取开发者本机的 .env。
     root = tmp_path_factory.mktemp("isolated_config")
     copytree(APP_DIR / "resources", root / "resources")
@@ -17,11 +22,15 @@ def config_root(tmp_path_factory):
 
 @pytest.fixture
 def settings(config_root):
+    from app.core.config import load_settings
+
     return load_settings(config_root, {"SPRING_PROFILES_ACTIVE": "test"})
 
 
 @pytest.fixture
 async def client(settings):
+    from app.application import create_app
+
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with httpx.AsyncClient(

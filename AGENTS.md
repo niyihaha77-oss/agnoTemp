@@ -7,6 +7,7 @@
 | Agent、接口、模型、环境 | `backend/app/application.py` | [backend/AGENTS.md](backend/AGENTS.md) |
 | React 页面、交互、数据校验 | `frontend/src/pages/Workbench.tsx` | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | 部署、构建、模板复制 | `Dockerfile`、`deploy/`、`scripts/` | [技术规范](README.md)和本文件 |
+| 跨端联调、镜像与脚手架回归 | `tests/__main__.py` | [测试工作包](tests/README.md) |
 | 新人上手、需求演练 | `examples/triage/` | [开发操作手册](documents/Agent开发操作手册.md)和[项目文件树](PROJECT_TREE.md) |
 
 ## 接手任务
@@ -25,15 +26,27 @@
 - 修改目录或入口时更新 [PROJECT_TREE.md](PROJECT_TREE.md)、两端分包说明、Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。
 
+## 测试隔离与越界确认
+
+- 只允许在 `tests/`、`backend/tests/` 和 `frontend/tests/` 编写测试代码、夹具、模拟、快照和测试专用配置。平台验收、脚本回归归根目录，端内测试归对应工程。独立服务副本遵循同样的相对路径。测试可以导入业务模块，业务模块禁止反向依赖测试。
+- 写入、复制、移动、生成、运行、提交和打包前先核对范围。发现要把测试写入正式代码、混用测试配置或已有越界时，立即暂停相关操作。**必须弹窗，用户明确同意后才能执行本次动作。** 弹窗列出目标路径、拟执行动作、违规原因、影响和推荐测试目录。Codex 优先使用 `request_user_input_async` 或宿主等效确认弹窗。没有弹窗能力时保持阻止。
+- 拒绝、关闭、超时、无回复、无交互条件均不得视为同意。不得预选同意、自行点选、记住授权、绕过钩子或更换工具执行同一动作。一次同意只覆盖弹窗列明的路径和操作。优先把测试移回合规目录，修复后复查。用户同意修复某处不等于允许其他越界。
+- 修改优先使用可审阅补丁。按[启用说明](tests/README.md)配置项目级写入前检查和 Git 提交前检查。自动检查未覆盖的工具、外部编辑器和动态生成也受本规范约束。CI 与 Docker 构建阶段遇到越界直接失败，禁止将测试带入运行镜像。
+
+## 镜像打包
+
+默认执行 `bash build_.sh dist`，交付顶层有 `manifest.json` 的单镜像 legacy Docker archive，制作端 Docker Server 至少 1.11.2。核验镜像 ID、标签、架构、层摘要和回灌结果。按[打包准则](documents/Docker打包准则.md)本地交付 TAR、摘要和报告，只上传 TAR。**用户指定新打包方式时改用最新方式**，同步调整构建、验证、用例与交付文档。
+
 ## 定向验证
 
 根据修改选择对应检查。后端与前端命令在各自子目录规范中。以下命令从仓库根执行。
 
 | 改动 | 检查 |
 | --- | --- |
-| 模板复制与忽略规则 | `uv run --python 3.13 python -m unittest -v scripts.tests.test_template` |
-| 构建脚本 | `uv run --python 3.13 python -m unittest -v scripts.tests.test_build`，需要 Bash |
-| 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `scripts/smoke.py --check-page`，检查容器停止状态 |
+| 模板复制与忽略规则 | `uv run --python 3.13 python -m tests check tests.scaffold.test_template` |
+| 构建脚本 | `uv run --python 3.13 python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive`，需要 Bash |
+| 测试隔离与弹窗 | `uv run --python 3.13 python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
+| 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests smoke --port <宿主端口> --check-page`，检查容器停止状态 |
 | 练习与操作手册 | 在干净副本按手册应用两份补丁，先验证新增用例能复现缺口，再检查实现及 `--exercise` |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。

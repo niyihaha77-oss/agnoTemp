@@ -8,6 +8,11 @@ import tempfile
 import tomllib
 from pathlib import Path
 
+if __package__:
+    from . import check_boundaries
+else:
+    import check_boundaries
+
 ROOT = Path(__file__).resolve().parents[1]
 # 不遍历仓库根或虚拟环境，避免把开发机日志、凭据和构建产物带入新项目。
 FILES = (
@@ -18,6 +23,8 @@ FILES = (
     ".dockerignore",
     ".gitattributes",
     ".gitignore",
+    ".codex/hooks.json",
+    ".githooks/pre-commit",
     "Dockerfile",
     "compose.yaml",
     "build_.sh",
@@ -48,13 +55,18 @@ FILES = (
     "frontend/src/**/*.css",
     "frontend/tests/**/*.ts",
     "frontend/tests/**/*.tsx",
+    "frontend/tests/tsconfig.json",
+    "tests/README.md",
+    "tests/**/*.py",
     "documents/README.md",
     "documents/Agent开发操作手册.md",
+    "documents/Docker打包准则.md",
     "documents/archive/*.md",
     "examples/triage/*.patch",
     "scripts/new_service.py",
-    "scripts/smoke.py",
-    "scripts/tests/*.py",
+    "scripts/check_boundaries.py",
+    "scripts/codex_boundary.py",
+    "scripts/docker_archive.py",
 )
 
 
@@ -83,6 +95,9 @@ def create_service(slug: str, root: Path = ROOT) -> Path:
     if service.exists() or service.is_symlink():
         raise FileExistsError(service)
     files = sources(root)
+    problems = check_boundaries.scan(root)
+    if not check_boundaries.authorize(problems, f"生成 services/{name}/"):
+        raise ValueError("测试越界未获本次许可，未创建服务")
     backend = tomllib.loads((root / "backend/pyproject.toml").read_text(encoding="utf-8"))
     frontend = json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))
     original = backend["project"]["name"]

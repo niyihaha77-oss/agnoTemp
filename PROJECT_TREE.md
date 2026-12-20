@@ -1,6 +1,6 @@
 # 项目文件树
 
-本清单覆盖 Git 中的 107 个文件。首次使用可先读[技术规范](README.md)与[开发操作手册](documents/Agent开发操作手册.md)。应用、服务和测试都使用真实源码目录。运行时生成的文件见末尾。
+本清单覆盖 Git 中的 124 个文件。首次使用可先读[技术规范](README.md)与[开发操作手册](documents/Agent开发操作手册.md)。应用、服务和测试都使用真实源码目录。运行时生成的文件见末尾。
 
 | 想修改什么 | 先看哪里 |
 | --- | --- |
@@ -8,7 +8,8 @@
 | 注册新 Agent | [后端装配入口](backend/app/application.py)和[前端注册表](frontend/src/features/agents.ts) |
 | 修改前端界面 | [工作台](frontend/src/pages/Workbench.tsx)、`components/` 和 `features/<id>/` |
 | 排查端口或代理 | `backend/app/core/config.py`、`frontend/vite.config.ts`、`compose.yaml`、`deploy/nginx.conf` |
-| 独立服务与离线镜像 | `scripts/new_service.py`、`Dockerfile`、`build_.sh` |
+| 平台验收与测试隔离 | [测试工作包](tests/README.md)、[根规范](AGENTS.md)、`scripts/check_boundaries.py` |
+| 独立服务与离线镜像 | `scripts/new_service.py`、`Dockerfile`、`build_.sh`、[打包准则](documents/Docker打包准则.md) |
 
 ```text
 agnoTemp/
@@ -67,7 +68,7 @@ agnoTemp/
 │   ├── pyproject.toml                            # Python 依赖、pytest、Ruff 与 Black 配置
 │   ├── requirements.txt                          # 镜像使用的锁定运行依赖
 │   ├── tests/                                    # 定向后端验证
-│   │   ├── conftest.py                           # 隔离配置与异步 HTTP 客户端
+│   │   ├── conftest.py                           # 收集前边界检查、隔离配置与异步客户端
 │   │   ├── test_agent.py                         # 简报规则和真实 Agno 调用
 │   │   ├── test_azure.py                         # Azure SDK 模拟传输与生产探测
 │   │   ├── test_config.py                        # 环境覆盖、隔离与失败策略
@@ -83,7 +84,7 @@ agnoTemp/
 │   ├── README.md                                 # 前端分包、调试和联调说明
 │   ├── index.html                                # Vite HTML 入口
 │   ├── package-lock.json                         # npm 跨平台依赖锁
-│   ├── package.json                              # 前端依赖与运行脚本
+│   ├── package.json                              # 前端依赖及带边界检查的开发、构建和测试命令
 │   ├── src/                                      # 前端源码
 │   │   ├── api/                                  # 网络与协议
 │   │   │   ├── client.ts                         # 请求头、令牌、状态码与请求 ID
@@ -119,9 +120,32 @@ agnoTemp/
 │   │   ├── Workbench.test.tsx                    # 草稿、令牌、取消和异常交互
 │   │   ├── contracts.test.ts                     # 接口形状和前端契约
 │   │   ├── dom.ts                                # jsdom 布局 API 适配
-│   │   └── stream.test.ts                        # 分片边界和流式错误
-│   ├── tsconfig.json                             # 严格类型与编译范围
-│   └── vite.config.ts                            # 基路径、代理、构建分块与 Vitest 配置
+│   │   ├── stream.test.ts                        # 分片边界和流式错误
+│   │   ├── tsconfig.json                         # 独立检查测试文件的 TypeScript 类型
+│   │   └── vitest.config.ts                      # 测试文件匹配、环境与模拟清理
+│   ├── tsconfig.json                             # 正式应用与 Vite 配置的严格类型检查
+│   └── vite.config.ts                            # 基路径、开发代理与生产构建分块
+├── tests/                                        # 平台测试工作包
+│   ├── README.md                                 # 分层、运行方式、越界确认与首次启用
+│   ├── __init__.py                               # 声明 Python 包
+│   ├── __main__.py                               # 指定模块、接口冒烟与平台联调统一入口
+│   ├── governance/                               # 目录隔离和协作规则回归
+│   │   ├── __init__.py                           # 声明 Python 包
+│   │   └── test_boundaries.py                    # 模拟补丁、暂存内容、确认与超时拒绝
+│   ├── integration/                              # 跨模块与部署验收
+│   │   ├── __init__.py                           # 声明 Python 包
+│   │   └── smoke.py                              # 本机双 Agent、页面和 VPN 练习冒烟
+│   ├── packaging/                                # 镜像构建与归档回归
+│   │   ├── __init__.py                           # 声明 Python 包
+│   │   ├── test_build.py                         # 越界或构建失败中止、旧包保护与回灌检查
+│   │   └── test_docker_archive.py                # 真实小型 TAR、引擎门槛、层顺序与损坏检测
+│   └── scaffold/                                 # 独立服务生成回归
+│       ├── __init__.py                           # 声明 Python 包
+│       └── test_template.py                      # 模板复制范围、命名、测试包与防覆盖
+├── .codex/                                       # 项目级 Codex 钩子，需用户审阅信任
+│   └── hooks.json                                # PreToolUse 补丁及常见写入前检查定义
+├── .githooks/                                    # 当前仓库的 Git 钩子
+│   └── pre-commit                                # 提交前检查暂存区源码与重命名
 ├── deploy/                                       # 容器部署配置
 │   ├── entrypoint.sh                             # AgentOS 和 Nginx 进程管理
 │   └── nginx.conf                                # 静态文件、缓存、同源代理与 SSE
@@ -131,6 +155,7 @@ agnoTemp/
 │       └── 02-implementation.patch               # 补齐规则、指令、前端契约与示例
 ├── documents/                                    # 团队开发文档
 │   ├── Agent开发操作手册.md                      # 工单分诊从克隆到部署与回退的完整练习
+│   ├── Docker打包准则.md                         # 平台 legacy TAR 制作、复验与方式变更约定
 │   ├── README.md                                 # 当前规范和历史材料索引
 │   └── archive/                                  # 原始资料，仅供追溯
 │       ├── 协作规范原稿.md                       # 历史原稿
@@ -140,14 +165,13 @@ agnoTemp/
 │       ├── 技术要求规范-技术规约简版.md          # 历史原稿
 │       └── 技术要求规范-技术选项.md              # 历史原稿
 ├── scripts/                                      # 开发与交付辅助工具
-│   ├── new_service.py                            # 按源码白名单创建独立服务
-│   ├── smoke.py                                  # 本机双 Agent、页面和 VPN 冒烟
-│   └── tests/                                    # 脚本回归检查
-│       ├── test_build.py                         # 构建失败、导出失败与成功替换
-│       └── test_template.py                      # 模板复制范围、命名和防覆盖
-├── Dockerfile                                    # Node 构建阶段及 Python 运行镜像
+│   ├── check_boundaries.py                       # 工作区或暂存区检查、越界弹窗及单次授权
+│   ├── codex_boundary.py                         # 解析拟写入内容，未获同意时阻止工具调用
+│   ├── docker_archive.py                         # Docker 服务端版本、归档转换与层校验
+│   └── new_service.py                            # 按源码白名单创建独立服务
+├── Dockerfile                                    # 源码边界检查、Node 构建和 Python 运行镜像
 ├── compose.yaml                                  # 服务编排、环境文件与宿主端口
-├── build_.sh                                     # 构建镜像并原子替换离线归档
+├── build_.sh                                     # 构建、转换、逐层验证和回灌 legacy 镜像
 ├── .dockerignore                                 # 镜像构建白名单，排除凭据与本机依赖
 ├── .gitattributes                                # 跨平台文本与 LF 换行约定
 └── .gitignore                                    # 本机配置、缓存、虚拟环境和归档排除规则
@@ -160,6 +184,6 @@ agnoTemp/
 | `backend/.venv/` | `uv sync --locked` |
 | `backend/app/config/*.env`、`frontend/.env` | 从样例创建的本地配置 |
 | `frontend/node_modules/`、`frontend/dist/` | `npm ci`、`npm run build` |
-| `dist/` 与 `*.tar` | 源码交付 ZIP、校验值与离线镜像 |
+| `dist/`、`*.tar` 和 `*.tar.*` | 源码 ZIP、镜像 TAR、校验值与复验报告 |
 
 `scripts/new_service.py` 可额外在 `services/agent-<名称>-service/` 生成独立工程。生成内容由使用者决定如何纳入后续版本管理。

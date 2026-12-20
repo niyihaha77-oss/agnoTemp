@@ -1,0 +1,70 @@
+"""平台测试入口。只运行明确选择的验收或指定的测试模块。"""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import unittest
+from urllib.error import HTTPError, URLError
+
+from scripts.check_boundaries import ROOT, authorize, scan
+
+from .integration.smoke import check
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    selected = commands.add_parser("check", help="运行具名的根目录测试模块或用例")
+    selected.add_argument("names", metavar="tests.包.模块", nargs="+")
+    for mode, help_text in (
+        ("smoke", "只验证两个 Agent 的真实接口"),
+        ("platform", "验证真实接口并用 React 组件联调当前服务"),
+    ):
+        command = commands.add_parser(mode, help=help_text)
+        command.add_argument("--port", type=int, default=7777, help="本机端口")
+        command.add_argument("--check-page", action="store_true", help="检查构建后的页面和分块")
+        command.add_argument("--exercise", action="store_true", help="检查手册中的 VPN 练习")
+    args = parser.parse_args()
+    if not authorize(scan(), "执行平台测试"):
+        return 2
+    if args.action == "check":
+        if not all(name.startswith("tests.") and ".test_" in name for name in args.names):
+            parser.error("请指定 tests.<包>.test_<模块> 或更具体的测试类与用例")
+        suite = unittest.defaultTestLoader.loadTestsFromNames(args.names)
+        if not suite.countTestCases():
+            parser.error("没有找到指定用例")
+        result = unittest.TextTestRunner(verbosity=2).run(suite)
+        return 0 if result.wasSuccessful() else 1
+
+    if not 1 <= args.port <= 65535:
+        parser.error("端口应在 1 至 65535 之间")
+    try:
+        check(args.port, check_page=args.check_page, exercise=args.exercise)
+    except HTTPError as exc:
+        raise SystemExit(f"接口返回 HTTP {exc.code}，请检查服务日志和端口。") from None
+    except (URLError, TimeoutError):
+        raise SystemExit(f"本机 {args.port} 端口未就绪，请等待服务启动并确认映射端口。") from None
+    except RuntimeError as exc:
+        raise SystemExit(str(exc)) from None
+    if args.action == "smoke":
+        return 0
+
+    npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
+    if npm is None:
+        parser.error("平台联调需要 npm，请先在 frontend/ 完成 npm ci")
+    return subprocess.run(
+        [npm, "test", "--", "tests/Workbench.live.test.tsx"],
+        cwd=ROOT / "frontend",
+        env={
+            **os.environ,
+            "AGENT_TEST_PORT": str(args.port),
+            "TRIAGE_EXERCISE": str(int(args.exercise)),
+        },
+        check=False,
+    ).returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

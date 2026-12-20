@@ -2,6 +2,7 @@
 .dockerignore text eol=lf
 .gitattributes text eol=lf
 .gitignore text eol=lf
+.githooks/* text eol=lf
 .python-version text eol=lf
 *.toml text eol=lf
 *.sh text eol=lf

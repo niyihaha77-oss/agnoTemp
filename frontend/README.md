@@ -1,6 +1,6 @@
 # 前端分包与调试入口
 
-从仓库根执行 `cd frontend`，使用 Node.js 22.22.2 以上的 22.x 或 24.15 以上的 24.x。先按[后端说明](../backend/README.md)启动本地服务，再运行以下命令。
+本机开发需安装 uv 与 Python 3.13，用于执行边界检查。从仓库根执行 `cd frontend`，使用 Node.js 22.22.2 以上的 22.x 或 24.15 以上的 24.x。先按[后端说明](../backend/README.md)启动本地服务，再运行以下命令。
 
 ```sh
 npm ci
@@ -27,7 +27,10 @@ npm run dev
 
 ## 定向检查
 
+正式应用由 `vite.config.ts` 和 `tsconfig.json` 构建。Vitest 只加载 [tests/vitest.config.ts](tests/vitest.config.ts)，测试类型使用 [tests/tsconfig.json](tests/tsconfig.json)。所有测试、夹具和模拟都放在 `tests/`，禁止写入 `src/`。开发、测试与构建入口会先检查前端边界，越界时需弹窗并由用户单次确认。跨端联调见[平台测试工作包](../tests/README.md)。
+
 ```sh
+npm run typecheck:tests
 npm test -- tests/contracts.test.ts
 npm test -- tests/Workbench.test.tsx
 npm run build

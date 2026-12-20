@@ -19,6 +19,12 @@
 - Agent 实例不保留跨用户的可变状态、消息或临时凭据。使用请求范围的业务标识和关联 ID。日志只写必要元数据，避免密钥、原始异常消息、提示词、工单、模型输出及原始令牌。
 - 变更依赖后执行 `uv lock` 和 `uv export --locked --no-dev --no-emit-project --no-hashes --no-annotate -o requirements.txt`。提交 `pyproject.toml`、`uv.lock`、`requirements.txt` 的一致变更。
 
+## 测试边界
+
+测试类、`test_*` 函数、模拟模型、测试夹具和替身只放在 `backend/tests/`。平台验收放根目录 `tests/`。禁止在 `app/` 导入测试模块、添加仅供用例触发的路由或分支。离线模型和环境配置属于产品功能，禁止在其中嵌入测试逻辑。pytest 由 [tests/conftest.py](tests/conftest.py) 在收集用例前检查后端。
+
+发现越界立即停止写入、执行或提交，按[根规范](../AGENTS.md)弹窗说明路径、影响及推荐位置。仅在用户明确同意后执行列明的单次操作。无确认则停止，无法弹窗也停止。
+
 ## 按修改选测试
 
 | 修改 | 命令 |

@@ -16,10 +16,17 @@
 - 令牌仅存在页面内存并放入 `Authorization`。禁止写入前端环境变量、地址、日志、浏览器持久存储或示例。用户正文与模型结果以文本展示，不使用 `dangerouslySetInnerHTML`。
 - 处理等待、空输入、离线重试、鉴权、超长、运行中、停止、异常及成功状态。表单提供关联标签，图标按钮提供可访问名称。核对键盘操作、中文输入法、窄屏、长文本及错误反馈。
 
+## 测试边界
+
+`*.test.ts(x)`、`*.spec.ts(x)`、DOM 模拟、测试数据和测试专用配置只放在 `frontend/tests/`。平台验收由根目录 `tests/` 编排。`src/` 不得导入测试模块、Vitest 或 Testing Library，不添加测试专用组件和模拟响应。`vite.config.ts` 与根 `tsconfig.json` 仅服务于正式应用，测试配置独立放在 [tests/vitest.config.ts](tests/vitest.config.ts) 和 [tests/tsconfig.json](tests/tsconfig.json)。
+
+发现越界时先暂停写入、执行或提交，按[根规范](../AGENTS.md)弹窗说明路径、影响和推荐位置。用户明确同意后才能执行该次操作。拒绝、超时、关闭或无法显示弹窗均不得执行。
+
 ## 定向验证
 
 | 修改 | 命令 |
 | --- | --- |
+| 用例与测试配置 | `npm run typecheck:tests`，再选对应 Vitest 文件 |
 | SSE、分片和错误事件 | `npm test -- tests/stream.test.ts` |
 | 新增字段、枚举、请求形状 | `npm test -- tests/contracts.test.ts` |
 | 页面、选项、取消、令牌 | `npm test -- tests/Workbench.test.tsx` |

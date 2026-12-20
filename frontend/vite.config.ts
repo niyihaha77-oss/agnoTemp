@@ -1,6 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { loadEnv } from 'vite'
-import { defineConfig } from 'vitest/config'
+import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const { API_PROXY_TARGET } = loadEnv(mode, process.cwd(), 'API_')
@@ -34,6 +33,5 @@ export default defineConfig(({ mode }) => {
         },
       },
     },
-    test: { environment: 'node', restoreMocks: true, unstubGlobals: true },
   }
 })

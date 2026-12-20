@@ -1,9 +1,7 @@
 """只验证本机未开启令牌的 local 服务。可选校验生产构建的页面和手册练习。"""
 
-import argparse
 import json
 import re
-from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -93,19 +91,3 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
                 if response.headers.get_content_type() == "text/html" or not response.read(1):
                     raise RuntimeError(f"资源不可用 {path}")
         print(f"通过 · 调试台入口与 {len(assets)} 个静态资源可用")
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=7777, help="本地映射端口，默认 7777")
-    parser.add_argument("--check-page", action="store_true", help="检查构建后的页面与分块文件")
-    parser.add_argument("--exercise", action="store_true", help="检查手册中的 VPN 分类练习")
-    args = parser.parse_args()
-    try:
-        check(args.port, check_page=args.check_page, exercise=args.exercise)
-    except HTTPError as exc:
-        raise SystemExit(f"接口返回 HTTP {exc.code}，请检查服务日志和端口。") from None
-    except (URLError, TimeoutError):
-        raise SystemExit(f"本机 {args.port} 端口未就绪，请等待服务启动并确认映射端口。") from None
-    except RuntimeError as exc:
-        raise SystemExit(str(exc)) from None

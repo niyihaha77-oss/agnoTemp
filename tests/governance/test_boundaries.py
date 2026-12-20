@@ -1,0 +1,251 @@
+"""用内存中的拟议改动验证边界。绝不向正式目录放入示例测试。"""
+
+import io
+import json
+import os
+import subprocess
+import sys
+import unittest
+from contextlib import redirect_stderr
+from unittest.mock import patch
+
+from scripts import check_boundaries as policy
+from scripts import codex_boundary as hook
+
+
+def event(command, tool="apply_patch"):
+    return {
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "cwd": str(policy.ROOT),
+        "tool_input": {"command": command},
+    }
+
+
+PROPOSAL = (
+    "*** Begin Patch\n*** Update File: backend/app/entry.py\n@@\n+import pytest\n*** End Patch"
+)
+
+
+class SourceTest(unittest.TestCase):
+    def test_allowed_test_roots_and_generated_service(self):
+        for folder in policy.TEST_ROOTS:
+            for prefix in ("", "services/agent-billing-service/"):
+                with self.subTest(folder=folder, prefix=prefix):
+                    name = prefix + folder + "fixtures/test_helper.py"
+                    self.assertIsNone(policy.violation(name, "import pytest"))
+
+    def test_misplaced_files_and_data(self):
+        for name in (
+            "scripts/tests/test_old.py",
+            "backend/app/test_agent.py",
+            "backend/app/domain/conftest.py",
+            "backend/app/fixtures/samples.json",
+            "frontend/src/__mocks__/store.ts",
+            "frontend/src/state.spec.tsx",
+            "frontend/src/Store.TEST.JS",
+            "frontend/vitest.config.ts",
+            "frontend/src/view.snap",
+            "services/agent-customer-service/backend/app/agents/plan_test.py",
+            "check.test.ps1",
+        ):
+            with self.subTest(name=name):
+                self.assertIn(name, policy.violation(name, ""))
+
+    def test_backend_inline(self):
+        for source in (
+            "from unittest.mock import patch",
+            "import pytest as framework",
+            "from ..tests import scenario",
+            "import services.test_agent",
+            "class Scenario(unittest.TestCase): pass",
+            "async def test_lookup(): pass",
+            "def test_user(",
+            "    @pytest.fixture",
+        ):
+            with self.subTest(source=source):
+                self.assertIsNotNone(policy.violation("backend/app/api/router.py", source))
+
+    def test_frontend_inline_and_test_config(self):
+        for source in (
+            "import { x } from 'vitest/config'",
+            "import '@testing-library/jest-dom'",
+            "const m = require('../tests/dom')",
+            "await import('./other.test')",
+            "it.runIf(port)('confirms', () => {})",
+            "describe('page', () => {})",
+            "vi.mock('transport')",
+            "const provider = vi.fn()",
+            "export class StreamTest {}",
+            "if (import.meta.vitest) {}",
+        ):
+            with self.subTest(source=source):
+                self.assertIsNotNone(policy.violation("frontend/src/example.ts", source))
+        self.assertIsNotNone(
+            policy.violation("frontend/tsconfig.json", '{"include":["src","tests/**/*.tsx"]}')
+        )
+        self.assertIsNotNone(
+            policy.violation(
+                "frontend/tsconfig.json", '{"compilerOptions":{"types":["vitest/globals"]}}'
+            )
+        )
+
+    def test_allow_real_application_code_and_documentation(self):
+        for path, source in (
+            ("backend/app/core/config.py", "PROFILE = 'test'\n# import pytest\nassert PROFILE"),
+            ("backend/app/example.py", "def latest_run():\n    return 'def test_one():'"),
+            ("backend/app/resources/application-test.yml", "model_provider: local"),
+            ("frontend/tsconfig.json", '{"include":["src"],"exclude":["tests"]}'),
+            ("frontend/src/api.ts", "/^x/.test(value)\n// import { test } from 'vitest'"),
+            ("frontend/vite.config.ts", "import { defineConfig } from 'vite'"),
+            ("documents/manual.md", "import pytest"),
+        ):
+            with self.subTest(path=path):
+                self.assertIsNone(policy.violation(path, source))
+
+    def test_staged_scan_reads_the_index_instead_of_local_changes(self):
+        changed = b"A\0frontend/tests/dom.ts\0M\0backend/app/entry.py\0"
+        with patch.object(
+            subprocess, "check_output", side_effect=[changed, b"import pytest"]
+        ) as git:
+            problems = policy.scan(index=True)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("backend/app/entry.py", problems[0])
+        self.assertIn("--cached", git.call_args_list[0].args[0])
+        self.assertEqual(
+            git.call_args.args[0], ["git", "cat-file", "blob", ":backend/app/entry.py"]
+        )
+
+    def test_staged_move_of_unmarked_helper_is_not_a_normal_addition(self):
+        changed = b"R100\0frontend/tests/dom.ts\0frontend/src/layout.ts\0"
+        with patch.object(subprocess, "check_output", return_value=changed):
+            problems = policy.scan(index=True)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("frontend/tests/dom.ts", problems[0])
+        self.assertIn("frontend/src/layout.ts", problems[0])
+
+
+class ConfirmationTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stderr(io.StringIO()))
+        self.enterContext(patch.dict(os.environ, {"CI": ""}))
+
+    def test_approval_is_only_for_this_action(self):
+        with patch.object(policy, "dialog", side_effect=[True, False]) as prompt:
+            self.assertEqual(hook.decision(event(PROPOSAL)), {})
+            output = hook.decision(event(PROPOSAL))["hookSpecificOutput"]
+        self.assertEqual(prompt.call_count, 2)
+        self.assertIn("backend/app/entry.py", prompt.call_args.args[0])
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn("backend/app/entry.py", output["permissionDecisionReason"])
+
+    def test_headless_or_ci_cannot_approve(self):
+        with patch.object(policy, "dialog") as prompt:
+            self.assertFalse(policy.authorize(["problem"], "test", interactive=False))
+            with patch.dict(os.environ, {"CI": "true"}):
+                self.assertFalse(policy.authorize(["problem"], "test"))
+                self.assertTrue(policy.authorize([], "test"))
+        prompt.assert_not_called()
+
+    def test_unavailable_or_unanswered_dialog_denies(self):
+        with patch.object(policy, "dialog", side_effect=[OSError(), None]):
+            self.assertFalse(policy.authorize(["problem"], "test"))
+            self.assertFalse(policy.authorize(["problem"], "test"))
+
+    def test_timeout_denies(self):
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(policy.threading, "Thread") as thread,
+        ):
+            thread.return_value.is_alive.return_value = True
+            self.assertFalse(policy.authorize(["problem"], "test"))
+        thread.return_value.join.assert_called_once_with(timeout=90)
+
+    def test_windows_only_explicit_yes_accepts_and_no_is_default(self):
+        import ctypes
+
+        with (
+            patch.object(sys, "platform", "win32"),
+            patch.object(ctypes, "windll", create=True) as dll,
+        ):
+            window = dll.user32.MessageBoxW
+            window.side_effect = [6, 7, 0]
+            self.assertTrue(policy.dialog("question"))
+            self.assertFalse(policy.dialog("question"))
+            self.assertFalse(policy.dialog("question"))
+            self.assertEqual(window.call_args.args[-1] & 0x100, 0x100)
+
+
+class PreToolUseTest(unittest.TestCase):
+    def test_patch_paths_multiple_files_and_normalized_traversal(self):
+        command = (
+            "*** Begin Patch\n"
+            "*** Add File: ../tests/valid.test.ts\n+import 'vitest'\n"
+            "*** Update File: ../tests/../src/store.ts\n@@\n+import 'vitest'\n"
+            f"*** Add File: {policy.ROOT / 'backend/app/agent.py'}\n+def test_call(): pass\n"
+            "*** End Patch"
+        )
+        problems = hook.patch_problems(policy.ROOT / "frontend/src", command)
+        self.assertEqual(len(problems), 2)
+        self.assertIn("frontend/src/store.ts", problems[0])
+        self.assertIn("backend/app/agent.py", problems[1])
+
+    def test_test_move_is_blocked_even_if_renamed(self):
+        command = (
+            "*** Begin Patch\n*** Update File: frontend/tests/dom.ts\n"
+            "*** Move to: frontend/src/layout.ts\n*** End Patch"
+        )
+        self.assertEqual(len(hook.patch_problems(policy.ROOT, command)), 1)
+
+    def test_removal_normal_write_and_read_only_shell_do_not_prompt(self):
+        command = (
+            "*** Begin Patch\n*** Delete File: backend/app/test_bad.py\n"
+            "*** Update File: frontend/vite.config.ts\n@@\n-import 'vitest'\n"
+            "+import {defineConfig} from 'vite'\n*** End Patch"
+        )
+        with patch.object(policy, "dialog") as prompt:
+            self.assertEqual(hook.decision(event(command)), {})
+            for shell in (
+                "git diff -- frontend/src/a.test.ts",
+                "Get-Content backend/tests/test_agent.py",
+                "npm test -- tests/contracts.test.ts",
+                "Set-Content tests/helper.py 'import pytest'",
+                "mv scripts/smoke.py tests/integration/smoke.py",
+            ):
+                self.assertEqual(hook.decision(event(shell, "Bash")), {})
+        prompt.assert_not_called()
+
+    def test_common_direct_writes(self):
+        for command in (
+            "echo 'import pytest' > backend/app/example.py",
+            "Set-Content -LiteralPath 'frontend/src/x.spec.ts' -Value x",
+            r"Move-Item -LiteralPath backend\tests\helpers.py -Destination backend\app\helper.py",
+            "cp frontend/tests/dom.ts frontend/src/dom.ts",
+            "Path('backend/app/handler.py').write_text('import pytest')",
+            "cat > frontend/src/x.ts <<'EOF'\nimport { it } from 'vitest'\nEOF",
+        ):
+            with self.subTest(command=command):
+                self.assertTrue(hook.shell_problems(policy.ROOT, command))
+
+    def test_hook_protocol_in_ci(self):
+        for command, denied in (
+            (json.dumps(event(PROPOSAL)), True),
+            ("not json", True),
+            (json.dumps(event(PROPOSAL.replace("backend/app/", "backend/tests/"))), False),
+        ):
+            with self.subTest(denied=denied):
+                response = subprocess.run(
+                    [sys.executable, "-X", "utf8", str(policy.ROOT / "scripts/codex_boundary.py")],
+                    input=command,
+                    capture_output=True,
+                    encoding="utf-8",
+                    cwd=policy.ROOT / "frontend",
+                    env={**os.environ, "CI": "true"},
+                    check=True,
+                    timeout=10,
+                )
+                result = json.loads(response.stdout)
+                if denied:
+                    self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+                else:
+                    self.assertEqual(result, {})

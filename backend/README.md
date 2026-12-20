@@ -23,6 +23,10 @@ uv run --locked python -m app.main
 
 业务 HTTP、Agno 原生 `/agents/triage/runs` 和 AG-UI 是三个并列入口。原生接口接受表单，AG-UI 接受带 `messages` 的事件请求。只有业务 HTTP 入口应用 `TextRequest` 与 `run_structured`。共享约束放在模型输出、公共中间件或各入口都能到达的位置。
 
+## 测试分包
+
+`tests/` 保存 pytest 用例与隔离夹具。`app/` 只存正式实现，禁止测试导入和为断言增加业务分支。跨端验收从根目录的[平台测试工作包](../tests/README.md)运行。越界操作须先弹窗并获用户单次同意。
+
 ## 常见修改
 
 - 增加分类时，同步 `schemas/triage.py`、`domain/triage.py`、`prompts/triage.md` 和前端 `features/triage/contract.ts`。Azure 不执行本地关键词函数。

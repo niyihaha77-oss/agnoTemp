@@ -24,6 +24,22 @@ def find_bash() -> str | None:
 BASH = find_bash()
 DOCKER = """#!/bin/bash
 set -eu
+case "$1" in
+    version)
+        test "$3" = '{{.Server.Version}}'
+        if [[ "$FAIL" == engine ]]; then echo 1.11.1; else echo 29.7.2; fi
+        exit 0 ;;
+    image)
+        test "$2" = inspect
+        if [[ "$FAIL" == mismatch && -f loaded ]]; then echo other; else echo expected; fi
+        exit 0 ;;
+    load)
+        test "$2" = -i
+        test -f "$3.verification.json"
+        if [[ "$FAIL" == load ]]; then exit 17; fi
+        touch loaded
+        exit 0 ;;
+esac
 echo "$1" >> calls
 case "$1" in
     build)
@@ -35,6 +51,30 @@ case "$1" in
         if [[ "$FAIL" == save ]]; then exit 14; fi
         ;;
     *) exit 15 ;;
+esac
+"""
+
+# 只在本文件替换归档工具，保留原来的文本哨兵。真实 TAR 转换见 test_docker_archive.py。
+PACKER = """#!/bin/bash
+set -eu
+if [[ "$1" == scripts/check_boundaries.py ]]; then
+    test "$2" = --action
+    test "$3" = docker
+    if [[ "$FAIL" == boundary ]]; then exit 2; fi
+    exit 0
+fi
+test "$1" = scripts/docker_archive.py
+case "$2" in
+    check-engine)
+        if [[ "$3" == 1.11.1 ]]; then exit 15; fi ;;
+    convert)
+        cp "$3" "$4"
+        if [[ "$FAIL" == convert ]]; then exit 16; fi
+        test "$6" = 29.7.2
+        test "${10}" = expected
+        echo digest > "$4.sha256"
+        echo verified > "$4.verification.json" ;;
+    *) exit 20 ;;
 esac
 """
 
@@ -60,6 +100,14 @@ class BuildTest(unittest.TestCase):
             fake.parent.mkdir()
             fake.write_text(DOCKER, encoding="utf-8", newline="\n")
             fake.chmod(0o755)
+            packer = work / "bin/fake-packer"
+            packer.write_text(PACKER, encoding="utf-8", newline="\n")
+            packer.chmod(0o755)
+            (project / "calls").touch()
+            checksum = project / f"{name}.sha256"
+            report = project / f"{name}.verification.json"
+            for path in (checksum, report):
+                path.write_text("previous", encoding="utf-8")
             completed = subprocess.run(
                 [
                     BASH,
@@ -71,7 +119,7 @@ class BuildTest(unittest.TestCase):
                     'bash "project with spaces/build_.sh"',
                 ],
                 cwd=work,
-                env={**os.environ, "FAIL": stage},
+                env={**os.environ, "FAIL": stage, "PYTHON": "fake-packer"},
                 capture_output=True,
                 text=True,
                 timeout=15,
@@ -84,6 +132,14 @@ class BuildTest(unittest.TestCase):
                 "previous archive" if stage else "new archive",
             )
             self.assertEqual(list(project.glob(f".{name}.*")), [])
+            self.assertEqual(checksum.read_text().strip(), "previous" if stage else "digest")
+            self.assertEqual(report.read_text().strip(), "previous" if stage else "verified")
+
+    def test_boundary_refusal_stops_before_build(self):
+        self.run_script("boundary", 2, [])
+
+    def test_old_engine_stops_before_build(self):
+        self.run_script("engine", 15, [])
 
     def test_build_failure_skips_save(self):
         self.run_script("build", 13, ["build"])
@@ -93,3 +149,12 @@ class BuildTest(unittest.TestCase):
 
     def test_success_replaces_archive(self):
         self.run_script("", 0, ["build", "save"])
+
+    def test_conversion_failure_preserves_archive(self):
+        self.run_script("convert", 16, ["build", "save"])
+
+    def test_load_failure_preserves_archive(self):
+        self.run_script("load", 17, ["build", "save"])
+
+    def test_load_id_mismatch_preserves_archive(self):
+        self.run_script("mismatch", 1, ["build", "save"])

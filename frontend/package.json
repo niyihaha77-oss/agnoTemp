@@ -7,10 +7,15 @@
     "node": "^22.22.2 || ^24.15.0"
   },
   "scripts": {
+    "check:boundaries": "uv run --python 3.13 python -X utf8 ../scripts/check_boundaries.py --scope frontend --action frontend",
+    "predev": "npm run check:boundaries",
     "dev": "vite",
     "typecheck": "tsc --noEmit",
+    "prebuild": "npm run check:boundaries",
     "build": "npm run typecheck && vite build",
-    "test": "vitest run",
+    "typecheck:tests": "tsc -p tests/tsconfig.json --noEmit",
+    "pretest": "npm run check:boundaries",
+    "test": "vitest run --config tests/vitest.config.ts",
     "preview": "vite preview"
   },
   "dependencies": {

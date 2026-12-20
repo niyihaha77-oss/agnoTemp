@@ -1,0 +1,67 @@
+# 平台测试工作包
+
+项目只有三处测试目录。测试可以调用正式模块，正式模块不得反向引用测试。提交时将用例、模拟、夹具、快照和测试专用配置放在对应位置。
+
+| 目标 | 位置 | 适合放入的内容 |
+| --- | --- | --- |
+| 平台验收 | [integration/](integration/) | 两个 Agent 注册、HTTP 与 AG-UI 内容一致、部署页面和静态资源 |
+| 镜像交付 | [packaging/](packaging/) | 构建中止、保留旧包、legacy 目录、逐层校验、损坏归档 |
+| 服务模板 | [scaffold/](scaffold/) | 复制清单、名称替换、隐私文件排除与拒绝覆盖 |
+| 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
+| 后端 | [backend/tests/](../backend/tests/) | pytest 用例、服务夹具、模型模拟、HTTP 和页面集成 |
+| 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约与 React 交互 |
+
+## 在根目录运行
+
+使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。
+
+```sh
+uv run --python 3.13 python -m tests check tests.governance.test_boundaries
+uv run --python 3.13 python -m tests check tests.packaging.test_build
+uv run --python 3.13 python -m tests check tests.packaging.test_docker_archive
+uv run --python 3.13 python -m tests check tests.scaffold.test_template
+```
+
+只检查后端或前端时，按[后端命令表](../backend/AGENTS.md)和[前端命令表](../frontend/AGENTS.md)选择文件。失败后先复现具体用例，修复后复验所在文件。保留断言和超时，只有明确的依赖变化才扩大验证范围。未经用户本轮明确要求不跑无筛选全量。
+
+### 本机平台验收
+
+按[快速启动](../README.md)启动免令牌的 `local` 服务。以下命令使用本机 7777 端口，其他端口加 `--port`。`smoke` 只依赖 Python 标准库。`platform` 包含相同的冒烟检查，再调用 [React 联调用例](../frontend/tests/Workbench.live.test.tsx)，运行前需在 `frontend/` 完成 `npm ci`。
+
+```sh
+uv run --python 3.13 python -m tests smoke --check-page
+uv run --python 3.13 python -m tests platform --check-page
+```
+
+第二条适合交付验收，选它时无须重复执行第一条。期望看到简报、工单、页面资源通过，且 React 组件能切换 Agent、读取真实分片和 JSON。组件运行在 jsdom 中，浏览器视觉验收仍需在目标设备进行。使用 Vite 时执行 `uv run --python 3.13 python -m tests platform --port 5173`，开发服务器不检查生产静态文件。仅在应用完两份 VPN 练习补丁并重启服务后增加 `--exercise`。
+
+## 越界确认
+
+1. **写入前**，团队成员和 Harness 先确认目的目录。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
+2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `npm run dev`、`npm test`、`npm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run --python 3.13 python scripts/check_boundaries.py`。
+3. **提交前**，Git 钩子读取暂存区的文件和重命名来源。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
+
+交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。
+
+### 新克隆启用保护
+
+先审阅 [Git 钩子](../.githooks/pre-commit)、[Codex 钩子定义](../.codex/hooks.json)、[写入检查](../scripts/codex_boundary.py)和[边界检查](../scripts/check_boundaries.py)。确认 uv 可用，检查机器上是否已有 Git 钩子配置和本地 `.git/hooks/pre-commit`。
+
+```sh
+git config --show-origin --get core.hooksPath
+git rev-parse --git-path hooks/pre-commit
+```
+
+第一条无输出且第二条指向的位置没有现有钩子时执行以下命令，只影响当前克隆。
+
+```sh
+git config --local core.hooksPath .githooks
+git hook run pre-commit
+uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
+```
+
+已有钩子时保留原配置，把 `uv run --python 3.13 python -X utf8 scripts/check_boundaries.py --staged` 接入原有提交前流程，并传递非零退出码。CI 使用 `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog`，不依赖桌面窗口。
+
+使用 Codex CLI 时，在可信 Git 工作区打开 `/hooks`，审阅并信任本仓库的 `PreToolUse` 定义。新定义或变更后需再次审阅。详见 [Codex Hooks](https://developers.openai.com/codex/hooks/)。未信任时钩子不会执行，Harness 仍必须遵守[根规范](../AGENTS.md)的事前确认规则。
+
+写入检查识别 `apply_patch` 和部分直接指定目标路径的 shell 写入或移动。静态检查识别测试文件名、目录、Python 测试类与函数、常用测试框架导入、前端用例与模拟调用。它无法拦截所有外部编辑器、动态拼接路径或任意脚本，也无法判定每段普通业务代码的用途。优先使用可审阅补丁，在执行和提交时再次检查。
