@@ -48,4 +48,4 @@ Remove-Item Env:AGENT_TEST_PORT
 
 Bash 可执行 `AGENT_TEST_PORT=5173 npm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
 
-[Ant Design 专用规范](AGENTS.md) · [开发操作手册](../documents/Agent开发操作手册.md) · [项目文件树](../PROJECT_TREE.md)
+[Ant Design 专用规范](AGENTS.md) · [开发操作手册](../documents/Agent开发操作手册.md) · [项目文件树](../README.md#项目文件树)

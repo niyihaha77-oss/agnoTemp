@@ -2,7 +2,7 @@
 
 **面向第一次拉取仓库的前端、后端和联调成员。** 本文以 `triage` 工单分诊助手为例，先跑通一个可工作的 Agent，再完成一项真实的跨端需求。所有示例使用合成文本，不需要 Azure 账号，不创建真实工单。
 
-[技术规范](../README.md) · [完整文件树](../PROJECT_TREE.md) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md) · [平台测试](../tests/README.md) · [Docker 打包准则](Docker打包准则.md)
+[技术规范](../README.md) · [项目文件树](../README.md#项目文件树) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md) · [平台测试](../tests/README.md) · [Docker 打包准则](Docker打包准则.md)
 
 ## 本次验收
 
@@ -571,4 +571,4 @@ git status --short
 | 联调用例显示 skipped | 设置 `AGENT_TEST_PORT` 后在同一终端执行，确认这是本机免令牌 local 服务 |
 | 生产启动被拒绝 | 检查环境选择器、Azure HTTPS 地址、密钥、部署名、服务令牌长度和模型列表探测权限 |
 
-完成后回到[技术规范](../README.md)与[文件树](../PROJECT_TREE.md)。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。
+可通过[项目文件树](../README.md#项目文件树)查看各目录的用途。需要整套独立服务时可从根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`，然后进入 `services/agent-data-review-service`。生成器按清单复制源码、依赖锁、样例、测试、项目文档和部署脚本。工具配置只包含团队共享的 `.codex/hooks.json` 和 `.githooks/pre-commit`，启用方法见[测试工作包说明](../tests/README.md)。

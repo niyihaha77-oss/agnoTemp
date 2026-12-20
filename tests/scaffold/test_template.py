@@ -87,6 +87,9 @@ class TemplateTest(unittest.TestCase):
             for name in private:
                 self.assertFalse((service / name).exists(), name)
             for name in (
+                "README.md",
+                "README.en.md",
+                "AGENTS.md",
                 "backend/app/agents/triage.py",
                 "backend/app/config/prod.env.example",
                 "frontend/src/features/triage/index.tsx",

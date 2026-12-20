@@ -1,6 +1,6 @@
 # Agno Agent development starter
 
-The [Chinese technical guide](README.md) is the primary reference. The [hands-on manual](documents/Agent开发操作手册.md) takes a ticket triage change from a fresh clone through debugging, tests, deployment and rollback. See the [complete file tree](PROJECT_TREE.md) and [repository conventions](AGENTS.md).
+The [Chinese technical guide](README.md) is the primary reference. The [hands-on manual](documents/Agent开发操作手册.md) takes a ticket triage change from a fresh clone through debugging, tests, deployment and rollback. See the [project layout](README.md#项目文件树) and [repository conventions](AGENTS.md).
 
 ## Start with Docker
 

@@ -34,4 +34,4 @@ uv run --locked python -m app.main
 - 调整环境或默认值时，查看 [core/config.py](app/core/config.py)、[resources](app/resources) 和 [config](app/config)。环境文件含真实值时不可提交。
 - 只做后端开发可运行 `uv run --locked pytest -q tests/test_triage.py tests/test_triage_api.py`。静态页面测试单列在 `tests/test_ui_assets.py`，需要先构建前端。
 
-[项目技术规范](../README.md) · [完整练习](../documents/Agent开发操作手册.md) · [文件树](../PROJECT_TREE.md)
+[项目技术规范](../README.md) · [完整练习](../documents/Agent开发操作手册.md) · [项目文件树](../README.md#项目文件树)

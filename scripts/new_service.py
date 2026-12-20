@@ -19,7 +19,6 @@ FILES = (
     "AGENTS.md",
     "README.md",
     "README.en.md",
-    "PROJECT_TREE.md",
     ".dockerignore",
     ".gitattributes",
     ".gitignore",

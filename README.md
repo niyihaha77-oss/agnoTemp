@@ -4,7 +4,7 @@
 
 示例默认使用本地规则模型，无需云端密钥。首次安装依赖需要网络或本地缓存。
 
-[开发操作手册](documents/Agent开发操作手册.md) · [项目文件树](PROJECT_TREE.md) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
+[开发操作手册](documents/Agent开发操作手册.md) · [项目文件树](#项目文件树) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
 
 ## 1. 拉取与启动
 
@@ -61,35 +61,31 @@ npm run dev
 | 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest 和 jsdom | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
 | 部署 | 多阶段 Docker 构建，Nginx 同源提供页面和代理，Bash 管理两个主进程 | [Dockerfile](Dockerfile) · [compose.yaml](compose.yaml) |
 
+### 项目文件树
+
 ```text
 agnoTemp/
-├── AGENTS.md               团队和 Harness 跨端协作
-├── README.md               技术规范与启动说明
-├── PROJECT_TREE.md         每个受版本管理文件的用途
-├── backend/                Python 与 uv 项目
-│   ├── AGENTS.md           Agno 与服务开发约定
-│   ├── app/                agents、api、core、domain、infrastructure、schemas、services
-│   │                       config、resources、prompts 分开管理
-│   └── tests/              规则、HTTP、流式、Azure 模拟和页面集成
-├── frontend/               React 与 npm 项目
-│   ├── AGENTS.md           Ant Design 6 与页面开发约定
-│   ├── src/                app、api、components、features、hooks、pages、styles
-│   └── tests/              输出契约、SSE、组件和真实代理联调
-├── tests/                  平台测试工作包与统一入口
-│   ├── integration/        双 Agent、HTTP、AG-UI 与部署页面验收
-│   ├── packaging/          Docker 归档与构建失败回归
-│   ├── scaffold/           服务复制、命名与防覆盖
-│   └── governance/         目录边界与单次确认回归
-├── .codex/                 Codex 写入前检查
-├── .githooks/              Git 暂存区提交前检查
-├── deploy/                 Nginx 与进程入口
-├── scripts/                服务生成、边界检查与镜像归档工具
-├── examples/triage/        可在练习分支应用的需求补丁
-├── documents/              开发操作手册与部署规范
-├── Dockerfile              前端构建与 Python 运行镜像
-├── compose.yaml            本地编排
-└── build_.sh               构建、校验和回灌 legacy 镜像
+├── backend/            Python 与 Agno AgentOS
+│   ├── app/            Agent、接口、模型与配置
+│   └── tests/          后端测试
+├── frontend/           React、TypeScript 与 Ant Design 6
+│   ├── src/            调试台、业务组件与 API 客户端
+│   └── tests/          前端测试
+├── tests/              跨端联调、打包、脚手架与测试隔离检查
+├── deploy/             Nginx 配置与容器启动入口
+├── scripts/            独立服务生成、边界检查与镜像归档
+├── examples/triage/    工单分诊练习补丁
+├── documents/          开发操作手册与 Docker 打包准则
+├── .codex/             Codex 写入前检查
+├── .githooks/          Git 提交前检查
+├── AGENTS.md           跨端协作规范
+├── README.md           技术规范与启动说明
+├── Dockerfile          镜像构建
+├── compose.yaml        本地编排
+└── build_.sh           镜像构建、导出与校验
 ```
+
+[后端分包](backend/README.md) · [前端分包](frontend/README.md) · [平台测试](tests/README.md)
 
 ### 测试隔离和越界确认
 

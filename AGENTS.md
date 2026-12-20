@@ -8,7 +8,7 @@
 | React 页面、交互、数据校验 | `frontend/src/pages/Workbench.tsx` | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | 部署、构建、模板复制 | `Dockerfile`、`deploy/`、`scripts/` | [技术规范](README.md)和本文件 |
 | 跨端联调、镜像与脚手架回归 | `tests/__main__.py` | [测试工作包](tests/README.md) |
-| 新人上手、需求演练 | `examples/triage/` | [开发操作手册](documents/Agent开发操作手册.md)和[项目文件树](PROJECT_TREE.md) |
+| 新人上手、需求演练 | `examples/triage/` | [开发操作手册](documents/Agent开发操作手册.md)和[项目文件树](README.md#项目文件树) |
 
 ## 接手任务
 
@@ -24,7 +24,7 @@
 - 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册和练习补丁。
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
-- 修改目录或入口时更新 [PROJECT_TREE.md](PROJECT_TREE.md)、两端分包说明、Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
+- 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。
 
 ## 测试隔离与越界确认
