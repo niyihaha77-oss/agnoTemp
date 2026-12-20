@@ -27,6 +27,7 @@
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
+- 独立服务名从生成命令的短名派生。变更包名、AgentOS ID 或构建脚本时，核对两端锁文件、镜像标签、归档名和交付命令，验证副本能再次生成服务。按[新业务开发清单](documents/从零开发文档摘要Agent.md#新业务-agent-开发检查清单)核对资源与业务 ID。
 - 构建和日志目录按实际产物路径忽略。保留 `frontend/src/features/` 下的 `dist`、`output` 等同名业务包。新增 Agent 后用 `git status --short --untracked-files=all` 核对两端源码、提示词和测试是否齐全。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。
 

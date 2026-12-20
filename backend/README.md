@@ -14,7 +14,7 @@ uv run --locked python -m app.main
 | 顺序 | 文件 | 责任 |
 | --- | --- | --- |
 | 启动 | [app/main.py](app/main.py)、[app/application.py](app/application.py) | 读取配置，按注册表装配 AgentOS、业务路由、AG-UI 与中间件 |
-| 工厂 | [agents/factory.py](app/agents/factory.py)、[agents/brief.py](app/agents/brief.py) | 业务入口传入 ID、名称和输出类型。公共工厂加载同名提示词，装配普通或流式实例 |
+| 工厂 | [agents/triage.py](app/agents/triage.py)、[agents/factory.py](app/agents/factory.py) | `build_triage_agent` 传入 Agent ID `triage`、名称和输出类型。公共工厂加载 `triage.md`，装配普通或流式实例 |
 | 注册 | [agents/registry.py](app/agents/registry.py) | 每个 `AgentSpec` 提供工厂、本地模型、业务请求类型和描述。普通与流式实例共用模型，分别处理结构化结果和分片 |
 | 请求进入 | [core/observability.py](app/core/observability.py) | 校验服务令牌，创建或透传 `X-Correlation-ID` |
 | HTTP | [api/router.py](app/api/router.py)、[schemas/triage.py](app/schemas/triage.py) | `POST /api/triage` 将 JSON 解析成 `TriageRequest` |

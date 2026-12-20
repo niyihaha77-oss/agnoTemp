@@ -2,6 +2,8 @@
 
 这次练习从一个只有工单分诊和会议简报的项目开始，新增 `summary`，让用户在调试台粘贴多行文档，看到标题和要点。全程使用合成文本和本地规则，无需模型密钥。
 
+开发自己的业务时，按第 1 节准备环境，把 `practice/summary` 换为自己的分支名，然后直接使用[新业务 Agent 开发检查清单](#新业务-agent-开发检查清单)，跳过摘要补丁。
+
 [获取源码](../README.md#获取源码) · [环境与调试手册](Agent开发操作手册.md) · [测试补丁](../examples/summary/01-tests.patch) · [实现补丁](../examples/summary/02-implementation.patch) · [打包准则](Docker打包准则.md)
 
 ## 1. 建立独立练习分支
@@ -321,7 +323,7 @@ uv run --python 3.13 python -m tests platform --port 18777 --check-page
 
 容器应为 healthy，`/api/health` 返回 `profile=dev`。平台检查会验证三个 Agent 的 HTTP 与流式结果、静态文件和本地 React 组件，还会用浏览器打开[容器调试台](http://127.0.0.1:18777/home/index.html)，逐个选择工单分诊、会议简报和文档摘要，检查默认示例、结果预览、JSON 和结束事件。若服务已注册 `summary`，页面仍只有两个选项，检查前端业务包是否提交、镜像是否重建。此步可以停掉 Vite。
 
-离线交付使用[打包准则](Docker打包准则.md)第 1 节的连续命令，检查成功后按[操作手册](Agent开发操作手册.md)第 8.2 节回灌，在 18779 端口执行 `uv run --python 3.13 python -m tests smoke --port 18779 --check-page`。需要接入 Azure 时，按第 9 节在获准环境配置模型与服务令牌，另验提示词、结构化响应和流式事件。不要把本地固定样例验收发往云端。
+离线交付使用[打包准则](Docker打包准则.md)第 1 节的连续命令，检查成功后按[操作手册第 8.2 节](Agent开发操作手册.md#82-导出离线部署镜像)回灌。使用包含摘要实现的源码执行 `uv run --python 3.13 python -m tests smoke --port 18779 --check-page`，预期看到 `brief`、`summary`、`triage` 全部通过。需要接入 Azure 时，按第 9 节在获准环境配置模型与服务令牌，另验提示词、结构化响应和流式事件。不要把本地固定样例验收发往云端。
 
 清理本次容器并关闭新开的终端。原有终端的环境变量若有改动，恢复原值。
 
@@ -337,4 +339,40 @@ docker compose -p agno-summary-lab down
 git apply -R --check examples/summary/02-implementation.patch examples/summary/01-tests.patch
 git apply -R examples/summary/02-implementation.patch examples/summary/01-tests.patch
 git status --short
+```
+
+## 新业务 Agent 开发检查清单
+
+以下用 `status_check` 演示如何判断工单状态是否允许归档。它是设计示例，仓库默认只注册工单分诊和会议简报。开发自己的功能时替换示例名称、规则和预期，不需要应用练习补丁。
+
+### 定义业务边界
+
+- [ ] **选择部署方式。** 共用鉴权、依赖和发布周期时，在现有平台新增业务包。需要独立权限、依赖或发版时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py status-check`，进入 `services/agent-status-check-service/`，按副本 README 建库并安装两端依赖。生成器复制源码、测试和交付文件，原项目与副本后续各自维护。以下路径从选定项目的根目录算起。
+- [ ] **确定 ID。** 使用小写英文字母开头、单个下划线分词的 `status_check`。先查[共享命名规则](../backend/app/resources/agent_id.json)，排除 `class`、`health`、`review_test` 等保留名称或片段。在后端目录执行 `uv run --locked python -c "from app.agents.factory import validate_agent_id; validate_agent_id('status_check')"`。再查[注册表](../backend/app/agents/registry.py)和[前端目录](../frontend/src/features)，确认 ID、路由、目录均未占用。服务短名 `status-check` 只用于生成副本。
+- [ ] **写出正反例。** 输入 `{"text":"已完成","biz_id":"case-001"}` 应返回 `{"ok":true}`，输入 `{"text":"办理中"}` 应返回 `{"ok":false}`。空白正文应返回 422。用继承 `TextRequest` 的 `StatusRequest` 接收单个状态，输出模型禁止额外字段，`ok` 使用 Pydantic `StrictBool`。前端使用 `z.strictObject({ ok: z.boolean() })`，拒绝 `1` 和 `"true"`。
+
+若判断还依赖地区，例如 `{"text":"已完成","region":"华东"}`，先在请求模型中定义 `region` 的允许值和缺失行为。[业务运行入口](../backend/app/services/runs.py)目前只把 `text` 传给模型，`biz_id` 用作用户标识。新增字段还需同步服务输入映射、[调试台请求体](../frontend/src/api/protocol.ts)、表单和[验收请求](../tests/integration/smoke.py)。原生表单与 AG-UI 分别接收 `message` 和 `messages`，应分别验证，不能依赖业务 JSON 的校验自动生效。
+
+### 实现与验收
+
+| 检查项 | 交付要求 |
+| --- | --- |
+| 先写用例 | 在 `backend/tests/test_status_check.py` 验证正常、拒绝、非法输入和三种调用入口。在 `frontend/tests/status_check.test.ts` 验证注册、路径和严格布尔类型。先复现功能缺失，再实现并复验对应文件。 |
+| 规则与资源 | 在 `backend/app/resources/status_check/allowed.json` 保存非敏感规则，如 `["已完成","已归档"]`。在 `backend/app/domain/status_check.py` 通过 `from app.core.config import APP_DIR` 引入应用目录，读取 `APP_DIR / "resources/status_check/allowed.json"` 并校验内容。使用小写 `.yaml` 或 `.yml` 文件时，用 `yaml.safe_load` 显式加载。凭据使用环境配置。 |
+| 后端注册 | 在 `backend/app/` 下完成 `schemas/status_check.py`、`prompts/status_check.md`、`agents/status_check.py` 和 `infrastructure/local.py` 中的本地模型。按[后端规范](../backend/AGENTS.md)把工厂、本地模型、请求类型及说明注册为 `AgentSpec`。 |
+| 调试台 | 在 `frontend/src/features/status_check/` 建立 `contract.ts` 和 `index.tsx`，默认导出 `defineAgent(...)`，设置示例“已完成”。结果组件应分别显示“允许归档”和“暂不可归档”，不能把 `false` 当成无结果。 |
+| 短输出 | 在 [SAMPLES](../tests/integration/smoke.py) 加入 `"status_check": Sample("已完成", {"ok": True})`，同步[冒烟回归](../tests/integration/test_smoke.py)的注册列表和内存响应，以及 [React 联调](../frontend/tests/Workbench.live.test.tsx)。短 JSON 允许只有一个文本分片。核对开始、完成事件和完整 JSON，空结果、截断或与 HTTP 不一致均失败。长样例仍保留多分片断言。 |
+
+### 核对交付内容
+
+按第 6、7 节执行定向测试和联调，将 `summary` 换成 `status_check`，把摘要正文换成上面的状态示例。检查 `GET /agents`、`POST /api/status_check`、`POST /agents/status_check/runs` 和 `POST /api/status_check/agui`。
+
+1. **检查 Git 暂存区**。运行 `git status --short --untracked-files=all`，对照上表逐项暂存，遗漏的文件用第 6 节的 `git check-ignore` 定位。运行 `git diff --cached --check`、`git diff --cached --stat`，用 `git ls-files --error-unmatch -- backend/app/resources/status_check/allowed.json` 确认资源已进入索引。
+2. **检查独立副本**。需要验证模板复制时，在完成开发的项目根目录执行 `uv run --python 3.13 python scripts/new_service.py status-review`。目标已存在时换一个未用的短名。进入新副本，核对前后端业务包、资源和测试，再执行 `uv lock --check`（在 `backend/`）与 `npm ci`（在 `frontend/`）。副本的 Git 仓库需独立初始化。
+3. **检查运行镜像**。回到部署项目根目录，按第 8 节设置环境并启动容器，统一将 Compose 项目名改为 `status-check`。以下命令使用实际映射端口。第一条应以 0 退出。第二条应看到 `status_check` 的 HTTP JSON 与单分片 AG-UI 结果一致，浏览器能选择该 Agent 并显示结果。停止容器前，手动输入“办理中”复核否定分支。缺少文件时核对 [Docker 白名单](../.dockerignore)、[构建步骤](../Dockerfile)与[独立服务清单](../scripts/new_service.py)。
+
+```sh
+docker compose -p status-check exec -T agent test -s /app/app/resources/status_check/allowed.json
+uv run --python 3.13 python -m tests platform --port 18777 --check-page
+docker compose -p status-check down
 ```

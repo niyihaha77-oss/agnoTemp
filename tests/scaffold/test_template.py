@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -45,6 +46,15 @@ LOCAL_ONLY = (
 )
 
 
+def copy_template(tmp: str) -> Path:
+    root = Path(tmp).resolve()
+    for source in sources(ROOT):
+        copy = root / source.relative_to(ROOT)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(source, copy)
+    return root
+
+
 class TemplateTest(unittest.TestCase):
     def test_bad_slug(self):
         for value in ("", "Team", "../outside", "a--b", "x" * 41):
@@ -53,11 +63,7 @@ class TemplateTest(unittest.TestCase):
 
     def test_service_guides_match_its_own_archive_and_repository(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            for source in sources(ROOT):
-                copy = root / source.relative_to(ROOT)
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(source, copy)
+            root = copy_template(tmp)
             for slug in ("data-review", "support"):
                 service = create_service(slug, root)
                 name = f"agent-{slug}-service"
@@ -88,6 +94,79 @@ class TemplateTest(unittest.TestCase):
                 example = service / "examples/summary/02-implementation.patch"
                 self.assertNotIn('id="zhonghang-starter"', example.read_text(encoding="utf-8"))
                 root = service
+
+    def test_service_identity_is_independent_of_the_template_package_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = copy_template(tmp)
+            project = root / "backend/pyproject.toml"
+            original = tomllib.loads(project.read_text(encoding="utf-8"))["project"]["name"]
+            for path, replacement in (
+                (project, "name='Custom_Python.Package'"),
+                (root / "backend/uv.lock", 'name = "custom-python-package"'),
+            ):
+                text = path.read_text(encoding="utf-8").replace(f'name = "{original}"', replacement)
+                path.write_text(text, encoding="utf-8")
+
+            service = create_service("claims", root)
+            self.assertIn(
+                'id="agent-claims-service"',
+                (service / "backend/app/application.py").read_text(encoding="utf-8"),
+            )
+            build = (service / "build_.sh").read_text(encoding="utf-8")
+            self.assertIn("image=agent-claims-service:latest", build)
+            self.assertIn("archive=agent-claims-service.tar", build)
+            guide = (service / "documents/Docker打包准则.md").read_text(encoding="utf-8")
+            self.assertIn("dist/agent-claims-service.tar", guide)
+            self.assertIn("agent-claims-service:latest", guide)
+            metadata = tomllib.loads(
+                (service / "backend/pyproject.toml").read_text(encoding="utf-8")
+            )
+            self.assertEqual(metadata["project"]["name"], "agent-claims-service")
+            lock = tomllib.loads((service / "backend/uv.lock").read_text(encoding="utf-8"))
+            projects = [p["name"] for p in lock["package"] if p["source"].get("virtual") == "."]
+            self.assertEqual(projects, ["agent-claims-service"])
+
+    def test_second_copy_only_renames_service_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            seed = create_service("base", copy_template(tmp))
+            application = seed / "backend/app/application.py"
+            source = application.read_text(encoding="utf-8")
+            source = source.replace('        id="agent-base-service",\n', "")
+            source = source.replace("        agents=[", '        id="custom-os",\n        agents=[')
+            application.write_text(source + '\n# Other(id="custom-os")\n', encoding="utf-8")
+            for path in (seed / "frontend/package.json", seed / "frontend/package-lock.json"):
+                package = json.loads(path.read_text(encoding="utf-8"))
+                package["author"] = {"name": package["name"]}
+                path.write_text(json.dumps(package, separators=(",", ":")), encoding="utf-8")
+
+            service = create_service("support", seed)
+            app = (service / "backend/app/application.py").read_text(encoding="utf-8")
+            self.assertIn('id="agent-support-service"', app)
+            self.assertIn('# Other(id="custom-os")', app)
+            for name in ("package.json", "package-lock.json"):
+                data = json.loads((service / "frontend" / name).read_text(encoding="utf-8"))
+                self.assertEqual(data["name"], "agent-support-service-ui")
+                self.assertEqual(data["author"]["name"], "agent-base-service-ui")
+                if name == "package-lock.json":
+                    self.assertEqual(data["packages"][""]["name"], "agent-support-service-ui")
+
+    def test_archive_and_tag_follow_the_actual_build_declarations(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            seed = create_service("base", copy_template(tmp))
+            for path in (seed / "build_.sh", *seed.glob("*.md"), *seed.glob("documents/*.md")):
+                text = path.read_text(encoding="utf-8")
+                text = text.replace("agent-base-service:latest", "ops-image:latest")
+                text = text.replace("agent-base-service.tar", "internal-bundle.tar")
+                path.write_text(text, encoding="utf-8")
+            service = create_service("claims", seed)
+            build = (service / "build_.sh").read_text(encoding="utf-8")
+            self.assertIn("image=agent-claims-service:latest", build)
+            self.assertIn("archive=agent-claims-service.tar", build)
+            guide = (service / "documents/Docker打包准则.md").read_text(encoding="utf-8")
+            self.assertIn("dist/agent-claims-service.tar.sha256", guide)
+            self.assertIn("agent-claims-service:latest", guide)
+            self.assertNotIn("internal-bundle.tar", guide)
+            self.assertNotIn("ops-image:latest", guide)
 
     def test_boundary_declined_before_writing_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -146,11 +225,7 @@ class TemplateTest(unittest.TestCase):
 
     def test_standalone_copy_omits_local_data_and_rejects_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            for source in sources(ROOT):
-                copy = root / source.relative_to(ROOT)
-                copy.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(source, copy)
+            root = copy_template(tmp)
             private = [
                 *LOCAL_ONLY,
                 "backend/app/config/dev.env",

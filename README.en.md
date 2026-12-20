@@ -21,7 +21,8 @@ For a local container without authentication, run `uv run --python 3.13 python -
 | Task | Guide |
 | --- | --- |
 | Get started and run both projects | [Setup](README.md#获取源码) · [Backend](backend/README.md) · [Frontend](frontend/README.md) |
-| Add an agent or extend ticket triage | [Document summary](documents/从零开发文档摘要Agent.md) · [VPN routing](documents/Agent开发操作手册.md) |
+| Develop a business agent | [Implementation and delivery checklist](documents/从零开发文档摘要Agent.md#新业务-agent-开发检查清单) |
+| Practice with examples | [Document summary](documents/从零开发文档摘要Agent.md) · [VPN routing](documents/Agent开发操作手册.md) |
 | Run targeted tests and enable hooks | [Test guide](tests/README.md) · [Team conventions](AGENTS.md) |
 | Export `dist/agno-starter.tar` | [Docker packaging](documents/Docker打包准则.md) |
 

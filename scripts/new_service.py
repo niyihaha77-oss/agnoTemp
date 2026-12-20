@@ -1,6 +1,7 @@
 """创建包含完整前后端和部署文件的独立服务副本，只复制源文件和配置样例。"""
 
 import argparse
+import ast
 import json
 import re
 import shutil
@@ -118,9 +119,10 @@ def sources(root: Path) -> list[Path]:
     return result
 
 
-def service_guide(path: str, text: str, image: str, name: str) -> str:
+def service_guide(path: str, text: str, release: dict[str, str], name: str) -> str:
     """生成服务自己的交付命令，保留提示词和业务示例的原文。"""
-    text = text.replace(f"{image}.tar", f"{name}.tar").replace(f"{image}:latest", f"{name}:latest")
+    for original, target in release.items():
+        text = text.replace(original, target)
     if path == "README.md":
         start = text.index("### 获取源码\n")
         end = text.index("<details>\n", start)
@@ -138,6 +140,80 @@ def service_guide(path: str, text: str, image: str, name: str) -> str:
     return text
 
 
+def service_application(text: str, name: str) -> str:
+    """只改 AgentOS 构造参数，保留其余业务代码与注释。"""
+    identifiers = [
+        arg.value
+        for call in ast.walk(ast.parse(text))
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and call.func.id == "AgentOS"
+        for arg in call.keywords
+        if arg.arg == "id"
+    ]
+    if len(identifiers) != 1 or not isinstance(identifiers[0], ast.Constant):
+        raise ValueError("backend/app/application.py 中需要唯一的 AgentOS 字符串 ID")
+    value = identifiers[0]
+    if not isinstance(value.value, str) or value.lineno != value.end_lineno:
+        raise ValueError("AgentOS ID 应为单行字符串")
+    # AST 的列偏移按 UTF-8 字节计算。
+    lines = text.splitlines(keepends=True)
+    line = lines[value.lineno - 1].encode()
+    lines[value.lineno - 1] = (
+        line[: value.col_offset] + f'"{name}"'.encode() + line[value.end_col_offset :]
+    ).decode()
+    return "".join(lines)
+
+
+def service_files(root: Path, name: str) -> tuple[dict[str, str], dict[str, str]]:
+    """从实际声明定位模板标识。副本的服务、镜像和包名均由目标服务名派生。"""
+
+    def read(path: str) -> str:
+        return (root / path).read_text(encoding="utf-8")
+
+    project = read("backend/pyproject.toml")
+    original = tomllib.loads(project)["project"]["name"]
+    # uv 在锁文件中将 Python 包名转为小写并合并连字符、下划线和点。
+    normalized = re.sub(r"[-_.]+", "-", original.lower())
+    lock = read("backend/uv.lock")
+    packages = tomllib.loads(lock)["package"]
+    if not any(p["name"] == normalized and p["source"].get("virtual") == "." for p in packages):
+        raise ValueError("backend/uv.lock 与项目名不一致，请先在 backend 执行 uv lock")
+    files = {}
+    for path, text, old in (
+        ("backend/pyproject.toml", project, original),
+        ("backend/uv.lock", lock, normalized),
+    ):
+        pattern = rf"""(?m)^[ \t]*name[ \t]*=[ \t]*(["']){re.escape(old)}\1(?=[ \t]*(?:#.*)?$)"""
+        files[path], count = re.subn(pattern, f'name = "{name}"', text)
+        if count != 1:
+            raise ValueError(f"{path} 中未找到唯一的项目名，请检查项目配置和锁文件")
+
+    application = "backend/app/application.py"
+    files[application] = service_application(read(application), name)
+
+    ui_name = f"{name}-ui"
+    for path in ("frontend/package.json", "frontend/package-lock.json"):
+        data = json.loads(read(path))
+        data["name"] = ui_name
+        if path.endswith("package-lock.json"):
+            data["packages"][""]["name"] = ui_name
+        files[path] = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+
+    build = read("build_.sh")
+    release = {}
+    for key, suffix in (("image", ":latest"), ("archive", ".tar")):
+        pattern = rf"""(?m)^{key}=(["']?)([\w./-]+{re.escape(suffix)})\1$"""
+        matches = re.findall(pattern, build)
+        if len(matches) != 1:
+            raise ValueError(f"build_.sh 中需要唯一的 {key}=<名称>{suffix} 声明")
+        target = name + suffix
+        release[matches[0][1]] = target
+        build = re.sub(pattern, f"{key}={target}", build)
+    files["build_.sh"] = build
+    return files, release
+
+
 def create_service(slug: str, root: Path = ROOT) -> Path:
     if len(slug) > 40 or not re.fullmatch(r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*", slug):
         raise ValueError("名称应在 40 字符以内，以小写字母开头，单词间可用短横线")
@@ -153,19 +229,7 @@ def create_service(slug: str, root: Path = ROOT) -> Path:
     problems = check_boundaries.scan(root)
     if not check_boundaries.authorize(problems, f"生成 services/{name}/"):
         raise ValueError("测试越界未获本次许可，未创建服务")
-    backend = tomllib.loads((root / "backend/pyproject.toml").read_text(encoding="utf-8"))
-    frontend = json.loads((root / "frontend/package.json").read_text(encoding="utf-8"))
-    original = backend["project"]["name"]
-    agent_id = "zhonghang-starter" if original == "zhonghang-agent-starter" else original
-    image = "agno-starter" if original == "zhonghang-agent-starter" else original
-    changes = {
-        "backend/pyproject.toml": (f'name = "{original}"', f'name = "{name}"'),
-        "backend/uv.lock": (f'name = "{original}"', f'name = "{name}"'),
-        "backend/app/application.py": (f'id="{agent_id}"', f'id="{name}"'),
-        "frontend/package.json": (f'"name": "{frontend["name"]}"', f'"name": "{name}-ui"'),
-        "frontend/package-lock.json": (f'"name": "{frontend["name"]}"', f'"name": "{name}-ui"'),
-        "build_.sh": (image, name),
-    }
+    changes, release = service_files(root, name)
     services.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=services) as staging:
         folder = Path(staging) / name
@@ -174,20 +238,18 @@ def create_service(slug: str, root: Path = ROOT) -> Path:
             output = folder / relative
             output.parent.mkdir(exist_ok=True, parents=True)
             path = relative.as_posix()
-            edit = changes.get(path)
-            guide = path in {"README.md", "README.en.md", "AGENTS.md"} or path.startswith(
+            if path in changes:
+                text = changes[path]
+            elif path in {"README.md", "README.en.md", "AGENTS.md"} or path.startswith(
                 "documents/"
-            )
-            if edit is None and not guide:
-                shutil.copy(file, output)
-            else:
+            ):
                 text = file.read_text(encoding="utf-8")
-                if guide:
-                    text = service_guide(path, text, image, name)
-                else:
-                    text = text.replace(*edit)
-                output.write_text(text, encoding="utf-8", newline="\n")
-                shutil.copymode(file, output)
+                text = service_guide(path, text, release, name)
+            else:
+                shutil.copy(file, output)
+                continue
+            output.write_text(text, encoding="utf-8", newline="\n")
+            shutil.copymode(file, output)
         folder.rename(service)
     return service
 

@@ -9,7 +9,7 @@
 
 两条练习分别从干净的 `main` 开始，各自使用同名目录下的两份补丁。只需跑通基线时，阅读本文第 1 至 3 节。
 
-新建 Agent 时先确定[业务 ID](../README.md#agent-id)。例如 `data_review` 可用于 Python 模块与前端目录，`data-review` 可用于生成独立服务。两份练习的 `01-tests.patch` 都只涉及测试目录。自行制作补丁时，按[测试边界说明](../tests/README.md#越界确认)核对移动和复制的两端路径。
+开发真实业务可直接使用[新业务 Agent 开发检查清单](从零开发文档摘要Agent.md#新业务-agent-开发检查清单)。先确定[业务 ID](../README.md#agent-id)。例如 `data_review` 可用于 Python 模块与前端目录，`data-review` 可用于生成独立服务。两份练习的 `01-tests.patch` 都只涉及测试目录。自行制作补丁时，按[测试边界说明](../tests/README.md#越界确认)核对移动和复制的两端路径。
 
 [技术规范](../README.md) · [项目文件树](../README.md#项目文件树) · [后端分包](../backend/README.md) · [前端分包](../frontend/README.md) · [平台测试](../tests/README.md) · [Docker 打包准则](Docker打包准则.md)
 
@@ -546,7 +546,14 @@ docker run -d --name agno-training-offline -p 127.0.0.1:18779:80 -e SPRING_PROFI
 docker inspect --format '{{.State.Health.Status}}' agno-training-offline
 ```
 
-健康状态从 `starting` 变为 `healthy` 后，可在有本仓库脚本的同机终端执行 `uv run --python 3.13 python -m tests smoke --port 18779 --check-page --exercise`。初始版本同样去掉 `--exercise`。若目标机只带镜像，可打开 [18779 调试台](http://127.0.0.1:18779/home/index.html) 手动验证。完成后仅停止并移除本次创建的容器。
+重复最后一条检查，等状态从 `starting` 变为 `healthy`。在同机、与镜像版本匹配的源码根目录按下表选一条命令。摘要练习的源码应已包含 `summary` 的验收样例。
+
+| 镜像内容 | 接口和静态资源验收 |
+| --- | --- |
+| 初始版本、文档摘要或日常业务版本 | `uv run --python 3.13 python -m tests smoke --port 18779 --check-page` |
+| 已完成两份 VPN 练习补丁的版本 | `uv run --python 3.13 python -m tests smoke --port 18779 --check-page --exercise` |
+
+需要自动操作部署页面时，按[浏览器准备说明](../tests/README.md#本机平台验收)将所选命令的 `smoke` 换为 `platform`。若目标机只带镜像，可打开 [18779 调试台](http://127.0.0.1:18779/home/index.html) 手动验证。完成后仅停止并移除本次创建的容器。
 
 ```sh
 docker stop agno-training-offline
@@ -578,7 +585,7 @@ docker rm agno-training-offline
 ### 10.1 交付或回退
 
 - 练习完成后运行 `docker compose -p agno-training down`。使用 PowerShell 时用 `Remove-Item Env:AGENT_HTTP_PORT, Env:SPRING_PROFILES_ACTIVE` 清理刚才设置的值，Bash 使用 `unset AGENT_HTTP_PORT SPRING_PROFILES_ACTIVE`。若原来已有自定义值，恢复原值。
-- 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 4 个文件，核对 `git diff --cached --stat`，确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
+- 要保留练习成果，检查 `git diff --check` 和 `git diff --stat`。在练习分支只暂存这 4 个文件，依次运行 `git diff --cached --check` 和 `git diff --cached --stat`。第一条应无报错，第二条应只列出本次练习文件。确认没有本机配置后提交。团队合并请求写明需求、接口兼容性、测试范围、未覆盖范围和回退方式。
 - 仅想撤销补丁时，先确认这 4 个文件没有另外的改动。使用下面的反向检查和反向应用命令。若检查失败，保留文件并逐处对照差异，不要强制清空工作区。
 - 已部署版本出现问题时，切回上一次通过验收的镜像和配套配置，重新检查健康、鉴权和业务请求。生产回退不应切换到 local。开发练习可回到 `main` 使用原来版本，再次部署并执行不带 `--exercise` 的冒烟命令。
 

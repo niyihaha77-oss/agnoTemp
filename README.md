@@ -186,7 +186,7 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 ## 5. 开发和交付
 
-首次开发可在独立分支完成[文档摘要 Agent](documents/从零开发文档摘要Agent.md)，从定义输出到注册三个接口、接入调试台、容器验收和回退。修改已有 Agent 可参考[工单分诊练习](documents/Agent开发操作手册.md)。两条练习分别从干净的主分支开始。
+开发实际业务时，按[新业务 Agent 开发检查清单](documents/从零开发文档摘要Agent.md#新业务-agent-开发检查清单)确定输入输出、接入方式和交付范围。首次练习可选择[新建文档摘要 Agent](documents/从零开发文档摘要Agent.md)或[扩展工单分诊](documents/Agent开发操作手册.md)。两条练习分别从干净的主分支开始。
 
 ### Agent ID
 
@@ -200,7 +200,9 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 新增非敏感规则或字典放在 `backend/app/resources/`，支持子目录和小写的 `.json`、`.yaml`、`.yml`。镜像和独立服务都会保留相对路径。凭据及业务原文不得放入资源目录，详见[后端资源规范](backend/README.md)。
 
-需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。生成的 `services/agent-data-review-service/` 包含两端源码、配置样例、文档和部署文件，重名会中止。根目录的 `services/` 和 `cache/` 不进 Git，业务包中的同名目录可正常提交。按副本 README 建立独立仓库，打包和验包使用副本中的名称。
+需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。服务短名以小写字母开头，可含小写字母、数字和分词用的短横线，最长 40 个字符。生成的 `services/agent-data-review-service/` 包含前后端源码、配置样例、测试、文档和部署文件，重名会中止。
+
+副本以 `agent-data-review-service` 作为 Python 项目名、AgentOS ID、镜像名和 TAR 文件名的主干，npm 包名追加 `-ui`。各业务 Agent 的 ID 保持不变。根目录的 `services/` 和 `cache/` 不进 Git，按副本 README 初始化独立仓库。
 
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |
