@@ -29,6 +29,12 @@ npm run dev
 
 工单分类共用[分诊规则表](../backend/app/resources/triage.json)。[Vite 配置](vite.config.ts)在启动和构建时只注入分类名与处理组，[Zod 契约](src/features/triage/contract.ts)据此校验分类和处理组是否匹配。前端安装、测试和构建时保留完整项目目录。规则变更后重启 Vite，发布前重新构建。
 
+## 业务资源
+
+在 `src/features/<id>/` 下用 `import labels from './labels.json'` 读取文案，用 `import iconUrl from './contract.svg'` 引用图片。Vite 会处理实际引用的资源，文件可能内联或改名。需要保留固定路径时，按需创建 `frontend/public/`。例如 `public/guide/brand.svg` 部署后可由 `/home/guide/brand.svg` 访问。
+
+独立服务和 Docker 支持这两个目录中的 `.json`、`.svg`、`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.avif`、`.ico`、`.woff`、`.woff2`、`.ttf`、`.otf`。仅放可公开内容，尤其不要把本机配置放到 `public/`，本地 Vite 会直接提供该目录的文件。使用 `secrets` 作 Agent ID 时，其业务包根目录只交付 `.ts`、`.tsx`、`.css` 源码。其他资源放到普通资源目录，遵循[资源交付范围](../README.md#资源交付范围)。
+
 ## 定向检查
 
 正式应用由 `vite.config.ts` 和 `tsconfig.json` 构建。Vitest 只加载 [tests/vitest.config.ts](tests/vitest.config.ts)，测试类型使用 [tests/tsconfig.json](tests/tsconfig.json)。所有测试、夹具和模拟都放在 `tests/`，禁止写入 `src/`。开发、测试与构建入口会先检查前端边界，越界时需弹窗并由用户单次确认。跨端联调见[平台测试工作包](../tests/README.md)。

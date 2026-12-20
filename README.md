@@ -198,11 +198,26 @@ JSON 请求中，`text` 必填，去掉两端空白后长度为 1 至 6000 个 U
 
 扩展工单分类时，在[分诊规则表](backend/app/resources/triage.json)维护分类、处理组、关键词和排查建议。后端和前端构建共用该文件，发布时一起更新。详见[VPN 练习](documents/Agent开发操作手册.md)。
 
-新增非敏感规则或字典放在 `backend/app/resources/`，支持子目录和小写的 `.json`、`.yaml`、`.yml`。镜像和独立服务都会保留相对路径。凭据及业务原文不得放入资源目录，详见[后端资源规范](backend/README.md)。
+#### 资源交付范围
+
+开发包从 Git 提交导出。下表中的文件随源码提交，独立服务保留相对路径。扩展名使用小写。
+
+| 位置 | 用途 | Docker 交付方式 |
+| --- | --- | --- |
+| [backend/app/resources/](backend/README.md) | 非敏感 JSON、YAML 规则和字典 | 保留在 `/app/app/resources/` |
+| [frontend/src/](frontend/README.md#业务资源) | 业务代码导入的 JSON、图片和字体 | 由 Vite 打入页面或生成资源文件 |
+| `frontend/public/`（按需创建） | 可公开访问的静态资源 | 按相对路径发布到 `/home/` |
+| [三处测试目录](tests/README.md#测试数据交付) | 合成的测试数据与夹具 | 不进入构建上下文和运行镜像 |
+
+真实凭据、业务原文、个人配置和依赖目录不参与交付。资源文件名避开 `*.env*`、`*.local.*`、`credentials.*`、`secret.*`、`secrets.*` 及隐藏目录和 `secrets/`。新增文件类型时同步核对 [Git 忽略规则](.gitignore)、[独立服务清单](scripts/new_service.py) 和 [Docker 白名单](.dockerignore)。
+
+#### 独立服务
 
 需要独立部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py data-review`。服务短名以小写字母开头，可含小写字母、数字和分词用的短横线，最长 40 个字符。生成的 `services/agent-data-review-service/` 包含前后端源码、配置样例、测试、文档和部署文件，重名会中止。
 
 副本以 `agent-data-review-service` 作为 Python 项目名、AgentOS ID、镜像名和 TAR 文件名的主干，npm 包名追加 `-ui`。各业务 Agent 的 ID 保持不变。根目录的 `services/` 和 `cache/` 不进 Git，按副本 README 初始化独立仓库。
+
+#### 定向验收
 
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |

@@ -361,6 +361,7 @@ git status --short
 | 规则与资源 | 在 `backend/app/resources/status_check/allowed.json` 保存非敏感规则，如 `["已完成","已归档"]`。在 `backend/app/domain/status_check.py` 通过 `from app.core.config import APP_DIR` 引入应用目录，读取 `APP_DIR / "resources/status_check/allowed.json"` 并校验内容。使用小写 `.yaml` 或 `.yml` 文件时，用 `yaml.safe_load` 显式加载。凭据使用环境配置。 |
 | 后端注册 | 在 `backend/app/` 下完成 `schemas/status_check.py`、`prompts/status_check.md`、`agents/status_check.py` 和 `infrastructure/local.py` 中的本地模型。按[后端规范](../backend/AGENTS.md)把工厂、本地模型、请求类型及说明注册为 `AgentSpec`。 |
 | 调试台 | 在 `frontend/src/features/status_check/` 建立 `contract.ts` 和 `index.tsx`，默认导出 `defineAgent(...)`，设置示例“已完成”。结果组件应分别显示“允许归档”和“暂不可归档”，不能把 `false` 当成无结果。 |
+| 交付资源 | 使用独立文案和图标时，核对业务包内的 `labels.json`、`icon.svg` 等[前端资源](../frontend/README.md#业务资源)已提交，且在副本和容器页面中可用。[测试数据](../tests/README.md#测试数据交付)只放在三处测试目录。 |
 | 短输出 | 在 [SAMPLES](../tests/integration/smoke.py) 加入 `"status_check": Sample("已完成", {"ok": True})`，同步[冒烟回归](../tests/integration/test_smoke.py)的注册列表和内存响应，以及 [React 联调](../frontend/tests/Workbench.live.test.tsx)。短 JSON 允许只有一个文本分片。核对开始、完成事件和完整 JSON，空结果、截断或与 HTTP 不一致均失败。长样例仍保留多分片断言。 |
 
 ### 核对交付内容

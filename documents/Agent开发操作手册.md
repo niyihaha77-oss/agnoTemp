@@ -484,7 +484,11 @@ AGENT_TEST_PORT=5173 TRIAGE_EXERCISE=1 npm test -- tests/Workbench.live.test.tsx
 
 Docker 使用根目录作为构建上下文。独立检查阶段验证允许进入镜像的源码，发现越界立即停止。Node 阶段执行 `npm ci`、TypeScript 检查和 Vite 构建，从 `triage.json` 提取分类及处理组。运行阶段带有 Python 依赖、后端代码、提示词、非敏感 JSON 与 YAML 资源、Nginx 和构建好的页面。新增资源按[后端约定](../backend/README.md)放入 `backend/app/resources/`，例如 `knowledge/terms.json`，在容器内检查 `/app/app/resources/knowledge/terms.json`。开发机的 `.env`、`node_modules` 和虚拟环境不进入镜像。
 
-先在验收机按[浏览器准备说明](../tests/README.md#本机平台验收)安装前端依赖。已安装 Chrome 或 Edge 时可直接验收，否则在 `frontend/` 执行 `npx playwright-core install chromium`。浏览器只在验收机运行。
+新增资源时，按[资源交付范围](../README.md#资源交付范围)检查文件名和类型。运行 `git status --short --untracked-files=all`，找不到文件时用 `git check-ignore -v --no-index -- <文件路径>` 查看命中的规则。若非敏感规则文件误用 `rules.environment.json`，可改成 `rules.json` 并更新引用。真实配置始终留在本机。检查已跟踪的文件时用 `git ls-files -ci --exclude-standard`，新增忽略规则不会自动取消已跟踪文件。
+
+前端文案、图标等[业务资源](../frontend/README.md#业务资源)要在容器页面核对实际显示。若添加了 `frontend/public/guide/brand.svg`，部署后访问 `/home/guide/brand.svg` 核对内容。测试夹具按[测试数据交付说明](../tests/README.md#测试数据交付)检查独立副本，禁止放进运行镜像。
+
+先在验收机按[浏览器准备说明](../tests/README.md#本机平台验收)安装前端依赖。已安装 Chrome 或 Edge 时可直接验收，否则在 `frontend/` 执行 `npx playwright-core install chromium`，再回到根目录。浏览器只在验收机运行。
 
 在根目录选择一个空闲端口，下面使用 18777。项目名 `agno-training` 用于隔离练习容器。
 

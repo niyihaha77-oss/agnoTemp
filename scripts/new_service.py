@@ -38,16 +38,15 @@ FILES = (
     "backend/pyproject.toml",
     "backend/uv.lock",
     "backend/requirements.txt",
-    "backend/app/**/*.py",
-    "backend/app/config/*.env.example",
+    "backend/app/config/dev.env.example",
+    "backend/app/config/test.env.example",
+    "backend/app/config/prod.env.example",
     "backend/app/resources/application.yml",
     "backend/app/resources/application-dev.yml",
     "backend/app/resources/application-test.yml",
     "backend/app/resources/application-prod.yml",
     "backend/app/resources/agent_id.json",
     "backend/app/resources/triage.json",
-    "backend/app/prompts/**/*.md",
-    "backend/tests/**/*.py",
     "backend/tests/pytest.ini",
     "backend/tests/.coveragerc",
     "frontend/AGENTS.md",
@@ -59,19 +58,14 @@ FILES = (
     "frontend/package-lock.json",
     "frontend/tsconfig.json",
     "frontend/vite.config.ts",
-    "frontend/src/**/*.ts",
-    "frontend/src/**/*.tsx",
-    "frontend/src/**/*.css",
-    "frontend/tests/**/*.ts",
-    "frontend/tests/**/*.tsx",
     "frontend/tests/tsconfig.json",
     "tests/README.md",
-    "tests/**/*.py",
     "documents/README.md",
     "documents/Agent开发操作手册.md",
     "documents/从零开发文档摘要Agent.md",
     "documents/Docker打包准则.md",
-    "examples/triage/*.patch",
+    "examples/triage/01-tests.patch",
+    "examples/triage/02-implementation.patch",
     "examples/summary/01-tests.patch",
     "examples/summary/02-implementation.patch",
     "scripts/new_service.py",
@@ -81,42 +75,93 @@ FILES = (
     "scripts/docker_archive.py",
 )
 
-LOCAL_RESOURCE_NAMES = (
+UI_CODE = {".ts", ".tsx", ".css"}
+UI_ASSETS = {
+    ".json",
+    ".svg",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".avif",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+}
+TEST_DATA = {".json", ".jsonl", ".yaml", ".yml", ".csv", ".txt"}
+# 每个目录分别列出必需的源码类型与可选资源类型。业务资源无需占位文件。
+TREES = {
+    "backend/app": ({".py"}, set()),
+    "backend/app/prompts": ({".md"}, {".py"}),
+    "backend/app/resources": (set(), {".py", ".json", ".yaml", ".yml"}),
+    "frontend/src": (UI_CODE, UI_ASSETS),
+    "frontend/public": (set(), UI_ASSETS),
+    "backend/tests": ({".py"}, TEST_DATA),
+    "frontend/tests": ({".ts", ".tsx"}, TEST_DATA),
+    "tests": ({".py"}, TEST_DATA),
+}
+LOCAL_NAMES = (
     ".*",
-    "*.env*",
+    "*.[eE][nN][vV]*",
     "*.local.*",
+    "*.tar.*",
+    "*.sqlite*",
+    "*.db-*",
+    "node_modules",
+    "__pycache__",
+    "*.egg-info",
+)
+PRIVATE_DATA = (
     "credentials.*",
     "secret.*",
     "secrets.*",
     "secrets",
-    "node_modules",
-    "__pycache__",
 )
 
 
 def sources(root: Path) -> list[Path]:
-    candidates = set()
-    for pattern in FILES:
-        files = list(root.glob(pattern))
-        if not files:
-            raise ValueError(f"缺少模板文件 {pattern}")
-        candidates.update(files)
-    resources = root / "backend/app/resources"
-    for pattern in ("*.json", "*.yaml", "*.yml"):
-        candidates.update(resources.rglob(pattern, case_sensitive=True))
-
-    result = []
-    for path in sorted(candidates):
-        if path.is_relative_to(resources) and any(
-            fnmatchcase(part, pattern)
-            for part in path.relative_to(resources).parts
-            for pattern in LOCAL_RESOURCE_NAMES
-        ):
-            continue
+    candidates = {root / name for name in FILES}
+    for directory, (required, optional) in TREES.items():
+        base = root / directory
+        allowed = required | optional
+        missing = required.copy()
+        filters = (
+            LOCAL_NAMES
+            if directory in {"backend/app", "backend/app/prompts"}
+            else LOCAL_NAMES + PRIVATE_DATA
+        )
+        for folder, dirs, filenames in base.walk():
+            # 先剪掉本机目录，子树单独使用自己的白名单。
+            dirs[:] = [
+                d
+                for d in dirs
+                if (folder / d).relative_to(root).as_posix() not in TREES
+                and not any(fnmatchcase(d, pattern) for pattern in filters)
+            ]
+            for name in filenames:
+                path = folder / name
+                if path.suffix in allowed and not any(fnmatchcase(name, p) for p in filters):
+                    candidates.add(path)
+                    missing.discard(path.suffix)
+        if missing:
+            raise ValueError(f"缺少模板文件 {directory} 下的 {sorted(missing)}")
+    # secrets 也可以是业务 ID，仅保留该业务包根目录的源码。
+    feature = root / "frontend/src/features/secrets"
+    if feature.is_dir():
+        for path in feature.iterdir():
+            if path.suffix in UI_CODE and not any(
+                fnmatchcase(path.name, p) for p in LOCAL_NAMES + PRIVATE_DATA
+            ):
+                candidates.add(path)
+    for path in candidates:
+        if not path.exists():
+            raise ValueError(f"缺少模板文件 {path.relative_to(root)}")
         if not path.is_file() or path.is_symlink() or path.resolve() != path:
             raise ValueError(f"模板包含非本地文件 {path.name}")
-        result.append(path)
-    return result
+    return sorted(candidates)
 
 
 def service_guide(path: str, text: str, release: dict[str, str], name: str) -> str:

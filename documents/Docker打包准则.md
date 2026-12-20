@@ -29,7 +29,7 @@ uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.t
 
 ## 2. 构建和验收规则
 
-1. [构建脚本](../build_.sh)先检查测试边界和引擎版本。[Dockerfile](../Dockerfile) 按[白名单](../.dockerignore)单独检查正式源码，编译前端并组装 Python 和 Nginx 运行镜像。运行镜像不带项目的测试目录、边界工具、真实环境文件或 Node 依赖。
+1. [构建脚本](../build_.sh)先检查测试边界和引擎版本。[Dockerfile](../Dockerfile) 按[白名单](../.dockerignore)单独检查正式源码，编译前端并组装 Python 和 Nginx 运行镜像。按[资源交付范围](../README.md#资源交付范围)核对业务规则、前端导入资源和公开静态文件。三个测试目录及其夹具不进入构建上下文，运行镜像不带边界工具、真实环境文件或 Node 依赖。
 2. 记录构建出的镜像 ID，用 `docker save` 输出单镜像临时包。`docker export` 导出的容器文件系统缺少镜像清单和层信息，不能用于本平台上传。参见 [Docker 镜像保存命令](https://docs.docker.com/reference/cli/docker/image/save/)。
 3. [归档工具](../scripts/docker_archive.py)从源包读取配置和有序镜像层，保持配置原始字节与镜像 ID。源层支持原始 tar 和 gzip。按当前平台要求输出下列 legacy 结构。外层保持标准 tar，只有每个 `layer.tar` 的内容使用 gzip 压缩。不得混入 `oci-layout`、`index.json`、`blobs/` 或多余镜像。
 4. 重新打开输出包，逐一核对标签、配置摘要、层路径、解压后各层的 DiffID、父层链及 `repositories`。转换成功后用 `docker load` 回灌，核对镜像 ID，全部通过才发布到目标目录。构建、保存、转换、验证或回灌失败立即停止，保留上次成功的归档。失败后不要把旧包当作本次产物。

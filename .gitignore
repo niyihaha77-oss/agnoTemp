@@ -1,18 +1,40 @@
+# "secrets" can be an Agent ID. Keep only the feature's source files here.
+/frontend/src/**/secrets/**
+!/frontend/src/features/secrets/*.ts
+!/frontend/src/features/secrets/*.tsx
+!/frontend/src/features/secrets/*.css
+
 # Local configuration and credentials
-.env
-.env.*
-*.env
-*.env.*
-!*.env.example
-!.env.example
+*.[eE][nN][vV]*
+!/backend/app/config/dev.env.example
+!/backend/app/config/test.env.example
+!/backend/app/config/prod.env.example
+!/frontend/.env.example
+*.local.*
 *.pem
 *.key
-/backend/app/resources/**/.*
-/backend/app/resources/**/*.local.*
+/backend/app/**/.*
+/frontend/src/**/.*
+/frontend/public/**/.*
+**/tests/**/.*
+!/backend/tests/.coveragerc
+
+# Business resources and test data
 /backend/app/resources/**/credentials.*
 /backend/app/resources/**/secret.*
 /backend/app/resources/**/secrets.*
 /backend/app/resources/**/secrets/
+/frontend/src/**/credentials.*
+/frontend/src/**/secret.*
+/frontend/src/**/secrets.*
+/frontend/public/**/credentials.*
+/frontend/public/**/secret.*
+/frontend/public/**/secrets.*
+/frontend/public/**/secrets/
+**/tests/**/credentials.*
+**/tests/**/secret.*
+**/tests/**/secrets.*
+**/tests/**/secrets/
 
 # Local reference material and personal tool settings
 /documents/archive/

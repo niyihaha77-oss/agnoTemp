@@ -1,9 +1,11 @@
+import io
 import json
 import shutil
 import subprocess
 import tempfile
 import tomllib
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +16,34 @@ RESOURCES = (
     "backend/app/resources/tags.yaml",
     "backend/app/resources/knowledge/labels.yml",
     "backend/app/resources/knowledge/zh/terms.json",
+    "backend/app/resources/__init__.py",
+    "backend/app/prompts/__init__.py",
+    "backend/app/agents/dist.py",
+    "backend/app/prompts/dist.md",
+    "frontend/src/features/dist/index.tsx",
+    "frontend/src/features/secrets/index.tsx",
+    "frontend/src/features/secrets/contract.ts",
+    "frontend/src/features/contract_review/labels.json",
+    "frontend/src/features/contract_review/contract.svg",
+    "frontend/src/features/contract_review/assets/cover.png",
+    "frontend/src/assets/font.woff2",
+    "frontend/public/assets/brand.svg",
+    "frontend/public/favicon.ico",
+    *(
+        f"frontend/{directory}/icons/sample.{extension}"
+        for directory in ("src", "public")
+        for extension in "json svg png jpg jpeg gif webp avif ico woff woff2 ttf otf".split()
+    ),
+)
+
+TEST_DATA = (
+    "backend/tests/data/catalog.json",
+    "backend/tests/fixtures/rules.yaml",
+    "frontend/tests/browser.json",
+    "frontend/tests/fixtures/errors.yml",
+    "tests/integration/data/events.jsonl",
+    "tests/integration/fixtures/rows.csv",
+    "tests/packaging/data/expected.txt",
 )
 
 LOCAL_ONLY = (
@@ -41,6 +71,29 @@ LOCAL_ONLY = (
     "backend/app/resources/knowledge/credentials.json",
     "backend/app/resources/secrets/token.yaml",
     "backend/app/resources/application.env.yml",
+    "backend/app/resources/status_check/rules.environment.json",
+    "backend/app/resources/status_check/debug.envrc.json",
+    "backend/app/resources/status_check/backup.ENV.json",
+    "backend/app/resources/secret.backup/values.json",
+    "backend/app/resources/build.tar.verification.json",
+    "backend/app/.codex/helper.py",
+    "backend/app/domain/.venv/lib/helper.py",
+    "backend/app/prompts/.cache/draft.md",
+    "frontend/src/features/review/node_modules/pkg/index.ts",
+    "frontend/src/features/review/.vscode/settings.json",
+    "frontend/src/features/review/labels.local.json",
+    "frontend/src/features/review/credentials.json",
+    "frontend/src/features/secrets/private.json",
+    "frontend/src/features/secrets/client.env.ts",
+    "frontend/src/features/review/secrets/values.json",
+    "frontend/public/secrets/private.json",
+    "frontend/public/credentials.old/values.json",
+    "frontend/public/local.sqlite.json",
+    "tests/integration/data/session.envrc.json",
+    "backend/tests/data/secret.yaml",
+    "backend/tests/data/previous.db-backup.json",
+    "frontend/tests/fixtures/.cache/labels.json",
+    "frontend/tests/fixtures/mapping.local.json",
     "frontend/dist/index.html",
     "frontend/coverage/index.html",
 )
@@ -192,8 +245,14 @@ class TemplateTest(unittest.TestCase):
             paths = [
                 *LOCAL_ONLY,
                 *RESOURCES,
+                *TEST_DATA,
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
+                "backend/tests/.coveragerc",
+                "backend/app/config/dev.env.example",
+                "backend/app/config/test.env.example",
+                "backend/app/config/prod.env.example",
+                "frontend/.env.example",
                 "documents/README.md",
                 "backend/app/services/runs.py",
                 "backend/app/cache/client.py",
@@ -214,7 +273,17 @@ class TemplateTest(unittest.TestCase):
                 )
             # 只验证项目的规则，避免开发机的全局忽略清单影响结果。
             result = subprocess.run(
-                ["git", "-c", "core.excludesFile=", "check-ignore", "--no-index", "--", *paths],
+                [
+                    "git",
+                    "-c",
+                    "core.excludesFile=",
+                    "-c",
+                    "core.ignorecase=false",
+                    "check-ignore",
+                    "--no-index",
+                    "--",
+                    *paths,
+                ],
                 cwd=root,
                 capture_output=True,
                 text=True,
@@ -222,6 +291,69 @@ class TemplateTest(unittest.TestCase):
                 timeout=10,
             )
             self.assertCountEqual(result.stdout.splitlines(), LOCAL_ONLY)
+
+    @unittest.skipUnless(shutil.which("git"), "需要 Git 检查源码归档")
+    def test_zip_preserves_resources_and_fixture_bytes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-c", "core.excludesFile=", "-c", "core.autocrlf=true", *args],
+                    cwd=root,
+                    timeout=10,
+                )
+
+            git("init", "--quiet")
+            for name in (".gitignore", ".gitattributes"):
+                shutil.copy(ROOT / name, root)
+            for name in (*RESOURCES, *TEST_DATA):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if path.suffix in {".jsonl", ".csv", ".txt"}:
+                    path.write_bytes(b"{}\r\n{}\n")
+                else:
+                    path.write_bytes(b"first\nsecond\n")
+            git("add", "--", ".")
+            git("diff", "--cached", "--check")
+            tree = git("write-tree").decode().strip()
+            with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", tree))) as archive:
+                for name in (*RESOURCES, *TEST_DATA):
+                    with self.subTest(path=name):
+                        self.assertEqual(archive.read(name), (root / name).read_bytes())
+
+    def test_docker_context_keeps_business_files_only(self):
+        docker = shutil.which("docker")
+        if not docker:
+            self.skipTest("需要 Docker 和 BuildKit")
+        try:
+            engine = subprocess.run(
+                [docker, "version", "--format", "{{.Server.Os}}"], capture_output=True, timeout=10
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            self.skipTest("无法连接 Docker 引擎")
+        if engine.returncode or engine.stdout.strip() != b"linux":
+            self.skipTest("需要可用的 Linux 容器引擎")
+        # 只发送合成文件和真实忽略规则。直接核对 BuildKit 收到的文件，不发布镜像。
+        with tempfile.TemporaryDirectory() as tmp:
+            context = Path(tmp) / "context"
+            context.mkdir()
+            shutil.copy(ROOT / ".dockerignore", context)
+            for name in (*RESOURCES, *TEST_DATA, *LOCAL_ONLY):
+                path = context / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"{}")
+            result = subprocess.run(
+                [docker, "build", "-f", "-", "--output", "type=local,dest=out", "context"],
+                input=b"FROM scratch\nCOPY . /\n",
+                cwd=tmp,
+                capture_output=True,
+                timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+            out = Path(tmp) / "out"
+            files = [p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()]
+            self.assertCountEqual(files, RESOURCES)
 
     def test_standalone_copy_omits_local_data_and_rejects_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -237,15 +369,16 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/resources/raw.txt",
                 "services/unrelated/README.md",
             ]
-            for name in (*private, *RESOURCES):
+            delivered = (*RESOURCES, *TEST_DATA)
+            for name in (*private, *delivered):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("{}" if name in RESOURCES else "test-only", encoding="utf-8")
+                path.write_bytes(b"{}" if name in delivered else b"local")
             service = create_service("data-check", root)
             self.assertFalse((service / "documents/archive").exists())
             for name in private:
                 self.assertFalse((service / name).exists(), name)
-            for name in RESOURCES:
+            for name in delivered:
                 self.assertEqual((service / name).read_bytes(), (root / name).read_bytes(), name)
             for name in (
                 "README.md",

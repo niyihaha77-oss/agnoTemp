@@ -11,6 +11,12 @@
 | 后端 | [backend/tests/](../backend/tests/) | pytest 用例、服务夹具、模型模拟、HTTP 和页面集成 |
 | 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约、React 交互与浏览器验收 |
 
+## 测试数据交付
+
+将合成数据放在 `tests/`、`backend/tests/` 或 `frontend/tests/`，例如 `tests/integration/data/events.jsonl`、`backend/tests/data/catalog.json`、`frontend/tests/browser.json`。独立服务支持小写的 `.json`、`.jsonl`、`.yaml`、`.yml`、`.csv`、`.txt`。提交后数据随开发包交付，三处测试目录都不进入 Docker 构建上下文。JSONL、CSV 和 TXT 夹具保留原始换行，便于复现分片与换行问题。
+
+检查[资源交付范围](../README.md#资源交付范围)时，运行下方 `tests.scaffold.test_template` 模块。它会在临时目录验证 Git 忽略规则、ZIP 文件内容和独立服务。Docker 用例使用合成文件和项目的 `.dockerignore`，由 BuildKit 导出实际可复制的文件清单，无需拉取基础镜像。没有可用的 Linux 容器引擎时该用例跳过，交付前应在可用环境补验。
+
 ## 在根目录运行
 
 使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。
