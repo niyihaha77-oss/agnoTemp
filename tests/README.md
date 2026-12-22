@@ -42,13 +42,13 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 ### 本地复现 GitHub Actions
 
-[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目、实际注册清单、组合调用、执行限制、工具和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv 和 Node.js 22。准备好 Git 和这些工具后，从项目根目录执行以下命令。
+[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv 和 Node.js 22。准备好 Git 和这些工具后，从项目根目录执行以下命令。
 
 ```sh
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
-uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py
+uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 

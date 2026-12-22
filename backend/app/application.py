@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from .api import api_router, run_error_response
 from .core.config import APP_DIR, Settings
 from .core.observability import RequestMiddleware, configure_agno_logging, log_event
+from .core.tracing import trace_store
 from .harness.deadline import RunDeadline
 from .harness.outputs import RunError
 from .models import check_model_access
@@ -38,11 +39,21 @@ def create_app(settings: Settings) -> FastAPI:
                 **fields,
             )
             raise
-        log_event("service.ready", entry_count=len(registry), port=settings.port, **fields)
-        try:
-            yield
-        finally:
-            log_event("service.stopping", **fields)
+        async with trace_store(settings, has_entries=bool(registry)) as tracer:
+            app.state.run_tracer = tracer
+            log_event(
+                "service.ready",
+                entry_count=len(registry),
+                port=settings.port,
+                trace_enabled=tracer is not None,
+                trace_sample_rate=settings.trace_sample_rate if tracer else 0,
+                **fields,
+            )
+            try:
+                yield
+            finally:
+                app.state.run_tracer = None
+                log_event("service.stopping", **fields)
 
     docs = settings.profile != "prod"
     base = FastAPI(
@@ -73,6 +84,17 @@ def create_app(settings: Settings) -> FastAPI:
             tracing=False,
         )
         app = os.get_app()
+        if not os.dbs:
+            # Agno 2.5.5 即使没有可查询的数据库也会挂载这些接口，请求会返回 500。
+            # 本机追踪库仅供离线查询，不能作为 AgentOS 的数据源。
+            unavailable = {
+                "/metrics",
+                "/metrics/refresh",
+                "/traces",
+                "/traces/{trace_id}",
+                "/trace_session_stats",
+            }
+            app.router.routes[:] = [route for route in app.routes if route.path not in unavailable]
     else:
         # Agno 2.5.5 要求至少提供一个运行组件或数据库。空项目只开放平台接口。
         app = base

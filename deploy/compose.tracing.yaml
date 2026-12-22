@@ -1,0 +1,9 @@
+# 显式启用本机追踪，保留各环境的 SQLite 数据。采样率仍从所选环境文件读取。
+services:
+  agent:
+    environment:
+      AGENT_TRACE_ENABLED: "true"
+    volumes:
+      - type: bind
+        source: ./backend/logs/traces
+        target: /app/logs/traces

@@ -20,6 +20,13 @@ PROFILE_FILES = {
     "backend/app/config/test.env.example",
     "backend/app/config/test.openai.local.yml",
 }
+# SQLite 库及伴随文件只匹配以下运行路径，保留大小写。
+TRACE_FILES = {
+    "backend/logs/traces/test.db",
+    "backend/logs/traces/test.db-wal",
+    "backend/logs/traces/test.db-shm",
+    "backend/logs/traces/test.db-journal",
+}
 SKIP = {
     ".git",
     ".venv",
@@ -117,8 +124,9 @@ def python_reason(text: str) -> str | None:
 
 
 def misplaced(name: str) -> bool:
-    path = PurePosixPath(project_path(name).lower())
-    if path.as_posix() in PROFILE_FILES:
+    relative = project_path(name)
+    path = PurePosixPath(relative.lower())
+    if relative in TRACE_FILES or path.as_posix() in PROFILE_FILES:
         return False
     return (
         bool(TEST_DIRS.intersection(path.parts[:-1]))

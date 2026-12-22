@@ -22,7 +22,15 @@ class LocalModel(ObservedModel, Model):
         return ModelResponse(role="assistant", content=self.render(text).model_dump_json())
 
     async def ainvoke(self, **kwargs) -> ModelResponse:
-        return self.invoke(**kwargs)
+        # 与云模型适配一致，每轮单独计时，不估算本地 Token 用量。
+        message = kwargs.get("assistant_message")
+        if message is None:
+            return self.invoke(**kwargs)
+        message.metrics.start_timer()
+        try:
+            return self.invoke(**kwargs)
+        finally:
+            message.metrics.stop_timer()
 
     def invoke_stream(self, **kwargs) -> Iterator[ModelResponse]:
         result = self.invoke(**kwargs).content

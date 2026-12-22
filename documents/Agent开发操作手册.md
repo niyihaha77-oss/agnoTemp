@@ -206,7 +206,7 @@ uv run --locked black --check app/agents/first_line app/registry.py tests/test_f
 cd ..
 ```
 
-改动公共工厂或输出校验时，在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py`。改动日志时补验 `uv run --locked pytest -q tests/test_observability.py`。按受影响的模型选择 `tests/test_azure.py` 或 `tests/test_openai.py`。模型用例使用模拟传输，覆盖请求结构、鉴权、流式输出和日志脱敏。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
+改动公共工厂或输出校验时，在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py`。改动日志时补验 `uv run --locked pytest -q tests/test_observability.py tests/test_tracing.py`。按受影响的模型选择 `tests/test_azure.py` 或 `tests/test_openai.py`。模型用例使用模拟传输，覆盖请求结构、鉴权、流式输出和日志脱敏。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
 
 ## 前端开发
 
@@ -698,10 +698,22 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
 | 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按响应头 `X-Correlation-ID` 检索 `correlation_id`，查看 `run.finished` 的 `outcome` 和 `error_code`。即使 HTTP 为 200，流仍可能失败。按[错误码与排查步骤](日志与可观测性规范.md)用合成输入复现 |
 | 返回 504 或流中途超时 | `RUN_TIMEOUT` 表示请求总预算耗尽，核对 `budget_ms` 与重试次数。`MODEL_TIMEOUT` 表示模型调用超时，检查供应商和单次请求时限 |
+| 请求慢或工具失败 | 先查 `run.finished` 的 `duration_ms`、`ttft_ms`、`model_calls`、`tool_errors` 和 `step_errors`。需要定位具体调用时，按下方步骤开启本机追踪后复现 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
 | 本地测试通过，镜像缺少文件 | 检查 Git、`.dockerignore` 和 `scripts/new_service.py`。提示词路径应为 `backend/app/agents/<id>/prompt.md` |
 
 使用 IDE 时以 `backend/` 为工作目录，解释器选择 `backend/.venv`，以模块 `app.main` 启动。JSON 请求在 `app/api/routes.py` 调用已注册组件的 `arun()`。离线执行可在业务包 `render` 设断点。流式调用从 `app/harness/outputs.py` 或 `app/workflows/runner.py` 检查完成事件。前端由 `useAgentRun` 发起请求，浏览器网络面板可查看请求头和事件流。只用合成数据调试。
+
+### 跟踪一次调用
+
+完成示例注册后，如需排查慢请求，可在 `backend/app/config/dev.env` 中设置 `AGENT_TRACE_ENABLED=true` 和 `AGENT_TRACE_SAMPLE_RATE=1`，重启后端。在调试台用合成输入运行一次，从浏览器网络面板的 POST 响应头复制 `X-Correlation-ID`。在 `backend/` 执行以下命令，把 `check-01` 替换为实际关联 ID。
+
+```sh
+uv run --locked python -m app.core.trace_report --profile dev --correlation-id check-01
+uv run --locked python -m app.core.trace_report --profile dev --limit 20
+```
+
+第一条返回根 Span 和模型、工具或步骤明细。第二条按入口汇总最近 20 次采样运行。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
 
 ## 容器部署
 

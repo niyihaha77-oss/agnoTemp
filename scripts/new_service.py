@@ -30,6 +30,7 @@ FILES = (
     "Dockerfile",
     "compose.yaml",
     "deploy/compose.openai.yaml",
+    "deploy/compose.tracing.yaml",
     "build_.sh",
     "deploy/entrypoint.sh",
     "deploy/nginx.conf",

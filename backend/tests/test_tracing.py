@@ -1,0 +1,273 @@
+"""用真实 Agno 存储校验元数据、采样与生命周期。"""
+
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager, closing
+from dataclasses import replace
+from hashlib import sha256
+from shutil import copytree
+
+import httpx
+import pytest
+from agno.db.sqlite import SqliteDb
+from agno.models.response import ModelResponse
+from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
+from opentelemetry.trace import NonRecordingSpan, SpanContext, get_tracer_provider, use_span
+from probe import ProbeModel, probe_spec
+
+from app import registry
+from app.application import create_app
+from app.core import trace_report
+from app.core.config import APP_DIR, load_settings
+
+
+@pytest.fixture
+def options(tmp_path):
+    root = tmp_path / "app"
+    copytree(APP_DIR / "resources", root / "resources")
+
+    def configured(**env):
+        return load_settings(root, {"AGENT_TRACE_ENABLED": "true", **env})
+
+    return configured
+
+
+@asynccontextmanager
+async def client_for(settings, monkeypatch, *, empty=False):
+    monkeypatch.setattr(registry, "ENTRIES", () if empty else (probe_spec(),))
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        yield client
+
+
+@pytest.mark.parametrize(
+    "enabled,rate,empty", [("false", "1", False), ("true", "0", False), ("true", "1", True)]
+)
+async def test_empty_disabled_or_zero_sampling_creates_no_db(
+    options, monkeypatch, enabled, rate, empty, service_logs
+):
+    settings = options(AGENT_TRACE_ENABLED=enabled, AGENT_TRACE_SAMPLE_RATE=rate)
+    async with client_for(settings, monkeypatch, empty=empty) as client:
+        assert (await client.get("/api/health")).status_code == 200
+        if not empty:
+            assert (await client.post("/api/probe", json={"text": "safe"})).status_code == 200
+    assert not settings.trace_file.parent.exists()
+    assert not any("trace_id" in row for row in service_logs("run.finished"))
+
+
+@pytest.mark.parametrize("enabled", ["true", "false"])
+async def test_local_store_does_not_expose_unconfigured_agentos_routes(
+    options, monkeypatch, enabled
+):
+    async with client_for(options(AGENT_TRACE_ENABLED=enabled), monkeypatch) as client:
+        paths = (await client.get("/openapi.json")).json()["paths"]
+        for path in (
+            "/metrics",
+            "/metrics/refresh",
+            "/traces",
+            "/traces/{trace_id}",
+            "/trace_session_stats",
+        ):
+            assert path not in paths
+            method = "POST" if path.endswith("refresh") else "GET"
+            assert (
+                await client.request(method, path.replace("{trace_id}", "a" * 32))
+            ).status_code == 404
+        assert "/agents/{agent_id}/runs" in paths
+
+
+def test_explicit_agentos_database_keeps_native_routes(options, tmp_path, monkeypatch):
+    definition = probe_spec()
+    with closing(SqliteDb(db_file=str(tmp_path / "agent.db"))) as db:
+
+        def factory(model, *, streaming=False):
+            agent = definition.factory(model, streaming=streaming)
+            agent.db = db
+            return agent
+
+        monkeypatch.setattr(registry, "ENTRIES", (replace(definition, factory=factory),))
+        paths = create_app(options()).openapi()["paths"]
+        assert "/traces" in paths and "/metrics" in paths
+
+
+async def test_sqlite_trace_matches_run_without_raw_payloads(options, monkeypatch, service_logs):
+    settings = options()
+    previous = get_tracer_provider()
+    async with client_for(settings, monkeypatch) as client:
+        response = await client.post(
+            "/api/probe",
+            headers={"X-Correlation-ID": "req-1", "Authorization": "Bearer private-token"},
+            json={"text": "private-payload", "biz_id": "private-user"},
+        )
+        assert response.json() == {"value": "private-payload"}
+        assert get_tracer_provider() is previous
+    assert get_tracer_provider() is previous
+    [start] = service_logs("run.started")
+    [result] = service_logs("run.finished")
+    [request] = service_logs("http.request.completed")
+    assert start["trace_id"] == result["trace_id"] == request["trace_id"]
+    assert start["span_id"] == result["span_id"]
+    assert result["model_calls"] == 1 and result["tool_calls"] == 0
+    assert not service_logs("model.finished")
+    assert settings.trace_file.is_file()
+    with closing(SqliteDb(db_file=str(settings.trace_file))) as db:
+        trace = db.get_trace(trace_id=result["trace_id"])
+        assert trace.agent_id == "probe" and trace.status == "OK"
+        assert trace.run_id == result["run_id"]
+        assert trace.user_id is None and trace.session_id is None
+        spans = db.get_spans(trace_id=trace.trace_id)
+        [root] = [span for span in spans if not span.parent_span_id]
+        assert root.span_id == result["span_id"]
+        assert root.attributes["correlation_id"] == "req-1"
+        assert root.attributes["outcome"] == "success"
+        [model] = [span for span in spans if span.name == "model.finished"]
+        assert model.parent_span_id == root.span_id and model.status_code == "OK"
+        assert model.attributes["model_id"] == "probe-model"
+        assert model.attributes["duration_ms"] >= 0
+        assert b"private-" not in settings.trace_file.read_bytes()
+
+
+async def test_sampling_keeps_whole_runs_and_preserves_upstream_context(
+    options, monkeypatch, service_logs, caplog
+):
+    settings = options(AGENT_TRACE_SAMPLE_RATE="0.5")
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+    # 按 Trace ID 的低 64 位确定采样结果，不依赖随机试验。
+    ids = iter((1, 2**64 - 1))
+    monkeypatch.setattr(RandomIdGenerator, "generate_trace_id", lambda self: next(ids))
+    incoming = NonRecordingSpan(SpanContext(trace_id=42, span_id=123, is_remote=True))
+    async with client_for(settings, monkeypatch) as client:
+        with use_span(incoming):
+            for name in ("kept", "dropped"):
+                result = await client.post(
+                    "/api/probe", json={"text": "demo"}, headers={"X-Correlation-ID": name}
+                )
+                assert result.status_code == 200
+    kept, dropped = service_logs("run.finished")
+    assert kept["trace_id"] == f"{1:032x}"
+    assert dropped["trace_id"] == f"{42:032x}"
+    assert trace_report.report(settings.trace_file)["runs"] == 1
+    assert trace_report.report(settings.trace_file, correlation_id="dropped") == []
+    spans = trace_report.report(settings.trace_file, trace_id=kept["trace_id"])
+    [child] = [row for row in spans if row["parent_span_id"]]
+    assert child["parent_span_id"] == kept["span_id"]
+    detail = service_logs("model.finished")[0]
+    assert detail["span_id"] == child["span_id"] and detail["trace_id"] == kept["trace_id"]
+    [root] = [row for row in spans if not row["parent_span_id"]]
+    assert root["upstream_trace_id"] == dropped["trace_id"]
+
+
+async def test_storage_unavailable_keeps_service_online(options, monkeypatch, service_logs, caplog):
+    settings = options()
+    settings.trace_file.parent.mkdir(parents=True)
+    settings.trace_file.mkdir()
+    async with client_for(settings, monkeypatch) as client:
+        response = await client.post("/api/probe", json={"text": "private-payload"})
+        assert response.status_code == 200
+    [warning] = service_logs("tracing.unavailable")
+    assert warning["level"] == "WARNING"
+    assert service_logs("service.ready")[0]["trace_enabled"] is False
+    assert "trace_id" not in service_logs("run.finished")[0]
+    assert str(settings.trace_file) not in caplog.text
+    assert "private-" not in caplog.text
+
+
+async def test_export_failure_is_reported_without_payload(
+    options, monkeypatch, service_logs, caplog
+):
+    def fail(*args, **kwargs):
+        raise OSError("private-database-path")
+
+    monkeypatch.setattr(SqliteDb, "create_spans", fail)
+    async with client_for(options(), monkeypatch) as client:
+        response = await client.post("/api/probe", json={"text": "private-input"})
+        assert response.status_code == 200
+    assert service_logs("run.finished")[0]["outcome"] == "success"
+    assert service_logs("tracing.export_failed")[0]["environment"] == "dev"
+    assert "private-" not in caplog.text
+
+
+async def test_concurrent_json_and_failed_stream_are_separate(options, monkeypatch, service_logs):
+    async def invalid(*args, **kwargs):
+        yield ModelResponse(role="assistant", content='{"unexpected":"private-output"}')
+
+    settings = options()
+    monkeypatch.setattr(ProbeModel, "ainvoke_stream", invalid)
+    async with client_for(settings, monkeypatch) as client:
+        normal, stream = await asyncio.gather(
+            client.post(
+                "/api/probe", headers={"X-Correlation-ID": "req-a"}, json={"text": "private-text"}
+            ),
+            client.post(
+                "/api/probe/agui",
+                headers={"X-Correlation-ID": "req-b"},
+                json={
+                    "threadId": "private-thread",
+                    "runId": "private-run",
+                    "state": {},
+                    "tools": [],
+                    "messages": [{"id": "m", "role": "user", "content": "private-input"}],
+                    "context": [],
+                    "forwardedProps": {},
+                },
+            ),
+        )
+        assert normal.status_code == stream.status_code == 200
+        assert "RUN_ERROR" in stream.text
+    rows = {r["correlation_id"]: r for r in service_logs("run.finished")}
+    assert len({r["trace_id"] for r in rows.values()}) == 2
+    with closing(SqliteDb(db_file=str(settings.trace_file))) as db:
+        for req, status in (("req-a", "OK"), ("req-b", "ERROR")):
+            row = rows[req]
+            spans = db.get_spans(trace_id=row["trace_id"])
+            [root] = [span for span in spans if not span.parent_span_id]
+            assert root.status_code == status and root.attributes["correlation_id"] == req
+            [model] = [s for s in spans if s.name == "model.finished"]
+            assert model.attributes["duration_ms"] >= 0
+            assert all(span.parent_span_id in (None, root.span_id) for span in spans)
+            if status == "ERROR":
+                assert root.attributes["error_code"] == "OUTPUT_VALIDATION_FAILED"
+                assert "run_id" not in root.attributes
+        assert "private-" not in json.dumps(rows)
+        assert b"private-" not in settings.trace_file.read_bytes()
+
+    report = trace_report.report
+    digest = sha256(settings.trace_file.read_bytes()).digest()
+    summary = report(settings.trace_file)
+    assert summary["runs"] == 2
+    [entry] = summary["entries"]
+    assert (entry["entry_kind"], entry["entry_id"]) == ("agent", "probe")
+    assert (entry["success"], entry["error"], entry["model_calls"]) == (1, 1, 2)
+    assert entry["input_tokens"] is entry["output_tokens"] is None
+    assert entry["p95_ms"] == max(row["duration_ms"] for row in rows.values())
+    assert report(settings.trace_file, limit=1)["runs"] == 1
+    spans = report(settings.trace_file, correlation_id="req-b")
+    assert spans == report(settings.trace_file, trace_id=rows["req-b"]["trace_id"])
+    assert len(spans) == 2
+    [root] = [s for s in spans if not s["parent_span_id"]]
+    assert (root["outcome"], root["correlation_id"]) == ("error", "req-b")
+    assert "private-" not in json.dumps(spans)
+    assert report(settings.trace_file, trace_id="0" * 32) == []
+    assert sha256(settings.trace_file.read_bytes()).digest() == digest
+
+
+def test_report_cli_is_read_only_without_traces(options, monkeypatch, capsys):
+    path = options().trace_file
+    monkeypatch.setattr(trace_report, "APP_DIR", path.parents[2] / "app")
+    trace_report.main(["--profile", "dev"])
+    assert json.loads(capsys.readouterr().out) == {"runs": 0, "entries": []}
+    assert not path.parent.exists()
+    for args in (
+        ["--limit", "0"],
+        ["--limit", "1001"],
+        ["--trace-id", "not-a-trace"],
+        ["--correlation-id", "a b"],
+        ["--profile", "../local"],
+    ):
+        with pytest.raises(SystemExit) as exc:
+            trace_report.main(args)
+        assert exc.value.code == 2

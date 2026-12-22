@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from dataclasses import replace
 
 import httpx
@@ -175,7 +176,8 @@ def workflow(*steps):
     return WorkflowSpec(make, ProbeRequest, "验证工作流")
 
 
-async def test_workflow_native_json_and_steps(settings, monkeypatch):
+async def test_workflow_native_json_and_steps(settings, monkeypatch, service_logs, caplog):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
     entry = workflow(Step(name="prepare", executor=finish))
     async with connect(settings, monkeypatch, entry) as client:
         assert (await client.get("/agents")).json() == []
@@ -216,6 +218,11 @@ async def test_workflow_native_json_and_steps(settings, monkeypatch):
         ]
         assert data[1]["stepName"] == data[2]["stepName"] == "prepare"
         assert json.loads(data[3]["delta"]) == expected
+    details = service_logs("workflow.step.finished")
+    assert [row["step_name"] for row in details] == ["prepare"] * 4
+    assert all(row["outcome"] == "success" for row in details)
+    assert all(row["duration_ms"] >= 0 for row in details[-2:])
+    assert [row["workflow_steps"] for row in service_logs("run.finished")] == [1] * 4
 
 
 @pytest.mark.parametrize("succeeds", [True, False])
@@ -242,9 +249,15 @@ async def test_invalid_workflow_result_is_not_published(
     assert [r["protocol"] for r in summaries] == ["json", "events", "native"]
     expected = "OUTPUT_VALIDATION_FAILED" if succeeds else "WORKFLOW_STEP_FAILED"
     assert [(r["outcome"], r["error_code"]) for r in summaries] == [("error", expected)] * 3
+    assert [(r["workflow_steps"], r["step_errors"]) for r in summaries] == [
+        (1, int(not succeeds))
+    ] * 3
 
 
-async def test_hybrid_delegates_to_two_members_then_runs_code(settings, monkeypatch, service_logs):
+async def test_hybrid_delegates_to_two_members_then_runs_code(
+    settings, monkeypatch, service_logs, caplog
+):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
     calls = []
 
     class Worker(ProbeModel):
@@ -321,6 +334,13 @@ async def test_hybrid_delegates_to_two_members_then_runs_code(settings, monkeypa
             (18, 7),
             (18, 7),
         ]
+        assert [(r["model_calls"], r["workflow_steps"]) for r in runs] == [(4, 2)] * 2
+        assert all(r["tool_calls"] > 0 and r["tool_errors"] == 0 for r in runs)
+        details = service_logs("model.finished")
+        for run in runs:
+            ids = [row["component_id"] for row in details if row["run_id"] == run["run_id"]]
+            assert sorted(ids) == ["inside", "inside", "worker_a", "worker_b"]
+        assert "private-" not in json.dumps(details)
 
 
 async def test_combined_catalog_and_nested_structured_stream(settings, monkeypatch, service_logs):
@@ -357,6 +377,11 @@ async def test_combined_catalog_and_nested_structured_stream(settings, monkeypat
         assert (summary["protocol"], summary["outcome"]) == ("events", "success")
         # 只累计第一步的 Agent 和第二步的 Team，最后一步纯函数不产生用量。
         assert (summary["input_tokens"], summary["output_tokens"]) == (8, 2)
+        assert (summary["model_calls"], summary["workflow_steps"], summary["step_errors"]) == (
+            2,
+            3,
+            0,
+        )
 
 
 @pytest.mark.parametrize("kind,key", [("agent", "probe"), ("team", "group"), ("workflow", "pipe")])

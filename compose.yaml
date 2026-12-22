@@ -1,6 +1,11 @@
 services:
   agent:
     build: .
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     ports:
       - "127.0.0.1:${AGENT_HTTP_PORT:-7777}:80"
     # 模型参数和服务令牌由选定的文件提供，不自动转发宿主终端的同名变量。

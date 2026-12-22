@@ -72,6 +72,19 @@ class SourceTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNone(policy.violation(name, ""))
 
+    def test_only_exact_profile_trace_files_are_runtime_data(self):
+        for prefix in ("", "services/agent-billing-service/"):
+            path = prefix + "backend/logs/traces/test.db"
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                with self.subTest(path=path + suffix):
+                    self.assertFalse(policy.candidate(path + suffix))
+            for suffix in (".py", "-wal.py", ".json", "-backup"):
+                with self.subTest(path=path + suffix):
+                    self.assertIsNotNone(policy.violation(path + suffix, ""))
+            self.assertIsNotNone(policy.violation(prefix + "backend/app/test.db", ""))
+            self.assertIsNotNone(policy.violation(prefix + "backend/logs/traces/TEST.DB", ""))
+            self.assertIsNotNone(policy.violation(prefix + "backend/logs/Traces/test.db-wal", ""))
+
     def test_allowed_test_roots_and_generated_service(self):
         for folder in policy.TEST_ROOTS:
             for prefix in ("", "services/agent-billing-service/"):

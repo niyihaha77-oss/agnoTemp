@@ -26,7 +26,7 @@ uv run --locked python -m app.main
 | [app/tools/](app/tools/)、[app/skills/](app/skills/) | 按组件绑定工具与只读技能 |
 | [app/harness/](app/harness/) | 运行时限、普通和流式结果校验、[执行结果和用量统计](app/harness/execution.py) |
 | [app/config/](app/config/) | 服务配置样例与[模型文件模板](app/config/openai.example.yml)。本机私有文件不进入源码包或镜像 |
-| [app/core/](app/core/) | 环境选择、配置、服务令牌、关联 ID 和请求日志 |
+| [app/core/](app/core/) | 环境选择、配置、服务令牌、请求日志、本机追踪与[只读查询](app/core/trace_report.py) |
 
 空项目由 FastAPI 提供 `/api/health`、`/health`、`/api/v1/catalog` 和三类原生清单，未开启鉴权时列表返回 `[]`。Agno 2.5.5 要求 AgentOS 至少有一个运行组件或数据库，注册后才创建 AgentOS。开发和测试环境提供 `/docs`、`/openapi.json`。如已有 `frontend/dist/index.html`，后端也能提供 `/home/`。镜像中页面由 Nginx 提供。
 
@@ -69,7 +69,11 @@ OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，�
 
 用响应头 `X-Correlation-ID` 查找相同 `correlation_id` 的 JSON 事件。HTTP 日志反映传输状态，`run.finished` 记录公开入口的执行结果、错误码、耗时和已取得的 Agno 用量。组合调用只记录一次顶层运行。正常探针默认使用 DEBUG 级别，可设置 `AGENT_LOG_HEALTH_CHECKS=true` 切到 INFO。
 
-默认关闭 AgentOS 追踪导出。流式执行遇到已启用的 Agno 自动插桩时，会停用该进程的 Agno 插桩并告警，保留有效的上游 Trace 和 Span 标识。详见[日志与可观测性规范](../documents/日志与可观测性规范.md)和[隔离用例](tests/test_observability.py)。
+设置 `AGENT_LOG_LEVEL=DEBUG` 可查看模型、工具和步骤明细。需要本机追踪时，在所选环境的 `.env` 配置 `AGENT_TRACE_ENABLED=true`，重启服务并执行已注册的入口。运行 `uv run --locked python -m app.core.trace_report` 查看最近 100 次已采样运行的指标，追加 `--correlation-id 请求关联ID` 查看一次运行。
+
+[追踪模块](app/core/tracing.py)独立管理 Agno SQLite 存储。默认关闭，空注册表或采样率为 0 时不建库。首次流式执行遇到已启用的进程级 Agno 自动插桩时，会停用该插桩并告警，保留宿主的 OpenTelemetry Provider 和平台本机追踪。详见[日志与可观测性规范](../documents/日志与可观测性规范.md)和[存储回归用例](tests/test_tracing.py)。
+
+本机追踪库不注册到 AgentOS。AgentOS 没有可查询的数据库时，服务和 OpenAPI 均不提供原生追踪与指标路由。项目自行接入 AgentOS 数据库后，保留框架的原生路由，发布前需核对鉴权和数据范围。
 
 ## 测试分包
 

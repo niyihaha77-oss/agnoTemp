@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from time import perf_counter
 
 from agno.run.workflow import WorkflowErrorEvent, WorkflowRunEvent
 from agno.workflow import Workflow
@@ -6,12 +7,21 @@ from pydantic import BaseModel
 
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
-from app.harness.execution import observe_run
+from app.harness.execution import RunStats, observe_run
 from app.harness.outputs import RunError, public_output, require_completed
 
 
 def _failed(steps) -> bool:
     return any(not step.success or _failed(step.steps) for step in steps or ())
+
+
+def _record_steps(run: RunStats, steps) -> None:
+    # 非流式只有最终步骤树，组合节点不重复计入。纯函数可能没有计时指标。
+    for step in steps or ():
+        if step.steps:
+            _record_steps(run, step.steps)
+        else:
+            run.step(step.step_name, step.success, step.metrics.duration if step.metrics else None)
 
 
 @dataclass(init=False)
@@ -51,6 +61,7 @@ class ValidatedWorkflow(Workflow):
         try:
             with observe_run(self, kwargs) as run:
                 result = await run.result(super().arun, *args, **kwargs)
+                _record_steps(run, result.step_results)
                 require_completed(self.id, result.status)
                 return self._checked(result)
         except Exception:
@@ -59,6 +70,7 @@ class ValidatedWorkflow(Workflow):
     async def _events(self, *args, **kwargs):
         run_id = kwargs.get("run_id")
         completed = None
+        started = {}
         try:
             with observe_run(self, kwargs) as run:
                 async for event in run.events(super().arun, *args, **kwargs):
@@ -66,10 +78,20 @@ class ValidatedWorkflow(Workflow):
                     if completed is not None:
                         raise RunError(self.id)
                     match event.event:
-                        case WorkflowRunEvent.workflow_started | WorkflowRunEvent.step_started:
+                        case WorkflowRunEvent.workflow_started:
+                            yield event
+                        case WorkflowRunEvent.step_started:
+                            started[event.step_index, event.step_name] = perf_counter()
                             yield event
                         case WorkflowRunEvent.step_completed:
-                            if event.step_response and _failed([event.step_response]):
+                            start = started.pop((event.step_index, event.step_name), None)
+                            failed = event.step_response and _failed([event.step_response])
+                            run.step(
+                                event.step_name,
+                                not failed,
+                                perf_counter() - start if start else None,
+                            )
+                            if failed:
                                 raise RunError(self.id, "WORKFLOW_STEP_FAILED")
                             progress = public_output(event)
                             progress.content = None
@@ -83,6 +105,7 @@ class ValidatedWorkflow(Workflow):
                             | WorkflowRunEvent.step_paused
                             | WorkflowRunEvent.router_paused
                         ):
+                            run.step(getattr(event, "step_name", None), False, None)
                             raise RunError(self.id, "WORKFLOW_STEP_FAILED")
                         case WorkflowRunEvent.workflow_error:
                             raise RunError(self.id)

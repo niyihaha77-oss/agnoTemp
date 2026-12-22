@@ -16,6 +16,30 @@ def test_default_config_is_relative_to_code(tmp_path, monkeypatch, config_root):
     assert settings.api_key is None
     assert settings.run_timeout_seconds is None
     assert settings.log_health_checks is False
+    assert settings.trace_enabled is False
+    assert settings.trace_sample_rate == 1
+    assert settings.trace_file == config_root.parent / "logs/traces/dev.db"
+
+
+def test_tracing_is_opt_in_and_profile_scoped(tmp_path):
+    root = tmp_path / "app"
+    copytree(APP_DIR / "resources", root / "resources")
+    (root / "config").mkdir()
+    (root / "config/test.env").write_text(
+        "AGENT_TRACE_ENABLED=true\nAGENT_TRACE_SAMPLE_RATE=0.25\n", encoding="utf-8"
+    )
+    env = {"SPRING_PROFILES_ACTIVE": "test"}
+    settings = load_settings(root, env)
+    assert settings.trace_enabled and settings.trace_sample_rate == 0.25
+    assert settings.trace_file == tmp_path / "logs/traces/test.db"
+    assert not settings.trace_file.parent.exists()
+    assert not load_settings(root, {}).trace_enabled
+    assert not load_settings(root, env | {"AGENT_TRACE_ENABLED": "false"}).trace_enabled
+    for bad in ("-1", "1.01", "NaN", "off"):
+        with pytest.raises(ValidationError):
+            load_settings(root, env | {"AGENT_TRACE_SAMPLE_RATE": bad})
+    with pytest.raises(ValidationError):
+        load_settings(root, env | {"AGENT_TRACE_ENABLED": "auto"})
 
 
 def test_production_run_timeout_can_be_overridden(config_root):

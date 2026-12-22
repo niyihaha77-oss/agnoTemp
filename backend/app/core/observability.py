@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from agno.utils.log import agent_logger, team_logger, workflow_logger
 from openinference.instrumentation.agno import AgnoInstrumentor
-from opentelemetry.trace import get_current_span
+from opentelemetry.trace import Span, Tracer, get_current_span
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
@@ -24,21 +24,26 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .config import APP_DIR, Settings
 
 logger = logging.getLogger("agent_service")
+CORRELATION_ID = re.compile(r"[a-zA-Z0-9._-]{1,64}")
 _LOG_FIELDS = frozenset(
     "environment provider port entry_count entry_id entry_kind protocol run_id method route status "
-    "outcome duration_ms input_tokens output_tokens budget_ms error_code error_type source".split()
+    "outcome duration_ms input_tokens output_tokens budget_ms error_code error_type source "
+    "component_id model_id model_calls ttft_ms tool_name tool_calls tool_errors "
+    "step_name workflow_steps step_errors trace_enabled trace_sample_rate".split()
 )
 _RUN_ID = re.compile(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 with (APP_DIR.parent / "pyproject.toml").open("rb") as manifest:
     project = tomllib.load(manifest)["project"]
 
 
-@dataclass(frozen=True)
+@dataclass(slots=True)
 class RequestContext:
     correlation_id: str
     environment: str
     provider: str
     protocol: str
+    tracer: Tracer | None = None
+    run_span: Span | None = None
 
 
 request_context = ContextVar[RequestContext | None]("request_context", default=None)
@@ -97,7 +102,25 @@ def guard_stream_tracing() -> None:
         log_event("tracing.agno_disabled", level=logging.WARNING)
 
 
-def _serialize(event: str, level: int, **fields) -> str:
+def public_fields(fields: dict) -> dict:
+    """日志和 Span 共用同一组可公开的标量。"""
+    data = {}
+    for key, value in fields.items():
+        if key not in _LOG_FIELDS:
+            continue
+        if key in {"component_id", "model_id", "tool_name", "step_name"} and not (
+            isinstance(value, str) and re.fullmatch(r"[\w.:-]{1,96}", value)
+        ):
+            continue
+        if key == "run_id" and not (isinstance(value, str) and _RUN_ID.fullmatch(value)):
+            # AG-UI 的 runId 可由调用方任意指定。非 UUID 仍按协议返回，不写进日志。
+            continue
+        if value is None or isinstance(value, (str, int, float, bool)):
+            data[key] = value
+    return data
+
+
+def _serialize(event: str, level: int, *, event_span: Span | None = None, **fields) -> str:
     context = request_context.get()
     data = {
         "timestamp": datetime.now(UTC).isoformat(timespec="milliseconds"),
@@ -106,18 +129,12 @@ def _serialize(event: str, level: int, **fields) -> str:
         "service": project["name"],
         "version": project["version"],
         "environment": context.environment if context else "standalone",
+        **public_fields(fields),
     }
-    for key, value in fields.items():
-        if key not in _LOG_FIELDS:
-            continue
-        if key == "run_id" and not (isinstance(value, str) and _RUN_ID.fullmatch(value)):
-            # AG-UI 的 runId 可由调用方任意指定。非 UUID 仍按协议返回，不写进日志。
-            continue
-        if value is None or isinstance(value, (str, int, float, bool)):
-            data[key] = value
     if context:
         data["correlation_id"] = context.correlation_id
-    span = get_current_span().get_span_context()
+    current = event_span or (context.run_span if context else None) or get_current_span()
+    span = current.get_span_context()
     if span.is_valid:
         data.update(trace_id=f"{span.trace_id:032x}", span_id=f"{span.span_id:016x}")
     return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
@@ -146,13 +163,14 @@ class RequestMiddleware:
         headers = Headers(scope=scope)
         path = scope["path"]
         received = headers.get("x-correlation-id", "")
-        request_id = received if re.fullmatch(r"[a-zA-Z0-9._-]{1,64}", received) else uuid4().hex
+        request_id = received if CORRELATION_ID.fullmatch(received) else uuid4().hex
         token = request_context.set(
             RequestContext(
                 request_id,
                 self.environment,
                 self.provider,
                 self.protocols.get(path, "native"),
+                getattr(scope["app"].state, "run_tracer", None) if "app" in scope else None,
             )
         )
         started = perf_counter()

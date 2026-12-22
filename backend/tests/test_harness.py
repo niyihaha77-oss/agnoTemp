@@ -85,6 +85,7 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
         assert cancelled.is_set()
         [summary] = service_logs("run.finished")
         assert summary["outcome"] == "timeout"
+        assert summary["model_calls"] == 1
         assert summary["error_code"] == "RUN_TIMEOUT"
         assert summary["protocol"] == protocol
         assert summary["correlation_id"] == response.headers["x-correlation-id"]
@@ -118,6 +119,7 @@ async def test_client_cancellation_is_not_a_deadline_or_server_error(
         assert (await client.get("/api/v1/catalog")).status_code == 200
     [summary] = service_logs("run.finished")
     assert (summary["outcome"], summary["error_code"]) == ("cancelled", "RUN_CANCELLED")
+    assert summary["model_calls"] == 1
     [cancelled] = service_logs("http.request.cancelled")
     assert cancelled["status"] is None
     assert cancelled["correlation_id"] == summary["correlation_id"]

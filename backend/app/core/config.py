@@ -20,6 +20,7 @@ _OPENAI_FIELDS = {
 }
 _PROTECTED = {
     "profile",
+    "trace_file",
     "api_key",
     "azure_api_key",
     "openai_api_key",
@@ -31,6 +32,8 @@ _OVERRIDES = {
     "AGENT_PORT": "port",
     "AGENT_LOG_LEVEL": "log_level",
     "AGENT_LOG_HEALTH_CHECKS": "log_health_checks",
+    "AGENT_TRACE_ENABLED": "trace_enabled",
+    "AGENT_TRACE_SAMPLE_RATE": "trace_sample_rate",
     "MODEL_PROVIDER": "model_provider",
     "AGENT_RUN_TIMEOUT_SECONDS": "run_timeout_seconds",
     "MODEL_TIMEOUT_SECONDS": "model_timeout_seconds",
@@ -53,6 +56,9 @@ class Settings(BaseModel):
     port: int = Field(ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
     log_health_checks: bool = False
+    trace_enabled: bool = False
+    trace_sample_rate: float = Field(default=1, ge=0, le=1)
+    trace_file: Path = Field(exclude=True, repr=False)
     model_provider: Literal["local", "azure", "openai"]
     run_timeout_seconds: float | None = Field(default=None, gt=0, le=110)
     model_timeout_seconds: float = Field(gt=0, le=300)
@@ -137,6 +143,10 @@ def _openai_file(path: Path) -> dict:
     }
 
 
+def trace_path(app_dir: Path, profile: str) -> Path:
+    return app_dir.resolve().parent / "logs" / "traces" / f"{profile}.db"
+
+
 def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if environ is None else environ
     profile = select_profile(env)
@@ -164,4 +174,4 @@ def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = N
                 None if field == "run_timeout_seconds" and value.lower() == "off" else value
             )
     data.update(_openai_file(app_dir / "config" / f"{profile}.openai.local.yml"))
-    return Settings(profile=profile, **data)
+    return Settings(profile=profile, trace_file=trace_path(app_dir, profile), **data)

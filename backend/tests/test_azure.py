@@ -1,4 +1,5 @@
 import json
+import logging
 
 import httpx
 import pytest
@@ -126,6 +127,7 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root, servic
         assert len(requests) == 2
         [summary] = service_logs("run.finished")
         assert (summary["input_tokens"], summary["output_tokens"]) == (2, 5)
+        assert summary["model_calls"] == 1
         request = requests[-1]
         assert request.url.path == "/openai/deployments/test-deployment/chat/completions"
         assert request.url.params["api-version"] == AZURE["AZURE_OPENAI_API_VERSION"]
@@ -142,7 +144,8 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root, servic
         assert body["max_tokens"] == 1200
 
 
-async def test_azure_stream_preserves_json_deltas(config_root, service_logs):
+async def test_azure_stream_preserves_json_deltas(config_root, service_logs, caplog):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
     model = build_model(load_settings(config_root, AZURE), ProbeModel)
     expected = ProbeResult(value="流式结构化响应分片0123456789")
     content = expected.model_dump_json()
@@ -193,6 +196,9 @@ async def test_azure_stream_preserves_json_deltas(config_root, service_logs):
     assert_azure_format(requests[0])
     [summary] = service_logs("run.finished")
     assert (summary["input_tokens"], summary["output_tokens"]) == (13, 7)
+    assert summary["model_calls"] == 1 and summary["ttft_ms"] >= 0
+    [detail] = service_logs("model.finished")
+    assert 0 <= detail["duration_ms"] <= summary["duration_ms"] + 0.1
 
 
 @pytest.mark.parametrize("status", [200, 401])

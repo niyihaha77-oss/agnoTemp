@@ -111,7 +111,7 @@ agnoTemp/
 │   │   ├── harness/     执行时限、输出校验与运行统计
 │   │   ├── api/         HTTP 与步骤事件
 │   │   ├── models/      本地、Azure、OpenAI 兼容适配
-│   │   ├── core/        请求契约、配置读取、鉴权与日志
+│   │   ├── core/        请求契约、配置读取、鉴权、日志与本机追踪
 │   │   ├── config/      各环境与模型的配置样例
 │   │   └── resources/   环境默认值与前后端共用的命名规则
 │   └── tests/          后端测试、pytest 与覆盖率配置
@@ -126,12 +126,12 @@ agnoTemp/
 │   │   └── styles/      页面样式
 │   └── tests/          前端测试
 ├── tests/              联调、离线评测、打包、脚手架与边界检查
-├── deploy/             Nginx、容器启动入口和可选的模型配置挂载
+├── deploy/             Nginx、容器入口及可选的模型配置和追踪库挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
 ├── documents/          选型指南、开发手册、日志规范与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
-├── .github/workflows/  测试边界、开发包命名、启动、注册和手册示例回归
+├── .github/workflows/  测试边界、开发包命名、启动、注册、日志与手册回归
 ├── AGENTS.md           跨端协作规范
 ├── README.md           技术规范与启动说明
 ├── Dockerfile          镜像构建
@@ -209,6 +209,8 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 平台以 JSON Lines 输出[请求和运行日志](documents/日志与可观测性规范.md)。用响应头 `X-Correlation-ID` 检索 `correlation_id`。流式请求即使返回 HTTP 200，也要核对 `run.finished` 的 `outcome` 和客户端终止事件。
 
+默认记录耗时、用量和调用次数，不建追踪库。注册公开入口后，可在当前环境配置 `AGENT_TRACE_ENABLED=true`，重启后按需[查看单次追踪和汇总指标](documents/日志与可观测性规范.md#本机追踪与查询)。`AGENT_TRACE_SAMPLE_RATE` 控制采样比例，范围为 0 到 1，启用时默认采集全部运行。
+
 ## 5. 开发和交付
 
 ### Agent ID
@@ -248,7 +250,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |
 | 健康检查、空注册表、鉴权 | `backend` | `uv run --locked pytest -q tests/test_http.py` |
-| 请求关联、日志脱敏和追踪隔离 | `backend` | `uv run --locked pytest -q tests/test_observability.py` |
+| 请求关联、日志脱敏和本机追踪 | `backend` | `uv run --locked pytest -q tests/test_observability.py tests/test_tracing.py` |
 | 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
