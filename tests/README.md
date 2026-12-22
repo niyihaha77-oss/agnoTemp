@@ -76,6 +76,10 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，再构建独立 Compose 项目，操作部署页面并核对容器退出码为 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
 
+### 自建仓库的工作流
+
+[.forgejo/workflows/ci.yml](../.forgejo/workflows/ci.yml) 是 Gitea/Forgejo Actions 的等价薄工作流：同一批仓库脚本，命令与上方一致（前三步经 uv 调用解释器，pnpm 一步优先使用 runner 已有的 pnpm），只是不使用 setup-* action。runner 需要 Git 2.36+、uv 和 Node.js 22（含 corepack），并自行检出工作区；Python 3.13 由 uv 按 `.python-version` 获取。`runs-on` 按 runner 注册标签调整，Gitea 实例把文件放到 `.gitea/workflows/`。修改 GitHub 工作流的步骤时同步两个文件；本地复现仍用上方命令。
+
 ### 本机平台验收
 
 按[快速启动](../README.md)启动免令牌的 `local` 服务。命令从项目根目录执行，默认端口为 7777，其他端口加 `--port`。按目标选一条即可。脚手架默认未注册 Agent，健康检查和空清单仍必须通过。

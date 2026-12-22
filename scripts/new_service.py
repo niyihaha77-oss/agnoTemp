@@ -28,6 +28,7 @@ FILES = (
     ".githooks/pre-commit",
     ".python-version",
     ".github/workflows/boundaries.yml",
+    ".forgejo/workflows/ci.yml",
     "Dockerfile",
     "compose.yaml",
     "deploy/compose.openai.yaml",

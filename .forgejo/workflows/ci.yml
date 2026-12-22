@@ -1,0 +1,43 @@
+# 自建仓库（Gitea/Forgejo Actions）的薄工作流。与 .github/workflows/boundaries.yml
+# 执行同一批仓库脚本，步骤命令一致；前四步经 uv 调用解释器（runner 无需预装 Python），
+# pnpm 一步优先使用 runner 已有的 pnpm。runner 自行检出工作区，无需 actions/checkout。
+# 工具要求：Git 2.36+、uv、Node.js 22（含 corepack）和 Bash。Python 3.13 由 uv 按根目录
+# .python-version 获取。runs-on 按 runner 注册标签调整；Gitea 实例请把本文件放到
+# .gitea/workflows/。修改 GitHub 工作流的步骤时同步本文件。
+name: Scaffold checks (self-hosted)
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  scaffold:
+    runs-on: self-hosted
+    timeout-minutes: 15
+    env:
+      AGNO_TELEMETRY: "false"
+    steps:
+      - name: Check test locations and imports
+        run: uv run python -X utf8 scripts/check_boundaries.py --no-dialog
+      - name: Verify the boundary checks
+        run: uv run python -X utf8 -m tests check tests.governance.test_boundaries
+      - name: Check the documented source archive
+        run: uv run python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
+      - name: Check Docker runtime dependencies and the Nginx upstream
+        run: uv run python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env
+      - name: Verify the empty starter and actual public entries
+        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
+      - name: Verify contracts, composition, tools, execution limits and observability
+        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+      - name: Use the project pnpm
+        run: command -v pnpm >/dev/null 2>&1 || corepack enable pnpm
+      - name: Install locked workbench dependencies
+        run: pnpm --dir frontend install --frozen-lockfile
+      - name: Verify workbench registration, request diagnostics and stream privacy
+        run: pnpm --dir frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
+      - name: Test and build the handbook examples
+        run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

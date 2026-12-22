@@ -132,6 +132,7 @@ agnoTemp/
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
 ├── .github/workflows/  测试边界、开发包、依赖一致性和关键路径回归
+├── .forgejo/workflows/ 自建仓库的等价回归（Gitea/Forgejo Actions）
 ├── AGENTS.md           跨端协作规范
 ├── README.md           技术规范与启动说明
 ├── Dockerfile          镜像构建
