@@ -22,7 +22,8 @@
 - 使用 Python 3.13、`uv sync --locked`、`uv run --locked python -m app.main`。按包导入，禁止依赖当前工作目录解析配置文件。
 - 本地和 Compose 统一使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。预检与服务共用 `app/core/profile.py` 选择环境，保持该模块只依赖标准库。覆盖规则与凭据校验集中在 `app/core/config.py`。修改字段时同步 YAML、适用的三套 `.env.example` 和手册。生产使用 `azure` 或 `openai`，启用服务令牌和模型列表探测，不做静默回退。
 - 新增[业务资源](README.md)只放非敏感 JSON 或 YAML，检查独立服务和镜像内相对路径。前端需要共享字段时显式更新 Vite 与 Docker 构建输入，避免把后端资源整体注入页面。
-- Agent 实例不保留跨用户的可变状态、消息或临时凭据。使用请求范围的业务标识和关联 ID。日志只写必要元数据，避免密钥、原始异常消息、提示词、用户正文、模型输出及原始令牌。保留公共工厂对 Agno 日志的过滤，异常回归同时检查独立 Python 调用和 HTTP 入口。
+- Agent 实例不保留跨用户的可变状态、消息或临时凭据。业务标识只传给执行器，日志按[字段白名单](app/core/observability.py)记录元数据。保留公共工厂对 SDK 诊断的过滤和执行期间的追踪隔离。异常回归同时检查独立 Python 调用和 HTTP 入口。
+- 通过[公共执行器](app/harness/execution.py)记录最外层运行。流式结果通过终止事件和最终输出校验后才算成功。按 Agno 运行标识汇总用量，避免重复累计成员、步骤和父级统计。保持[事件和错误码](../documents/日志与可观测性规范.md)与用例同步。
 - Azure 只在 [模型适配层](app/models/azure.py) 调整发送给供应商的 JSON Schema。保留业务模型的完整校验、OpenAPI 约束和前端契约。改动后检查普通和流式请求实际发送的结构、嵌套字段及不合规响应。
 - OpenAI 兼容接口使用 `OpenAILike` 和 JSON 对象模式。地址、模型和密钥只从当前环境的 `app/config/<环境>.openai.local.yml` 读取。禁止从进程环境补齐或覆盖其中的凭据。只提交[空密钥样例](app/config/openai.example.yml)。保留系统消息中的字段说明及两种实例的输出校验。自动化用例使用隔离目录和模拟传输。获准实测时只发送合成输入，限制输出和重试次数。
 - 变更依赖后执行 `uv lock` 和 `uv export --locked --no-dev --no-emit-project --no-hashes --no-annotate -o requirements.txt`。提交 `pyproject.toml`、`uv.lock`、`requirements.txt` 的一致变更。
@@ -43,6 +44,7 @@ pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 
 | Agent 注册、JSON 参数映射、路由冲突、普通与流式实例一致性 | `uv run --locked pytest -q tests/test_registry.py` |
 | 输入输出、公共工厂和模型适配 | `uv run --locked pytest -q tests/test_agent.py` |
 | 空项目、接口、公共鉴权、流式失败和文档 | `uv run --locked pytest -q tests/test_http.py` |
+| 运行日志、SDK 诊断与追踪隔离 | `uv run --locked pytest -q tests/test_observability.py`，按影响补验请求、编排和模型适配 |
 | Azure SDK 和生产启动 | `uv run --locked pytest -q tests/test_azure.py`，仅模拟传输 |
 | OpenAI 兼容接口和生产启动 | `uv run --locked pytest -q tests/test_openai.py`，仅模拟传输 |
 | 本地生产构建的静态页面 | 先在 `../frontend` 执行 `npm ci` 和 `npm run build`，回到此目录执行 `uv run --locked pytest -q tests/test_ui_assets.py` |

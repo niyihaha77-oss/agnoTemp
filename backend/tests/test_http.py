@@ -73,8 +73,16 @@ async def test_empty_registry_protects_catalog(config_root, monkeypatch):
             assert (await client.get(url, headers=auth)).json() == []
 
 
-async def test_api_logs_correlation_and_no_payload(registered_client, caplog):
+async def test_api_logs_correlation_and_no_payload(registered_client, caplog, monkeypatch):
     caplog.set_level(logging.INFO, logger="agent_service")
+    user_ids = []
+    invoke = ProbeModel.ainvoke
+
+    async def record_user(model, **kwargs):
+        user_ids.append(kwargs["run_response"].user_id)
+        return await invoke(model, **kwargs)
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", record_user)
     reply = await registered_client.post(
         "/api/probe",
         json={"text": "敏感正文：α", "biz_id": "tester"},
@@ -83,14 +91,35 @@ async def test_api_logs_correlation_and_no_payload(registered_client, caplog):
     assert reply.status_code == 200
     assert reply.json() == {"value": "敏感正文：α"}
     assert reply.headers["x-correlation-id"] == "run-123"
+    assert user_ids == ["tester"]
     logs = [json.loads(r.message) for r in caplog.records if r.name == "agent_service"]
-    assert [entry["event"] for entry in logs] == ["model", "request"]
-    assert logs[0]["user_id"] == "tester"
+    assert [entry["event"] for entry in logs] == [
+        "run.started",
+        "run.finished",
+        "http.request.completed",
+    ]
+    assert "tester" not in caplog.text
+    assert all("user_id" not in entry and "biz_id" not in entry for entry in logs)
     assert all(entry["correlation_id"] == "run-123" for entry in logs)
+    assert all(entry["environment"] == "test" and entry["timestamp"] for entry in logs)
+    assert all(entry["service"] and entry["version"] for entry in logs)
+    start, finish, http = logs
+    assert start["run_id"] == finish["run_id"] and finish["run_id"]
+    assert (finish["entry_kind"], finish["entry_id"], finish["protocol"]) == (
+        "agent",
+        "probe",
+        "json",
+    )
+    assert finish["outcome"] == "success" and finish["duration_ms"] >= 0
+    assert (http["method"], http["route"], http["status"]) == (
+        "POST",
+        "/api/probe",
+        200,
+    )
     assert "敏感正文" not in caplog.text
 
 
-async def test_http_validation_and_generic_failure(registered_client, monkeypatch):
+async def test_http_validation_and_generic_failure(registered_client, monkeypatch, service_logs):
     for body in [
         {"text": " "},
         {"text": "hi", "biz_id": "a\nb"},
@@ -106,9 +135,14 @@ async def test_http_validation_and_generic_failure(registered_client, monkeypatc
     assert reply.status_code == 502
     assert reply.json()["detail"]["code"] == "probe_failed"
     assert "provider details" not in reply.text
+    [summary] = service_logs("run.finished")
+    assert summary["error_code"] == "MODEL_TIMEOUT" and summary["outcome"] == "error"
+    assert len(service_logs("http.request.rejected")) == 3
 
 
-async def test_bearer_covers_custom_and_native_routes(config_root, monkeypatch):
+async def test_bearer_covers_custom_and_native_routes(
+    config_root, monkeypatch, service_logs, caplog
+):
     monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
     cfg = load_settings(
         config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
@@ -126,12 +160,16 @@ async def test_bearer_covers_custom_and_native_routes(config_root, monkeypatch):
             response = await registered_client.post(path)
             assert response.status_code == 401
             assert "test-only" not in response.text
+        denied = service_logs("auth.denied")
+        assert len(denied) == 5 and all(r["error_code"] == "AUTH_FAILED" for r in denied)
+        assert not service_logs("run.started")
         assert (await registered_client.get("/api/health")).json()["auth_required"]
         headers = {"Authorization": "Bearer test-only"}
         assert (await registered_client.get("/agents", headers=headers)).status_code == 200
         reply = await registered_client.post("/api/probe", json={"text": "校验"}, headers=headers)
         assert reply.status_code == 200
         assert reply.json() == {"value": "校验"}
+        assert "test-only" not in caplog.text
 
 
 async def run_stream(registered_client):
@@ -161,7 +199,7 @@ async def test_agui_stream_has_deltas_and_typed_final_content(registered_client)
     assert json.loads("".join(deltas)) == {"value": "0123456789 流式片段"}
 
 
-async def test_agui_invalid_output_ends_in_error(registered_client, monkeypatch):
+async def test_agui_invalid_output_ends_in_error(registered_client, monkeypatch, service_logs):
     async def invalid(*args, **kwargs):
         yield ModelResponse(role="assistant", content='{"missing":"结构不完整"}')
 
@@ -169,6 +207,12 @@ async def test_agui_invalid_output_ends_in_error(registered_client, monkeypatch)
     events = await run_stream(registered_client)
     assert events[-1]["type"] == "RUN_ERROR"
     assert not any(e["type"] == "RUN_FINISHED" for e in events)
+    [finish] = service_logs("run.finished")
+    [http] = service_logs("http.request.completed")
+    assert http["status"] == 200 and http["correlation_id"] == finish["correlation_id"]
+    assert (finish["protocol"], finish["outcome"]) == ("agui", "error")
+    assert finish["error_code"] == "OUTPUT_VALIDATION_FAILED"
+    assert finish["level"] == "ERROR"
 
 
 async def test_agui_sanitizes_unexpected_provider_failure(registered_client, monkeypatch, caplog):
@@ -242,7 +286,9 @@ async def test_native_stream_keeps_structured_content(registered_client):
 
 
 @pytest.mark.parametrize("failure", ["truncated", "late_error", "error", "cancelled"])
-async def test_native_stream_must_end_cleanly(registered_client, monkeypatch, failure):
+async def test_native_stream_must_end_cleanly(
+    registered_client, monkeypatch, failure, service_logs
+):
     async def broken(*args, **kwargs):
         if failure == "late_error":
             yield RunCompletedEvent(content={"value": "结果"})
@@ -255,6 +301,17 @@ async def test_native_stream_must_end_cleanly(registered_client, monkeypatch, fa
     events = await native_stream(registered_client)
     assert [event["event"] for event in events] == ["RunError"]
     assert "private-failure" not in json.dumps(events)
+    [summary] = service_logs("run.finished")
+    if failure == "cancelled":
+        assert (summary["outcome"], summary["error_code"]) == (
+            "cancelled",
+            "RUN_CANCELLED",
+        )
+    else:
+        assert summary["outcome"] == "error"
+        assert summary["error_code"] == (
+            "STREAM_INCOMPLETE" if failure == "truncated" else "RUN_FAILED"
+        )
 
 
 async def test_agno_warnings_never_log_model_data(registered_client, invalid_model, caplog, capsys):

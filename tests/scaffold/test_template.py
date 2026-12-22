@@ -411,7 +411,8 @@ class TemplateTest(unittest.TestCase):
             context = Path(tmp) / "context"
             context.mkdir()
             shutil.copy(ROOT / ".dockerignore", context)
-            for name in (*RESOURCES, *TEST_DATA, *LOCAL_ONLY):
+            runtime = (*RESOURCES, "backend/pyproject.toml")
+            for name in (*runtime, *TEST_DATA, *LOCAL_ONLY):
                 path = context / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}")
@@ -433,7 +434,7 @@ class TemplateTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
             out = Path(tmp) / "out"
             files = [p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()]
-            self.assertCountEqual(files, RESOURCES)
+            self.assertCountEqual(files, runtime)
 
     def test_standalone_copy_omits_local_data_and_rejects_overwrite(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -474,6 +475,8 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/tools/__init__.py",
                 "backend/app/skills/__init__.py",
                 "backend/app/core/profile.py",
+                "backend/app/core/observability.py",
+                "backend/app/harness/execution.py",
                 "backend/app/models/factory.py",
                 "backend/app/models/azure.py",
                 "backend/app/models/local.py",
@@ -482,6 +485,7 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/api/events.py",
                 "frontend/src/features/catalog.tsx",
                 "documents/需求分析与架构选型指南.md",
+                "documents/日志与可观测性规范.md",
                 "tests/evals/evaluation.py",
                 "tests/evals/test_evaluation.py",
                 "backend/app/config/prod.env.example",
@@ -507,6 +511,7 @@ class TemplateTest(unittest.TestCase):
                 "tests/scaffold/test_environment.py",
                 "tests/scaffold/test_handbook.py",
                 "backend/tests/conftest.py",
+                "backend/tests/test_observability.py",
                 "backend/tests/test_registry.py",
                 "backend/tests/pytest.ini",
                 "backend/tests/.coveragerc",

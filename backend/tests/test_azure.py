@@ -102,7 +102,7 @@ async def test_direct_azure_run_checks_output_and_redacts_logs(config_root, monk
     assert any(record.name == agent_logger.name for record in caplog.records)
 
 
-async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
+async def test_azure_sdk_sends_deployment_schema_and_retries(config_root, service_logs):
     settings = load_settings(config_root, AZURE)
     model = build_model(settings, ProbeModel)
     assert isinstance(model, AzureOpenAI)
@@ -124,6 +124,8 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
         result = await probe_spec().factory(model).arun("模型输入")
         assert result.content == ProbeResult(**data)
         assert len(requests) == 2
+        [summary] = service_logs("run.finished")
+        assert (summary["input_tokens"], summary["output_tokens"]) == (2, 5)
         request = requests[-1]
         assert request.url.path == "/openai/deployments/test-deployment/chat/completions"
         assert request.url.params["api-version"] == AZURE["AZURE_OPENAI_API_VERSION"]
@@ -140,7 +142,7 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
         assert body["max_tokens"] == 1200
 
 
-async def test_azure_stream_preserves_json_deltas(config_root):
+async def test_azure_stream_preserves_json_deltas(config_root, service_logs):
     model = build_model(load_settings(config_root, AZURE), ProbeModel)
     expected = ProbeResult(value="流式结构化响应分片0123456789")
     content = expected.model_dump_json()
@@ -166,6 +168,13 @@ async def test_azure_stream_preserves_json_deltas(config_root):
                 "choices": [{"index": 0, "delta": delta, "finish_reason": finish}],
             }
             frames.append(f"data: {json.dumps(chunk)}\n\n")
+        chunk["choices"] = []
+        chunk["usage"] = {
+            "prompt_tokens": 13,
+            "completion_tokens": 7,
+            "total_tokens": 20,
+        }
+        frames.append(f"data: {json.dumps(chunk)}\n\n")
         frames.append("data: [DONE]\n\n")
         return httpx.Response(
             200, text="".join(frames), headers={"content-type": "text/event-stream"}
@@ -182,6 +191,8 @@ async def test_azure_stream_preserves_json_deltas(config_root):
     assert ProbeResult.model_validate_json(events[-1].content) == expected
     assert len(requests) == 1
     assert_azure_format(requests[0])
+    [summary] = service_logs("run.finished")
+    assert (summary["input_tokens"], summary["output_tokens"]) == (13, 7)
 
 
 @pytest.mark.parametrize("status", [200, 401])

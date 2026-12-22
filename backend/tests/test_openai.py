@@ -92,7 +92,9 @@ async def test_compatible_health_does_not_call_the_provider(compatible_config, m
 
 
 @pytest.mark.parametrize("status", [200, 401])
-async def test_compatible_production_probes_models(compatible_config, monkeypatch, status):
+async def test_compatible_production_probes_models(
+    compatible_config, monkeypatch, status, service_logs
+):
     env = {"SPRING_PROFILES_ACTIVE": "prod"}
     with pytest.raises(ValidationError, match="AGENT_API_KEY"):
         compatible_config(**env)
@@ -115,6 +117,13 @@ async def test_compatible_production_probes_models(compatible_config, monkeypatc
             async with app.router.lifespan_context(app):
                 pytest.fail("鉴权失败时不能启动生产服务")
     assert calls == [COMPATIBLE["base_url"] + "models"]
+    if status == 401:
+        [failed] = service_logs("service.start_failed")
+        assert failed["error_code"] == "MODEL_PROBE_FAILED"
+        assert failed["level"] == "ERROR"
+        assert not service_logs("service.ready")
+    else:
+        assert service_logs("service.ready")[0]["provider"] == "openai"
 
 
 @pytest.mark.parametrize("streaming", [False, True])
@@ -180,9 +189,16 @@ async def test_compatible_chat_sdk(compatible_config, streaming):
     assert body["max_tokens"] == 1200
 
 
-@pytest.mark.parametrize("status", [200, 401])
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        (200, "OUTPUT_VALIDATION_FAILED"),
+        (401, "MODEL_AUTH_FAILED"),
+        (429, "MODEL_RATE_LIMITED"),
+    ],
+)
 async def test_compatible_rejects_invalid_results_and_redacts_logs(
-    compatible_config, caplog, status
+    compatible_config, caplog, status, code, service_logs
 ):
     caplog.set_level(logging.DEBUG, logger="openai")
     model = build_model(compatible_config(), ProbeModel)
@@ -210,3 +226,5 @@ async def test_compatible_rejects_invalid_results_and_redacts_logs(
     assert "private-sdk-input" not in caplog.text
     assert private not in str(info.value) + caplog.text
     assert COMPATIBLE["api_key"] not in str(info.value) + caplog.text
+    [summary] = service_logs("run.finished")
+    assert summary["outcome"] == "error" and summary["error_code"] == code

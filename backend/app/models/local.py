@@ -6,9 +6,11 @@ from agno.models.message import Message
 from agno.models.response import ModelResponse
 from pydantic import BaseModel
 
+from app.harness.execution import ObservedModel
+
 
 @dataclass
-class LocalModel(Model):
+class LocalModel(ObservedModel, Model):
     provider: str = "local"
     supports_native_structured_outputs: bool = True
 

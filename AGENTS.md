@@ -31,6 +31,7 @@
 - 空项目提供健康检查、`/api/v1/catalog` 和空的 `/agents`、`/teams`、`/workflows`。首个公开入口注册后装配 Agno AgentOS。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 提供 `/home/index.html` 和同源接口。
 - 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册。用合成数据核对 JSON、原生表单及其流式模式、AG-UI 的成功与失败语义。禁止将未通过校验的结果标记为成功，日志中不得出现模型原文。
 - 模板默认不预置业务代码、示例包或验收数据。开发案例仅写入[操作手册](documents/Agent开发操作手册.md)，按手册在临时副本验证。通用协议探针只放在测试目录。
+- 遵循[日志与可观测性规范](documents/日志与可观测性规范.md)。请求用 `X-Correlation-ID` 关联，运行结果以 `run.finished` 为准。新增入口复用公共执行器，验证流中断、取消和脱敏。禁止把用户标识、凭据、输入输出或工具参数写入日志和追踪。
 - 在[后端注册表](backend/app/registry.py)显式登记公开入口。Agent 和 Team 使用 AG-UI，Workflow 使用步骤 SSE，三者都提供 JSON 与原生表单。组合内部的成员或步骤不自动注册。调试台读取服务端清单，只有定制展示才写前端业务组件。
 - 为每个入口补齐[接口验收](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。测试探针不得依赖实际业务 ID。需要独立评测时仅在 `tests/evals/` 放置脱敏用例。
 - 自定义接口使用同源固定路径，同步[开发代理](frontend/README.md#自定义接口代理)。核对原生表单，并分别经 Vite 和部署页面验证 HTTP JSON 与对应流式协议。

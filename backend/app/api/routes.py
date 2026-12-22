@@ -1,11 +1,8 @@
-from time import perf_counter
-
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.config import Settings
 from app.core.contracts import CatalogItem
-from app.core.observability import log_event
 from app.harness.outputs import RunError
 from app.registry import Entry
 
@@ -25,17 +22,7 @@ def _handler(entry: Entry):
 
     async def run(request: request_model):
         component = entry.component.deep_copy()
-        started = perf_counter()
         result = await component.arun(input=request.to_agent_input(), user_id=request.biz_id)
-        metrics = result.metrics
-        log_event(
-            "model",
-            agent=component.id,
-            user_id=request.biz_id,
-            duration_ms=round((perf_counter() - started) * 1000, 1),
-            input_tokens=getattr(metrics, "input_tokens", None),
-            output_tokens=getattr(metrics, "output_tokens", None),
-        )
         return result.content
 
     return run

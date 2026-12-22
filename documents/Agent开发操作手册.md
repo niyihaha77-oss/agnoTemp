@@ -206,7 +206,7 @@ uv run --locked black --check app/agents/first_line app/registry.py tests/test_f
 cd ..
 ```
 
-改动公共工厂、输出校验或日志时，在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py`，并按受影响的模型选择 `tests/test_azure.py` 或 `tests/test_openai.py`。模型用例使用模拟传输，覆盖请求结构、鉴权、流式输出和日志脱敏。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
+改动公共工厂或输出校验时，在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py`。改动日志时补验 `uv run --locked pytest -q tests/test_observability.py`。按受影响的模型选择 `tests/test_azure.py` 或 `tests/test_openai.py`。模型用例使用模拟传输，覆盖请求结构、鉴权、流式输出和日志脱敏。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
 
 ## 前端开发
 
@@ -696,7 +696,8 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | 平台返回 401 | 检查 `AGENT_API_KEY`。页面只输入服务令牌，免令牌验收另开本机开发实例 |
 | 供应商返回 401 或 `invalid_api_key` | 核对私有配置中的密钥、地域和[计费方案对应的基础地址](https://help.aliyun.com/zh/model-studio/base-url)。本例使用百炼北京按量付费接口。轮换后保存文件并重启服务，避免打印密钥或重复重试 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
-| 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按 `X-Correlation-ID` 查应用日志中的异常类型，再用合成数据核对模型、输出约束和超时。禁止在日志或仓库留下凭据、用户正文和模型原文 |
+| 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按响应头 `X-Correlation-ID` 检索 `correlation_id`，查看 `run.finished` 的 `outcome` 和 `error_code`。即使 HTTP 为 200，流仍可能失败。按[错误码与排查步骤](日志与可观测性规范.md)用合成输入复现 |
+| 返回 504 或流中途超时 | `RUN_TIMEOUT` 表示请求总预算耗尽，核对 `budget_ms` 与重试次数。`MODEL_TIMEOUT` 表示模型调用超时，检查供应商和单次请求时限 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
 | 本地测试通过，镜像缺少文件 | 检查 Git、`.dockerignore` 和 `scripts/new_service.py`。提示词路径应为 `backend/app/agents/<id>/prompt.md` |
 
@@ -867,7 +868,7 @@ cd ..
 
 缺少本机文件时，分别复制 [dev.env.example](../backend/app/config/dev.env.example) 和 [frontend/.env.example](../frontend/.env.example)，编辑副本，保留已有设置。检查终端中同名变量是否覆盖文件。端口占用时换成空闲值，同时修改对应的代理和验收地址。任何启动命令失败都先停止，避免把已占用端口上的其他服务当成新实例。
 
-**终端一，启动独立后端**。确认启动日志显示 `127.0.0.1:7778`。
+**终端一，启动独立后端**。确认启动日志中 `service.ready` 的 `port` 为 `7778`，再按下方命令验证端口可达。
 
 ```sh
 cd backend

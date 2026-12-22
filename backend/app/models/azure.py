@@ -1,6 +1,8 @@
 from agno.models.azure import AzureOpenAI
 from pydantic import BaseModel
 
+from app.harness.execution import ObservedModel
+
 # Azure 严格结构化输出不接受这些校验关键字，返回值仍按原始 Pydantic 模型校验。
 _LOCAL_CONSTRAINTS = frozenset(
     "minLength maxLength pattern format minimum maximum exclusiveMinimum exclusiveMaximum "
@@ -22,7 +24,7 @@ def _azure_schema(schema: dict) -> dict:
     return result
 
 
-class StructuredAzureOpenAI(AzureOpenAI):
+class StructuredAzureOpenAI(ObservedModel, AzureOpenAI):
     """普通与流式请求共用供应商适配，不修改 API 文档或本地输出契约。"""
 
     def get_request_params(self, response_format=None, **kwargs):

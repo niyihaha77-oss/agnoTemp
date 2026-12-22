@@ -34,6 +34,7 @@ WORKDIR /app
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && pip check
 
+COPY backend/pyproject.toml .
 COPY --from=checked /check/backend/app ./app
 COPY --from=ui /ui/dist/ /app/static/home/
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

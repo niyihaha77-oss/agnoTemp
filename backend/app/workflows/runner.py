@@ -1,13 +1,13 @@
 from dataclasses import dataclass
 
-from agno.run.base import RunStatus
 from agno.run.workflow import WorkflowErrorEvent, WorkflowRunEvent
 from agno.workflow import Workflow
 from pydantic import BaseModel
 
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
-from app.harness.outputs import RunError, public_output, record_failure
+from app.harness.execution import observe_run
+from app.harness.outputs import RunError, public_output, require_completed
 
 
 def _failed(steps) -> bool:
@@ -40,7 +40,7 @@ class ValidatedWorkflow(Workflow):
 
     def _checked(self, result):
         if _failed(result.step_results):
-            raise RunError(self.id)
+            raise RunError(self.id, "WORKFLOW_STEP_FAILED")
         if isinstance(result.content, str):
             result.content = self.output_schema.model_validate_json(result.content)
         else:
@@ -49,44 +49,45 @@ class ValidatedWorkflow(Workflow):
 
     async def _result(self, *args, **kwargs):
         try:
-            result = await super().arun(*args, stream=False, **kwargs)
-            if result.status != RunStatus.completed:
-                raise RunError(self.id)
-            return self._checked(result)
-        except Exception as exc:
-            record_failure(self.id, exc)
+            with observe_run(self, kwargs) as run:
+                result = await run.result(super().arun, *args, **kwargs)
+                require_completed(self.id, result.status)
+                return self._checked(result)
+        except Exception:
             raise RunError(self.id) from None
 
     async def _events(self, *args, **kwargs):
         run_id = kwargs.get("run_id")
         completed = None
         try:
-            async for event in super().arun(*args, stream=True, **kwargs):
-                run_id = run_id or event.run_id
-                if completed is not None:
-                    raise RunError(self.id)
-                match event.event:
-                    case WorkflowRunEvent.workflow_started | WorkflowRunEvent.step_started:
-                        yield event
-                    case WorkflowRunEvent.step_completed:
-                        if event.step_response and _failed([event.step_response]):
-                            raise RunError(self.id)
-                        progress = public_output(event)
-                        progress.content = None
-                        yield progress
-                    case WorkflowRunEvent.workflow_completed:
-                        completed = self._checked(event)
-                    case (
-                        WorkflowRunEvent.workflow_error
-                        | WorkflowRunEvent.workflow_cancelled
-                        | WorkflowRunEvent.step_error
-                        | WorkflowRunEvent.step_paused
-                        | WorkflowRunEvent.router_paused
-                    ):
+            with observe_run(self, kwargs) as run:
+                async for event in run.events(super().arun, *args, **kwargs):
+                    run_id = run_id or event.run_id
+                    if completed is not None:
                         raise RunError(self.id)
-            if completed is None:
-                raise RunError(self.id)
+                    match event.event:
+                        case WorkflowRunEvent.workflow_started | WorkflowRunEvent.step_started:
+                            yield event
+                        case WorkflowRunEvent.step_completed:
+                            if event.step_response and _failed([event.step_response]):
+                                raise RunError(self.id, "WORKFLOW_STEP_FAILED")
+                            progress = public_output(event)
+                            progress.content = None
+                            yield progress
+                        case WorkflowRunEvent.workflow_completed:
+                            completed = self._checked(event)
+                        case WorkflowRunEvent.workflow_cancelled:
+                            raise RunError(self.id, "RUN_CANCELLED")
+                        case (
+                            WorkflowRunEvent.step_error
+                            | WorkflowRunEvent.step_paused
+                            | WorkflowRunEvent.router_paused
+                        ):
+                            raise RunError(self.id, "WORKFLOW_STEP_FAILED")
+                        case WorkflowRunEvent.workflow_error:
+                            raise RunError(self.id)
+                if completed is None:
+                    raise RunError(self.id, "STREAM_INCOMPLETE")
             yield completed
-        except Exception as exc:
-            record_failure(self.id, exc, stream=True)
+        except Exception:
             yield WorkflowErrorEvent(workflow_id=self.id, run_id=run_id, error=RunError.message)

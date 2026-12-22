@@ -15,6 +15,7 @@ def test_default_config_is_relative_to_code(tmp_path, monkeypatch, config_root):
     assert settings.port == 7777
     assert settings.api_key is None
     assert settings.run_timeout_seconds is None
+    assert settings.log_health_checks is False
 
 
 def test_production_run_timeout_can_be_overridden(config_root):
@@ -90,6 +91,7 @@ def test_invalid_file_and_missing_file(tmp_path):
         ({"MODEL_TIMEOUT_SECONDS": "0"}, "timeout"),
         ({"AGENT_RUN_TIMEOUT_SECONDS": "0"}, "run_timeout"),
         ({"AGENT_RUN_TIMEOUT_SECONDS": "inf"}, "run_timeout"),
+        ({"AGENT_LOG_HEALTH_CHECKS": "maybe"}, "log_health_checks"),
         ({"AGENT_API_KEY": "bad key"}, "AGENT_API_KEY"),
         ({"AGENT_API_KEY": "bad\nkey"}, "AGENT_API_KEY"),
         ({"AGENT_API_KEY": "令牌"}, "AGENT_API_KEY"),

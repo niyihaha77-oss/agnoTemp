@@ -7,6 +7,7 @@ from dataclasses import replace
 import httpx
 import pytest
 from agno.agent import Agent
+from agno.metrics import MessageMetrics
 from agno.models.response import ModelResponse
 from agno.team import Team
 from agno.team.mode import TeamMode
@@ -62,7 +63,9 @@ def agui(text):
 @pytest.mark.parametrize(
     ("spec", "kind", "key"), [(probe_spec(), Agent, "probe"), (GROUP, Team, "group")]
 )
-async def test_agui_isolates_simultaneous_runs(settings, monkeypatch, spec, kind, key):
+async def test_agui_isolates_simultaneous_runs(
+    settings, monkeypatch, spec, kind, key, service_logs
+):
     instances = []
     original = kind.arun
 
@@ -75,13 +78,22 @@ async def test_agui_isolates_simultaneous_runs(settings, monkeypatch, spec, kind
 
         async def submit(text):
             body = {**agui(text), "runId": text, "threadId": text}
-            stream = events(await client.post(f"/api/{key}/agui", json=body))
+            headers = {"X-Correlation-ID": f"req-{text}"}
+            stream = events(await client.post(f"/api/{key}/agui", json=body, headers=headers))
             assert stream[-1]["type"] == "RUN_FINISHED"
             assert stream[-1]["runId"] == text
             assert json.loads("".join(item.get("delta", "") for item in stream)) == {"value": text}
 
         await asyncio.gather(submit("one"), submit("two"))
         assert len(instances) == 2 and instances[0] is not instances[1]
+        for event in ("run.started", "run.finished", "http.request.completed"):
+            assert sorted(row["correlation_id"] for row in service_logs(event)) == [
+                "req-one",
+                "req-two",
+            ]
+        for row in service_logs("run.finished"):
+            assert row["entry_id"] == key and row["outcome"] == "success"
+            assert row["input_tokens"] is None and row["output_tokens"] is None
 
 
 async def test_team_only_and_no_member_route(settings, monkeypatch):
@@ -207,7 +219,9 @@ async def test_workflow_native_json_and_steps(settings, monkeypatch):
 
 
 @pytest.mark.parametrize("succeeds", [True, False])
-async def test_invalid_workflow_result_is_not_published(settings, monkeypatch, succeeds):
+async def test_invalid_workflow_result_is_not_published(
+    settings, monkeypatch, succeeds, service_logs
+):
     def broken(step_input: StepInput) -> StepOutput:
         return StepOutput(content={"wrong": "private-output"}, success=succeeds)
 
@@ -224,24 +238,37 @@ async def test_invalid_workflow_result_is_not_published(settings, monkeypatch, s
         )
         assert native[-1]["event"] == "WorkflowError"
         assert "private-output" not in json.dumps([stream, native])
+    summaries = service_logs("run.finished")
+    assert [r["protocol"] for r in summaries] == ["json", "events", "native"]
+    expected = "OUTPUT_VALIDATION_FAILED" if succeeds else "WORKFLOW_STEP_FAILED"
+    assert [(r["outcome"], r["error_code"]) for r in summaries] == [("error", expected)] * 3
 
 
-async def test_hybrid_delegates_to_two_members_then_runs_code(settings, monkeypatch):
+async def test_hybrid_delegates_to_two_members_then_runs_code(settings, monkeypatch, service_logs):
     calls = []
 
     class Worker(ProbeModel):
         async def ainvoke(self, **kwargs):
             calls.append(self.id)
-            return ModelResponse(role="assistant", content="private-member")
+            return ModelResponse(
+                role="assistant",
+                content="private-member",
+                response_usage=MessageMetrics(input_tokens=3, output_tokens=1, total_tokens=4),
+            )
 
     class Dispatcher(ProbeModel):
         async def ainvoke(self, **kwargs):
             if any(msg.role == "tool" for msg in kwargs["messages"]):
                 calls.append("join")
-                return ModelResponse(role="assistant", content="private-intermediate")
+                return ModelResponse(
+                    role="assistant",
+                    content="private-intermediate",
+                    response_usage=MessageMetrics(input_tokens=7, output_tokens=3, total_tokens=10),
+                )
             calls.append("dispatch")
             return ModelResponse(
                 role="assistant",
+                response_usage=MessageMetrics(input_tokens=5, output_tokens=2, total_tokens=7),
                 tool_calls=[
                     {
                         "id": "r1",
@@ -287,9 +314,26 @@ async def test_hybrid_delegates_to_two_members_then_runs_code(settings, monkeypa
         assert "private-intermediate" not in native.text
         assert "private-member" not in native.text
         assert not native.json().get("step_executor_runs")
+        runs = service_logs("run.finished")
+        assert [r["protocol"] for r in runs] == ["json", "native"]
+        # 两次调度共 12/5，两个成员各 3/1。步骤和父级汇总不能重复相加。
+        assert [(r["input_tokens"], r["output_tokens"]) for r in runs] == [
+            (18, 7),
+            (18, 7),
+        ]
 
 
-async def test_combined_catalog_and_nested_structured_stream(settings, monkeypatch):
+async def test_combined_catalog_and_nested_structured_stream(settings, monkeypatch, service_logs):
+    async def metered(model, **kwargs):
+        response = model.invoke(**kwargs)
+        response.response_usage = MessageMetrics(input_tokens=4, output_tokens=1, total_tokens=5)
+        return response
+
+    async def metered_stream(model, **kwargs):
+        yield await metered(model, **kwargs)
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", metered)
+    monkeypatch.setattr(ProbeModel, "ainvoke_stream", metered_stream)
     entry = workflow(
         Step(name="first", agent=probe_spec("inner").factory(ProbeModel())),
         Step(name="second", team=make_group(settings)),
@@ -306,3 +350,32 @@ async def test_combined_catalog_and_nested_structured_stream(settings, monkeypat
         ]
         assert stream[-1]["type"] == "RUN_FINISHED"
         assert [json.loads(e["delta"]) for e in stream if "delta" in e] == [{"value": "abc"}]
+        [start] = service_logs("run.started")
+        [summary] = service_logs("run.finished")
+        assert start["run_id"] == summary["run_id"]
+        assert (summary["entry_kind"], summary["entry_id"]) == ("workflow", "pipe")
+        assert (summary["protocol"], summary["outcome"]) == ("events", "success")
+        # 只累计第一步的 Agent 和第二步的 Team，最后一步纯函数不产生用量。
+        assert (summary["input_tokens"], summary["output_tokens"]) == (8, 2)
+
+
+@pytest.mark.parametrize("kind,key", [("agent", "probe"), ("team", "group"), ("workflow", "pipe")])
+async def test_run_summary_for_native_and_json(settings, monkeypatch, service_logs, kind, key):
+    entries = (probe_spec(), GROUP, workflow(Step(name="prepare", executor=finish)))
+    async with connect(settings, monkeypatch, *entries) as client:
+        response = await client.post(f"/api/{key}", json={"text": "合成输入"})
+        assert response.json() == {"value": "合成输入"}
+        for stream in ("false", "true"):
+            reply = await client.post(
+                f"/{kind}s/{key}/runs", data={"message": "合成输入", "stream": stream}
+            )
+            assert reply.status_code == 200
+            if stream == "false":
+                assert reply.json()["run_id"] == service_logs("run.finished")[-1]["run_id"]
+            else:
+                assert events(reply)[-1]["run_id"] == service_logs("run.finished")[-1]["run_id"]
+    runs = service_logs("run.finished")
+    assert [r["protocol"] for r in runs] == ["json", "native", "native"]
+    assert len({r["run_id"] for r in runs}) == 3
+    assert all(r["entry_kind"] == kind and r["entry_id"] == key for r in runs)
+    assert all(r["outcome"] == "success" for r in runs)

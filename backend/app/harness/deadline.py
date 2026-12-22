@@ -2,14 +2,14 @@
 
 import asyncio
 import json
+from contextvars import ContextVar
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.observability import log_event
-
 _MESSAGE = "运行超时，请缩短输入或调整运行预算"
+active_deadline = ContextVar[tuple[asyncio.Timeout, float] | None]("active_deadline", default=None)
 
 
 def _timeout_event(path: str) -> bytes:
@@ -48,16 +48,18 @@ class RunDeadline:
             await send(message)
 
         deadline = asyncio.timeout(self.seconds)
+        token = active_deadline.set((deadline, self.seconds))
         try:
             async with deadline:
                 await self.app(scope, receive, track)
         except TimeoutError:
             if not deadline.expired():
                 raise
+        finally:
+            active_deadline.reset(token)
         if not deadline.expired() or finished:
             return
 
-        log_event("run_timeout", seconds=self.seconds)
         if not started:
             response = JSONResponse(
                 {"detail": {"code": "run_timeout", "message": _MESSAGE}},

@@ -5,6 +5,7 @@
 !deploy/entrypoint.sh
 !deploy/nginx.conf
 !backend/requirements.txt
+!backend/pyproject.toml
 !backend/app/**/*.py
 !backend/app/agents/*/prompt.md
 !backend/app/teams/*/prompt.md

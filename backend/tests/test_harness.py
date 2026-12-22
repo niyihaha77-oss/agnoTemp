@@ -27,7 +27,7 @@ async def test_default_run_uses_no_deadline_but_validates_output(settings, monke
 
 
 @pytest.mark.parametrize("protocol", ["json", "agui", "native"])
-async def test_request_deadline_cancels_execution(config_root, monkeypatch, protocol):
+async def test_request_deadline_cancels_execution(config_root, monkeypatch, protocol, service_logs):
     cancelled = asyncio.Event()
 
     async def stalled(*args, **kwargs):
@@ -83,4 +83,43 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
                 assert "RunCompleted" not in response.text
         assert response.headers["x-correlation-id"]
         assert cancelled.is_set()
+        [summary] = service_logs("run.finished")
+        assert summary["outcome"] == "timeout"
+        assert summary["error_code"] == "RUN_TIMEOUT"
+        assert summary["protocol"] == protocol
+        assert summary["correlation_id"] == response.headers["x-correlation-id"]
+        assert summary["budget_ms"] == 150
         assert (await client.get("/api/health")).status_code == 200
+
+
+async def test_client_cancellation_is_not_a_deadline_or_server_error(
+    settings, monkeypatch, service_logs
+):
+    entered = asyncio.Event()
+
+    async def stalled(*args, **kwargs):
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", stalled)
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
+    async with (
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_app(settings)),
+            base_url="http://test",
+        ) as client,
+        asyncio.timeout(5),
+    ):
+        task = asyncio.create_task(client.post("/api/probe", json={"text": "合成输入"}))
+        await entered.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert (await client.get("/api/v1/catalog")).status_code == 200
+    [summary] = service_logs("run.finished")
+    assert (summary["outcome"], summary["error_code"]) == ("cancelled", "RUN_CANCELLED")
+    [cancelled] = service_logs("http.request.cancelled")
+    assert cancelled["status"] is None
+    assert cancelled["correlation_id"] == summary["correlation_id"]
+    assert not service_logs("http.request.failed")
+    assert service_logs("http.request.completed")[0]["correlation_id"] != summary["correlation_id"]

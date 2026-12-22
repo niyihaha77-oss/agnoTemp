@@ -15,7 +15,7 @@ uv run --locked python -m app.main
 | --- | --- |
 | [app/main.py](app/main.py) | 读取配置，设置日志，启动 Uvicorn |
 | [app/application.py](app/application.py) | 组装 FastAPI、鉴权中间件、静态页面和按需启用的 AgentOS |
-| [app/api/routes.py](app/api/routes.py) | 健康检查、入口清单、按请求类型生成 JSON 路由、执行耗时和错误响应 |
+| [app/api/routes.py](app/api/routes.py) | 健康检查、入口清单、按请求类型生成 JSON 路由和错误响应 |
 | [app/registry.py](app/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
 | [app/agents/factory.py](app/agents/factory.py) | 定义 `AgentSpec`，加载提示词并创建普通或流式实例 |
 | [app/agents/runner.py](app/agents/runner.py) | 分别适配原生调用与 AG-UI 流式调用 |
@@ -24,7 +24,7 @@ uv run --locked python -m app.main
 | [app/teams/](app/teams/) | 团队工厂、成员和委派模式 |
 | [app/workflows/](app/workflows/) | 组合步骤、最终输出校验与[步骤流](app/api/events.py) |
 | [app/tools/](app/tools/)、[app/skills/](app/skills/) | 按组件绑定工具与只读技能 |
-| [app/harness/](app/harness/) | 运行时限、普通和流式结果校验、失败摘要 |
+| [app/harness/](app/harness/) | 运行时限、普通和流式结果校验、[执行结果和用量统计](app/harness/execution.py) |
 | [app/config/](app/config/) | 服务配置样例与[模型文件模板](app/config/openai.example.yml)。本机私有文件不进入源码包或镜像 |
 | [app/core/](app/core/) | 环境选择、配置、服务令牌、关联 ID 和请求日志 |
 
@@ -65,7 +65,11 @@ Azure 适配器保留严格对象结构，将长度、数值范围、正则等�
 
 OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，使用 Bearer 鉴权和 `response_format.type=json_object`。Agno 在系统消息中添加输出字段说明。普通响应和流式最终结果均由 Pydantic 校验。配置与调试见[接入步骤](../documents/Agent开发操作手册.md#接入-openai-兼容接口)。
 
-发生错误时用响应头 `X-Correlation-ID` 对照应用日志中的 `correlation_id`。Agno 的日志只保留级别、调用位置和关联 ID。模型错误由应用记录 Agent ID 与异常类型。公共工厂关闭 OpenAI SDK 的调试日志，避免记录请求正文。回归用例见 [HTTP](tests/test_http.py)、[注册表](tests/test_registry.py)、[Azure 模拟](tests/test_azure.py)和[兼容接口模拟](tests/test_openai.py)。
+## 运行日志
+
+用响应头 `X-Correlation-ID` 查找相同 `correlation_id` 的 JSON 事件。HTTP 日志反映传输状态，`run.finished` 记录公开入口的执行结果、错误码、耗时和已取得的 Agno 用量。组合调用只记录一次顶层运行。正常探针默认使用 DEBUG 级别，可设置 `AGENT_LOG_HEALTH_CHECKS=true` 切到 INFO。
+
+默认关闭 AgentOS 追踪导出。流式执行遇到已启用的 Agno 自动插桩时，会停用该进程的 Agno 插桩并告警，保留有效的上游 Trace 和 Span 标识。详见[日志与可观测性规范](../documents/日志与可观测性规范.md)和[隔离用例](tests/test_observability.py)。
 
 ## 测试分包
 

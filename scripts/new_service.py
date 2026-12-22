@@ -64,6 +64,7 @@ FILES = (
     "documents/README.md",
     "documents/Agent开发操作手册.md",
     "documents/需求分析与架构选型指南.md",
+    "documents/日志与可观测性规范.md",
     "documents/Docker打包准则.md",
     "scripts/new_service.py",
     "scripts/check_env.py",

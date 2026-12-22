@@ -30,6 +30,7 @@ _OVERRIDES = {
     "AGENT_HOST": "host",
     "AGENT_PORT": "port",
     "AGENT_LOG_LEVEL": "log_level",
+    "AGENT_LOG_HEALTH_CHECKS": "log_health_checks",
     "MODEL_PROVIDER": "model_provider",
     "AGENT_RUN_TIMEOUT_SECONDS": "run_timeout_seconds",
     "MODEL_TIMEOUT_SECONDS": "model_timeout_seconds",
@@ -51,6 +52,7 @@ class Settings(BaseModel):
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+    log_health_checks: bool = False
     model_provider: Literal["local", "azure", "openai"]
     run_timeout_seconds: float | None = Field(default=None, gt=0, le=110)
     model_timeout_seconds: float = Field(gt=0, le=300)

@@ -1,5 +1,6 @@
 """装配 FastAPI、AgentOS 和中间件，Agent 定义集中在 registry.py。"""
 
+import logging
 from contextlib import asynccontextmanager
 
 from agno.os import AgentOS
@@ -11,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .api import api_router, run_error_response
 from .core.config import APP_DIR, Settings
-from .core.observability import RequestMiddleware
+from .core.observability import RequestMiddleware, configure_agno_logging, log_event
 from .harness.deadline import RunDeadline
 from .harness.outputs import RunError
 from .models import check_model_access
@@ -19,13 +20,29 @@ from .registry import build_registry
 
 
 def create_app(settings: Settings) -> FastAPI:
+    configure_agno_logging()
     registry = build_registry(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        if settings.profile == "prod":
-            await check_model_access(settings)
-        yield
+        fields = {"environment": settings.profile, "provider": settings.model_provider}
+        log_event("service.starting", **fields)
+        try:
+            if settings.profile == "prod":
+                await check_model_access(settings)
+        except Exception:
+            log_event(
+                "service.start_failed",
+                level=logging.ERROR,
+                error_code="MODEL_PROBE_FAILED",
+                **fields,
+            )
+            raise
+        log_event("service.ready", entry_count=len(registry), port=settings.port, **fields)
+        try:
+            yield
+        finally:
+            log_event("service.stopping", **fields)
 
     docs = settings.profile != "prod"
     base = FastAPI(
@@ -53,6 +70,7 @@ def create_app(settings: Settings) -> FastAPI:
             on_route_conflict="error",
             settings=AgnoAPISettings(env=settings.profile, docs_enabled=docs, os_security_key=None),
             telemetry=False,
+            tracing=False,
         )
         app = os.get_app()
     else:
@@ -71,7 +89,9 @@ def create_app(settings: Settings) -> FastAPI:
 
     if settings.run_timeout_seconds is not None:
         app.add_middleware(RunDeadline, seconds=settings.run_timeout_seconds)
-    app.add_middleware(RequestMiddleware, settings=settings)
+    protocols = {entry.json_path: "json" for entry in registry}
+    protocols.update({entry.stream_path: entry.catalog_item().protocol for entry in registry})
+    app.add_middleware(RequestMiddleware, settings=settings, protocols=protocols)
     # 本机构建后由 FastAPI 提供调试台，镜像中静态文件由 Nginx 提供。
     home = APP_DIR.parent.parent / "frontend/dist"
     if (home / "index.html").is_file():

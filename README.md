@@ -108,7 +108,7 @@ agnoTemp/
 │   │   ├── workflows/   步骤与组合编排
 │   │   ├── tools/       显式绑定的工具
 │   │   ├── skills/      只读技能
-│   │   ├── harness/     执行时限和输出校验
+│   │   ├── harness/     执行时限、输出校验与运行统计
 │   │   ├── api/         HTTP 与步骤事件
 │   │   ├── models/      本地、Azure、OpenAI 兼容适配
 │   │   ├── core/        请求契约、配置读取、鉴权与日志
@@ -128,7 +128,7 @@ agnoTemp/
 ├── tests/              联调、离线评测、打包、脚手架与边界检查
 ├── deploy/             Nginx、容器启动入口和可选的模型配置挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
-├── documents/          选型指南、开发手册与 Docker 打包准则
+├── documents/          选型指南、开发手册、日志规范与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
 ├── .github/workflows/  测试边界、开发包命名、启动、注册和手册示例回归
@@ -205,7 +205,9 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 输出不合规时，平台 JSON 返回 502。请求超时且尚未发送响应头时返回 504。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
 
-配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。使用 `X-Correlation-ID` 关联日志。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
+配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
+
+平台以 JSON Lines 输出[请求和运行日志](documents/日志与可观测性规范.md)。用响应头 `X-Correlation-ID` 检索 `correlation_id`。流式请求即使返回 HTTP 200，也要核对 `run.finished` 的 `outcome` 和客户端终止事件。
 
 ## 5. 开发和交付
 
@@ -246,6 +248,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |
 | 健康检查、空注册表、鉴权 | `backend` | `uv run --locked pytest -q tests/test_http.py` |
+| 请求关联、日志脱敏和追踪隔离 | `backend` | `uv run --locked pytest -q tests/test_observability.py` |
 | 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |

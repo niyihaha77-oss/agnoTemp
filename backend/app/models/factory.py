@@ -5,9 +5,14 @@ from agno.models.base import Model
 from agno.models.openai import OpenAILike
 
 from app.core.config import Settings
+from app.harness.execution import ObservedModel
 
 from .azure import StructuredAzureOpenAI
 from .local import LocalModel
+
+
+class CompatibleChat(ObservedModel, OpenAILike):
+    """使用 OpenAI 兼容的 Chat Completions 协议。"""
 
 
 def build_model(settings: Settings, local_type: type[LocalModel]) -> Model:
@@ -18,7 +23,7 @@ def build_model(settings: Settings, local_type: type[LocalModel]) -> Model:
         "max_retries": settings.model_max_retries,
     }
     if settings.model_provider == "openai":
-        return OpenAILike(
+        return CompatibleChat(
             id=settings.openai_model,
             base_url=str(settings.openai_base_url),
             api_key=settings.openai_api_key.get_secret_value(),
