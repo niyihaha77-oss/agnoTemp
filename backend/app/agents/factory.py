@@ -2,16 +2,31 @@
 
 import json
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from agno.agent import Agent
 from agno.models.base import Model
 from pydantic import BaseModel
 
 from app.core.config import APP_DIR
+from app.models import LocalModel
 
+from .runner import TextRequest
 from .streaming import ValidatedStreamAgent
 
 _RULES = json.loads((APP_DIR / "resources/agent_id.json").read_text(encoding="utf-8"))
+
+
+@dataclass(frozen=True)
+class AgentSpec:
+    factory: Callable[..., Agent]
+    local_type: type[LocalModel]
+    request: type[TextRequest]
+    description: str
+    json_path: str | None = None
+    agui_prefix: str | None = None
+    operation: str | None = None
 
 
 def validate_agent_id(agent_id: str | None) -> None:
@@ -36,18 +51,19 @@ def build_structured_agent(
     name: str,
     output_schema: type[BaseModel],
     streaming: bool = False,
-    extra_instructions: str = "",
+    instructions: str | None = None,
 ) -> Agent:
     validate_agent_id(agent_id)
-    prompt = (APP_DIR / "prompts" / f"{agent_id}.md").read_text(encoding="utf-8")
-    if extra_instructions:
-        prompt = f"{prompt.rstrip()}\n\n{extra_instructions}"
+    if instructions is None:
+        instructions = (APP_DIR / "agents" / agent_id / "prompt.md").read_text(encoding="utf-8")
+    if not instructions.strip():
+        raise ValueError(f"{agent_id} 的提示词不能为空")
     agent_class = ValidatedStreamAgent if streaming else Agent
     return agent_class(
         id=agent_id,
         name=name,
         model=model,
-        instructions=prompt,
+        instructions=instructions,
         output_schema=output_schema,
         parse_response=not streaming,
         telemetry=False,

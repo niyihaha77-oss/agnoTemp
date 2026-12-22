@@ -11,7 +11,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .agents.registry import build_registry
-from .api.router import api_router
+from .api import api_router
 from .core.config import APP_DIR, Settings
 from .core.observability import RequestMiddleware
 
@@ -48,19 +48,34 @@ def create_app(settings: Settings) -> FastAPI:
         lifespan=lifespan,
     )
     base.include_router(api_router(settings, registry))
-    os = AgentOS(
-        id="zhonghang-starter",
-        name="中航 Agent 平台",
-        agents=[entry.agent for entry in registry],
-        interfaces=[AGUI(agent=entry.streaming, prefix=entry.agui_prefix) for entry in registry],
-        base_app=base,
-        on_route_conflict="error",
-        settings=AgnoAPISettings(env=settings.profile, docs_enabled=docs, os_security_key=None),
-        telemetry=False,
-    )
-    app = os.get_app()
+    if registry:
+        os = AgentOS(
+            id="zhonghang-starter",
+            name="中航 Agent 平台",
+            agents=[entry.agent for entry in registry],
+            interfaces=[
+                AGUI(agent=entry.streaming, prefix=entry.agui_prefix) for entry in registry
+            ],
+            base_app=base,
+            on_route_conflict="error",
+            settings=AgnoAPISettings(env=settings.profile, docs_enabled=docs, os_security_key=None),
+            telemetry=False,
+        )
+        app = os.get_app()
+    else:
+        # Agno 2.5.5 要求至少提供一个运行组件或数据库。空项目只开放平台接口。
+        app = base
+
+        @app.get("/agents")
+        async def list_agents() -> list[dict]:
+            return []
+
+        @app.get("/health")
+        async def health():
+            return {"status": "ok"}
+
     app.add_middleware(RequestMiddleware, settings=settings)
-    # 开发时由 FastAPI 提供示例页。镜像中静态文件由 Nginx 直接提供。
+    # 本机构建后由 FastAPI 提供调试台，镜像中静态文件由 Nginx 提供。
     home = APP_DIR.parent.parent / "frontend/dist"
     if (home / "index.html").is_file():
 

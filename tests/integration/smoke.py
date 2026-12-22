@@ -1,4 +1,4 @@
-"""只验证本机未开启令牌的 local 服务。可选校验生产构建的页面和手册练习。"""
+"""只验证本机未开启令牌的 local 服务。可选校验构建后的页面。"""
 
 import json
 import re
@@ -18,37 +18,8 @@ class Sample:
     label: str = ""
 
 
-def ticket(text: str, category: str, priority: str, team: str) -> Sample:
-    def validate(result: dict) -> None:
-        steps = result.get("next_steps")
-        if (
-            result.get("category") != category
-            or result.get("priority") != priority
-            or result.get("team") != team
-            or result.get("summary") != text
-            or not isinstance(steps, list)
-            or len(steps) != (2 if priority == "P1" else 1)
-            or not all(isinstance(step, str) and step.strip() for step in steps)
-        ):
-            raise RuntimeError(f"工单未按预期分诊为 {category} · {priority} · {team}")
-        if category == "网络连接" and not any(re.search(r"VPN\s*网关", step) for step in steps):
-            raise RuntimeError("VPN 工单缺少 VPN 网关排查建议")
-
-    return Sample(text, validate, label=f"{category} · {priority} · {team}")
-
-
-# 验收样例独立于正式注册表。新增 Agent 必须提供独立预期，避免自动放行。
-SAMPLES = {
-    "brief": Sample(
-        "周五发布。待办：整理文档",
-        {"title": "周五发布", "summary": "周五发布", "actions": ["整理文档"]},
-        json_path="/api/briefs",
-        stream_path="/agui",
-    ),
-    "triage": ticket(
-        "全公司用户无法登录审批系统，提示验证码失效。", "账号访问", "P1", "身份与权限组"
-    ),
-}
+# 首次安装清单为空。每次注册都要补充独立的验收预期。
+SAMPLES: dict[str, Sample] = {}
 
 
 def same_json(actual: object, expected: object) -> bool:
@@ -56,7 +27,7 @@ def same_json(actual: object, expected: object) -> bool:
     return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
-def check(port: int, *, check_page: bool = False, exercise: bool = False) -> None:
+def check(port: int, *, check_page: bool = False) -> None:
     base = f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}))
 
@@ -72,10 +43,10 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
     if health.get("status") != "ok":
         raise RuntimeError("服务未就绪")
     if health.get("provider") != "local" or health.get("auth_required") is not False:
-        raise RuntimeError("此检查只适用于未设置访问令牌的 local 示例，已跳过模型调用")
+        raise RuntimeError("此检查只适用于未设置访问令牌的 local 服务，已跳过模型调用")
     with request("/agents") as response:
         registered = json.load(response)
-    if not isinstance(registered, list) or not registered:
+    if not isinstance(registered, list):
         raise RuntimeError("服务未返回有效的 Agent 列表")
     agents = set()
     for item in registered:
@@ -129,10 +100,9 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
             raise RuntimeError("流式内容不完整或与 HTTP JSON 结果不一致")
         return len(deltas)
 
-    cases = list(SAMPLES.items())
-    if exercise:
-        cases.append(("triage", ticket("VPN 连接失败", "网络连接", "P2", "网络运维组")))
-    for agent_id, sample in cases:
+    if not agents:
+        print(f"通过 · {base} · 服务健康，0 个 Agent，未发起模型调用")
+    for agent_id, sample in SAMPLES.items():
         default = f"/api/{agent_id}"
         with request(sample.json_path or default, {"text": sample.text}) as response:
             if not response.headers.get("X-Correlation-ID"):
@@ -153,7 +123,7 @@ def check(port: int, *, check_page: bool = False, exercise: bool = False) -> Non
 
 
 class WorkbenchPage(HTMLParser):
-    """按页面结构识别调试台，标题、描述和示例 Agent 文案可以独立变更。"""
+    """按页面结构识别调试台，标题、描述和Agent 文案可以独立变更。"""
 
     def __init__(self) -> None:
         super().__init__()

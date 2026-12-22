@@ -1,6 +1,6 @@
 import { isDefinedAgent, type AgentFeature } from './defineAgent'
 
-export function discoverAgents(modules: Record<string, unknown>): [AgentFeature, ...AgentFeature[]] {
+export function discoverAgents(modules: Record<string, unknown>): AgentFeature[] {
   const routes = new Set<string>()
   const features = Object.entries(modules).map(([path, feature]) => {
     if (!isDefinedAgent(feature)) {
@@ -15,9 +15,7 @@ export function discoverAgents(modules: Record<string, unknown>): [AgentFeature,
     }
     return feature
   })
-  const [first, ...others] = features.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
-  if (!first) throw new Error('未找到 Agent 业务包')
-  return [first, ...others]
+  return features.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
 }
 
 const modules = import.meta.glob('./*/index.tsx', { eager: true, import: 'default' })

@@ -6,7 +6,7 @@
 !deploy/nginx.conf
 !backend/requirements.txt
 !backend/app/**/*.py
-!backend/app/prompts/**/*.md
+!backend/app/agents/*/prompt.md
 !backend/app/resources/**/*.json
 !backend/app/resources/**/*.yaml
 !backend/app/resources/**/*.yml

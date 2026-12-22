@@ -5,12 +5,11 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from email.message import Message
-from itertools import count
 from pathlib import Path
 from unittest.mock import patch
 
 from tests.__main__ import main
-from tests.integration.smoke import SAMPLES, Sample, check
+from tests.integration.smoke import Sample, check
 
 
 def response(data, content_type="text/event-stream"):
@@ -22,33 +21,47 @@ def response(data, content_type="text/event-stream"):
     return stream
 
 
+class EmptyCatalogTest(unittest.TestCase):
+    def test_empty_platform_checks_health_and_catalog_without_invoking_a_model(self):
+        paths = []
+
+        def request(req, timeout):
+            paths.append(req.selector)
+            if req.selector == "/api/health":
+                return response({"status": "ok", "provider": "local", "auth_required": False})
+            self.assertEqual(req.selector, "/agents")
+            return response([])
+
+        with (
+            patch("tests.integration.smoke.SAMPLES", {}),
+            patch("tests.integration.smoke.build_opener") as client,
+            redirect_stdout(io.StringIO()) as output,
+        ):
+            client.return_value.open.side_effect = request
+            check(7777)
+        self.assertEqual(paths, ["/api/health", "/agents"])
+        self.assertIn("0 个 Agent", output.getvalue())
+
+
 class SmokeTest(unittest.TestCase):
-    def run_exercise(self, *, extra_event=None, advice="检查 VPN 网关", ids=None):
-        # 模拟响应只覆盖本练习。注册差异用例则基于完整的验收清单，在发起业务请求前失败。
-        samples = SAMPLES
-        if ids is None:
-            samples = {key: SAMPLES[key] for key in ("brief", "triage")}
-            ids = tuple(samples)
+    def run_probe(self, *, extra_event=None, ids=("probe", "custom")):
+        samples = {
+            "probe": Sample("首个输入", {"value": "首个输入"}),
+            "custom": Sample("额外输入", {"value": "额外输入"}, "/custom", "/custom/agui"),
+        }
 
         def request(req, timeout):
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
             if req.selector == "/agents":
-                return response([{"id": agent_id} for agent_id in ids])
+                return response([{"id": agent_id} for agent_id in ids] if ids is not None else {})
+            self.assertIn(
+                req.selector, ("/api/probe", "/api/probe/agui", "/custom", "/custom/agui")
+            )
             body = json.loads(req.data)
             streaming = req.selector.endswith("/agui")
             text = body["messages"][0]["content"] if streaming else body["text"]
-            if req.selector in {"/api/briefs", "/agui"}:
-                result = {"title": "周五发布", "summary": "周五发布", "actions": ["整理文档"]}
-            else:
-                vpn = text == "VPN 连接失败"
-                result = {
-                    "category": "网络连接" if vpn else "账号访问",
-                    "priority": "P2" if vpn else "P1",
-                    "team": "网络运维组" if vpn else "身份与权限组",
-                    "summary": text,
-                    "next_steps": [advice] if vpn else ["通知值班人员", "核查统一认证"],
-                }
+            result = {"value": text}
             if not streaming:
                 return response(result)
             data = json.dumps(result)
@@ -68,35 +81,31 @@ class SmokeTest(unittest.TestCase):
             redirect_stdout(io.StringIO()),
         ):
             client.return_value.open.side_effect = request
-            check(7777, exercise=True)
+            check(7777)
 
     def test_complete_streams_pass(self):
-        self.run_exercise()
+        self.run_probe()
 
     def test_registered_agents_must_match_acceptance_cases(self):
-        registered = tuple(SAMPLES)
-        unknown = next(f"probe{n}" for n in count(1) if f"probe{n}" not in SAMPLES)
         for ids, reason in (
-            ((*registered, unknown), f"未配置验收样例.*{unknown}"),
-            (tuple(key for key in registered if key != "brief"), "未找到.*brief"),
-            ((*registered, "triage"), "重复.*triage"),
+            (("probe", "custom", "uncovered"), "未配置验收样例.*uncovered"),
+            (("probe",), "未找到.*custom"),
+            ((), "未找到.*custom"),
+            (("probe", "probe"), "重复.*probe"),
+            (None, "有效的 Agent 列表"),
+            (("",), "无效的 Agent ID"),
         ):
             with self.subTest(ids=ids), self.assertRaisesRegex(RuntimeError, reason):
-                self.run_exercise(ids=ids)
+                self.run_probe(ids=ids)
 
     def test_run_error_cannot_be_cancelled_by_a_later_finish(self):
         with self.assertRaisesRegex(RuntimeError, "RUN_ERROR"):
-            self.run_exercise(extra_event="RUN_ERROR")
+            self.run_probe(extra_event="RUN_ERROR")
 
     def test_repeated_stream_markers_are_rejected(self):
         for marker in ("RUN_STARTED", "RUN_FINISHED"):
             with self.subTest(marker=marker), self.assertRaisesRegex(RuntimeError, "重复"):
-                self.run_exercise(extra_event=marker)
-
-    def test_vpn_requires_gateway_advice(self):
-        for advice in ("提供操作指引", "检查 VPN 客户端", "排查支付网关"):
-            with self.subTest(advice=advice), self.assertRaisesRegex(RuntimeError, "VPN 网关"):
-                self.run_exercise(advice=advice)
+                self.run_probe(extra_event=marker)
 
 
 class ShortOutputTest(unittest.TestCase):
@@ -146,7 +155,7 @@ class ShortOutputTest(unittest.TestCase):
         chunks = [f"/home/assets/{name}-a1B2.js" for name in ("react", "antd", "contracts")]
         app = '<meta name="application-name" content="Agno Agent Workbench">'
         html = (
-            f'<title>合同审批平台</title>{app}<div id="root"></div>'
+            f'<title>自定义页面标题</title>{app}<div id="root"></div>'
             '<script type="module" src="/home/index.js"></script>'
             '<link rel="stylesheet" href="/home/index.css">'
         )
@@ -220,7 +229,7 @@ class PlatformTest(unittest.TestCase):
                 run = process.run
                 run.return_value.returncode = 1
                 status = main()
-                probe.assert_called_once_with(8177, check_page=bool(flags), exercise=False)
+                probe.assert_called_once_with(8177, check_page=bool(flags))
                 if mode == "smoke":
                     run.assert_not_called()
                     self.assertEqual(status, 0)

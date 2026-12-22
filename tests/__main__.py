@@ -29,7 +29,6 @@ def main() -> int:
             action="store_true",
             help="校验构建资源，platform 另用浏览器操作部署页面",
         )
-        command.add_argument("--exercise", action="store_true", help="检查手册中的 VPN 练习")
     args = parser.parse_args()
     if not authorize(scan(), "执行平台测试"):
         return 2
@@ -45,7 +44,7 @@ def main() -> int:
     if not 1 <= args.port <= 65535:
         parser.error("端口应在 1 至 65535 之间")
     try:
-        check(args.port, check_page=args.check_page, exercise=args.exercise)
+        check(args.port, check_page=args.check_page)
     except HTTPError as exc:
         raise SystemExit(f"接口返回 HTTP {exc.code}，请检查服务日志和端口。") from None
     except (URLError, TimeoutError):
@@ -70,7 +69,6 @@ def main() -> int:
         env={
             **os.environ,
             "AGENT_TEST_PORT": str(args.port),
-            "TRIAGE_EXERCISE": str(int(args.exercise)),
         },
         check=False,
     ).returncode

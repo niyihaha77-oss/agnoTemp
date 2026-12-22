@@ -8,7 +8,7 @@
 | React 页面、交互、数据校验 | `frontend/src/pages/Workbench.tsx` | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | 部署、构建、模板复制 | `Dockerfile`、`deploy/`、`scripts/` | [技术规范](README.md)和本文件 |
 | 跨端联调、镜像与脚手架回归 | `tests/__main__.py` | [测试工作包](tests/README.md) |
-| 新人上手、需求演练 | `examples/summary/`、`examples/triage/` | [新建 Agent](documents/从零开发文档摘要Agent.md)、[扩展工单分诊](documents/Agent开发操作手册.md)和[项目文件树](README.md#项目文件树) |
+| 新人上手、独立服务 | [项目文件树](README.md#项目文件树) | [开发操作手册](documents/Agent开发操作手册.md)和[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化) |
 
 ## 接手任务
 
@@ -20,15 +20,15 @@
 
 ## 交付边界
 
-- 后端运行 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html`、`/api/briefs`、`/agui` 可用。
-- 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册和练习补丁。
-- 工单分类只在[分诊规则表](backend/app/resources/triage.json)维护。后端加载完整规则，前端构建只提取分类和处理组。验收样例保留独立期望。修改后检查后端规则、提示词、前端契约和容器交付。
-- 新增 Agent 时在[后端注册表](backend/app/agents/registry.py)声明工厂、本地模型和请求类型。前端按 `features/<id>/index.tsx` 的默认导出自动发现。补齐[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)，React 联调自动运行新 Agent 的首条页面样例。服务端、调试台和样例的 ID 集合必须一致。测试临时 ID 应避开已注册的业务名称和路由。
+- 空项目由 FastAPI 提供 `/api/health`、`/health` 和空的 `/agents`。注册首个 Agent 后启用 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html` 可用，零业务状态下不提供运行入口。
+- 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册。
+- 模板默认不预置业务代码、示例包或验收数据。开发案例仅写入[操作手册](documents/Agent开发操作手册.md)，按手册在临时副本验证。通用协议探针只放在测试目录。
+- 新增 Agent 时在 `backend/app/agents/<id>/` 定义工厂、本地模型、提示词和输出契约，用 `AgentSpec` 绑定工厂、模型与请求类型，再加入[后端注册表](backend/app/agents/registry.py)。前端按 `features/<id>/index.tsx` 的默认导出自动发现。补齐[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)，React 联调自动运行新 Agent 的首条页面样例。服务端、调试台和样例的 ID 集合必须一致。测试临时 ID 应避开已注册的业务名称和路由。
 - 自定义接口使用同源固定路径，同步[开发代理](frontend/README.md#自定义接口代理)。核对原生表单，并分别经 Vite 和部署页面验证 HTTP JSON 与 AG-UI。
 - 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
-- 独立服务名从生成命令的短名派生。正式维护前按[独立服务初始化](documents/从零开发文档摘要Agent.md#独立服务初始化)将完整副本迁出原工作区。变更包名、AgentOS ID 或构建脚本时，核对两端锁文件、镜像标签、归档名和交付命令，验证副本能再次生成服务。按[新业务开发清单](documents/从零开发文档摘要Agent.md#新业务-agent-开发检查清单)核对资源与业务 ID。
+- 独立服务名从生成命令的短名派生。正式维护前按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)将完整副本迁出原工作区。变更包名、AgentOS ID 或构建脚本时，核对两端锁文件、镜像标签、归档名和交付命令，验证副本能再次生成服务。按[新业务开发清单](documents/Agent开发操作手册.md#新业务-agent-开发检查清单)核对资源与业务 ID。
 - 构建和日志目录按实际产物路径忽略。保留 `frontend/src/features/` 下的 `dist`、`output` 等同名业务包。新增 Agent 后用 `git status --short --untracked-files=all` 核对两端源码、提示词和测试是否齐全。
 - 变更[资源交付范围](README.md#资源交付范围)时，同步核对 `.gitignore`、`.gitattributes`、`.dockerignore` 和 `scripts/new_service.py`。在 [test_template.py](tests/scaffold/test_template.py) 用同一批路径验证 Git、源码 ZIP、独立副本和实际 Docker 构建上下文。测试数据只随开发源码交付。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。
@@ -39,7 +39,7 @@
 - 写入、复制、移动、生成、运行、提交和打包前先核对范围。发现要把测试写入正式代码、混用测试配置或已有越界时，立即暂停相关操作。**必须弹窗，用户明确同意后才能执行本次动作。** 弹窗列出目标路径、拟执行动作、违规原因、影响和推荐测试目录。Codex 优先使用 `request_user_input_async` 或宿主等效确认弹窗。没有弹窗能力时保持阻止。
 - 拒绝、关闭、超时、无回复、无交互条件均不得视为同意。不得预选同意、自行点选、记住授权、绕过钩子或更换工具执行同一动作。一次同意只覆盖弹窗列明的路径和操作。优先把测试移回合规目录，修复后复查。用户同意修复某处不等于允许其他越界。
 - 修改优先使用可审阅补丁。按[启用说明](tests/README.md)配置项目级写入前检查和 Git 提交前检查。自动检查未覆盖的工具、外部编辑器和动态生成也受本规范约束。CI 与 Docker 构建阶段遇到越界直接失败，禁止将测试带入运行镜像。
-- 练习按 `examples/<主题>/01-tests.patch` 与 `02-implementation.patch` 分开提交。测试补丁的增删、修改、重命名和复制均限于三处测试目录，移动和复制需检查来源及目标。无法完整识别路径时按越界处理。GitHub 在拉取请求和推送到 `main` 时执行[边界检查](.github/workflows/boundaries.yml)。修改工作流时同步[本地复现命令](tests/README.md#本地复现-github-actions)。
+- 如另行引入练习补丁，继续对 `examples/<主题>/01-tests.patch` 检查目标路径。测试补丁的增删、修改、重命名和复制均限于三处测试目录，移动和复制需检查来源及目标。无法完整识别路径时按越界处理。GitHub 在拉取请求和推送到 `main` 时执行[边界检查](.github/workflows/boundaries.yml)。修改工作流时同步[本地复现命令](tests/README.md#本地复现-github-actions)。
 
 ## 镜像打包
 
@@ -57,7 +57,7 @@
 | 测试隔离与弹窗 | `uv run --python 3.13 python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
 | 平台验收规则 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
-| 练习与操作手册 | 分别在干净副本先加测试复现缺口，再加实现并验收。`summary` 必须验证三个 Agent，只有 `triage` 的 VPN 练习加 `--exercise` |
+| 零业务基线与操作手册 | 在干净副本验证空列表、调试台、健康检查与容器。按手册接入首个 Agent 后，核对原生表单、HTTP JSON、AG-UI、Vite 和部署页面 |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。
 

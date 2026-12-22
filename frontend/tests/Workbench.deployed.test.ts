@@ -70,6 +70,11 @@ it.runIf(port)('从部署页面逐个运行 Agent 并核对 HTTP 与 AG-UI 展�
     expect(entry?.ok()).toBe(true)
     await page.getByText(/本地模型/).waitFor()
     expect(await page.locator('.agent-switch input[type=radio]').count()).toBe(agents.length)
+    if (!agents.length) {
+      await page.getByRole('heading', { name: '尚未接入 Agent' }).waitFor()
+      expect(await page.getByRole('button', { name: /运行 Agent/ }).count()).toBe(0)
+      expect(await page.getByRole('textbox').count()).toBe(0)
+    }
     const viewport = page.viewportSize()
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 })

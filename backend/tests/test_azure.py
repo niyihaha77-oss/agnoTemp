@@ -4,17 +4,12 @@ import httpx
 import pytest
 from agno.models.azure import AzureOpenAI
 from agno.run.agent import RunEvent
+from probe import ProbeModel, ProbeResult, probe_spec
 from pydantic import ValidationError
 
-from app.agents.brief import build_brief_agent
-from app.agents.triage import build_triage_agent
 from app.application import create_app
 from app.core.config import load_settings
-from app.domain.triage_rules import RULES
-from app.infrastructure.local import LocalBriefModel, LocalTriageModel
-from app.infrastructure.models import build_model
-from app.schemas.brief import Brief
-from app.schemas.triage import Triage
+from app.models import build_model
 
 AZURE = {
     "SPRING_PROFILES_ACTIVE": "prod",
@@ -53,10 +48,10 @@ def test_insecure_azure_endpoint_is_rejected(config_root):
 
 async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
     settings = load_settings(config_root, AZURE)
-    model = build_model(settings, LocalBriefModel)
+    model = build_model(settings, ProbeModel)
     assert isinstance(model, AzureOpenAI)
     requests = []
-    data = {"title": "发布", "summary": "已完成", "actions": []}
+    data = {"value": "模拟响应"}
 
     def respond(request: httpx.Request) -> httpx.Response:
         requests.append(request)
@@ -68,8 +63,8 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
         model.http_client = http
-        result = await build_brief_agent(model).arun("发布已完成")
-        assert result.content == Brief(**data)
+        result = await probe_spec().factory(model).arun("模型输入")
+        assert result.content == ProbeResult(**data)
         assert len(requests) == 2
         request = requests[-1]
         assert request.url.path == "/openai/deployments/test-deployment/chat/completions"
@@ -80,40 +75,15 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
         body = json.loads(request.content)
         assert body["model"] == "test-deployment"
         assert body["response_format"]["type"] == "json_schema"
+        assert "value" in body["response_format"]["json_schema"]["schema"]["properties"]
+        assert "仅返回约定的结构。" in body["messages"][0]["content"]
         assert body["temperature"] == 0.2
         assert body["max_tokens"] == 1200
 
 
-async def test_azure_receives_triage_rules_and_category_enum(config_root):
-    model = build_model(load_settings(config_root, AZURE), LocalTriageModel)
-    ticket = Triage(
-        category="账号访问",
-        team="身份与权限组",
-        priority="P2",
-        summary="登录失败",
-        next_steps=["查看认证服务状态"],
-    )
-    requests = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads(request.content))
-        return completion(ticket.model_dump())
-
-    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
-        model.http_client = http
-        result = await build_triage_agent(model).arun("登录失败")
-    assert result.content == ticket
-    (body,) = requests
-    schema = body["response_format"]["json_schema"]["schema"]
-    assert schema["properties"]["category"]["enum"] == list(RULES)
-    prompt = body["messages"][0]["content"]
-    for category, rule in RULES.items():
-        assert category in prompt and rule.team in prompt and rule.action in prompt
-
-
 async def test_azure_stream_preserves_json_deltas(config_root):
-    model = build_model(load_settings(config_root, AZURE), LocalBriefModel)
-    expected = Brief(title="发布", summary="周三发布", actions=["发公告"])
+    model = build_model(load_settings(config_root, AZURE), ProbeModel)
+    expected = ProbeResult(value="流式结构化响应分片0123456789")
     content = expected.model_dump_json()
     parts = [content[:12], content[12:22], content[22:]]
 
@@ -142,16 +112,13 @@ async def test_azure_stream_preserves_json_deltas(config_root):
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:
         model.http_client = http
-        agent = build_brief_agent(model, streaming=True)
+        agent = probe_spec().factory(model, streaming=True)
         events = [
-            event
-            async for event in agent.arun(
-                input="周三发布。待办：发公告", stream=True, stream_events=True
-            )
+            event async for event in agent.arun(input="模型输入", stream=True, stream_events=True)
         ]
     assert [event.content for event in events if event.event == RunEvent.run_content] == parts
     assert events[-1].event == RunEvent.run_completed
-    assert Brief.model_validate_json(events[-1].content) == expected
+    assert ProbeResult.model_validate_json(events[-1].content) == expected
 
 
 @pytest.mark.parametrize("status", [200, 401])

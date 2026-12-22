@@ -1,49 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import rules from '../../backend/app/resources/triage.json'
 import { requestBody } from '../src/api/protocol'
-import { briefSchema } from '../src/features/brief/contract'
-import { teams, triageSchema } from '../src/features/triage/contract'
-
-const ticket = {
-  category: '账号访问', team: '身份与权限组', priority: 'P1',
-  summary: '全员无法登录', next_steps: ['确认影响范围'],
-}
+import { probe } from './probe'
 
 describe('前后端约定', () => {
   it('生成不同的 JSON 和 AG-UI 请求', () => {
-    expect(requestBody('json', '报销失败', '001')).toEqual({ text: '报销失败' })
-    expect(requestBody('stream', '报销失败', '001')).toEqual({
+    expect(requestBody('json', '中文输入', '001')).toEqual({ text: '中文输入' })
+    expect(requestBody('stream', '中文输入', '001')).toEqual({
       threadId: 'thread-001', runId: '001',
-      messages: [{ id: 'm-001', role: 'user', content: '报销失败' }],
+      messages: [{ id: 'm-001', role: 'user', content: '中文输入' }],
       state: {}, tools: [], context: [], forwardedProps: {},
     })
   })
 
-  it('分诊结果的处理组和分类必须一致', () => {
-    expect(triageSchema.parse(ticket)).toEqual(ticket)
-    for (const change of [{ team: '服务台' }, { priority: 'P0' }, { next_steps: ['  '] }, { extra: 'x' }]) {
-      expect(triageSchema.safeParse({ ...ticket, ...change }).success).toBe(false)
+  it('按声明的输出契约解析，拒绝无效字段', () => {
+    const feature = probe('probe')
+    expect(JSON.parse(feature.decode({ value: 'ok' }).json)).toEqual({ value: 'ok' })
+    for (const raw of [null, {}, { value: ' ' }, { value: 1 }, { value: 'ok', extra: 1 }]) {
+      expect(() => feature.decode(raw)).toThrow(/响应字段不符合约定/)
     }
-  })
-
-  it('所有分类只公开处理组，拒绝未注册分类', () => {
-    expect(teams).toEqual(Object.fromEntries(
-      Object.entries(rules).map(([category, rule]) => [category, rule.team]),
-    ))
-    for (const [category, rule] of Object.entries(rules)) {
-      const result = { ...ticket, category, team: rule.team }
-      expect(triageSchema.parse(result)).toEqual(result)
-      expect(triageSchema.safeParse({ ...result, team: '错误组' }).success).toBe(false)
-    }
-    for (const category of ['未经配置', '__proto__', 'constructor']) {
-      expect(triageSchema.safeParse({ ...ticket, category }).success).toBe(false)
-    }
-  })
-
-  it('简报允许零条行动项，拒绝空白标题或行动项', () => {
-    const output = { title: '项目例会', summary: '无后续任务', actions: [] }
-    expect(briefSchema.parse(output)).toEqual(output)
-    expect(briefSchema.safeParse({ ...output, title: ' ' }).success).toBe(false)
-    expect(briefSchema.safeParse({ ...output, actions: [' '] }).success).toBe(false)
   })
 })

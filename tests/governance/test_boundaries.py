@@ -28,6 +28,22 @@ PROPOSAL = (
 )
 
 
+# 只在内存构建合法补丁，检查不依赖仓库中存在任何教学材料。
+VALID_PATCH = """diff --git a/backend/tests/test_input.py b/backend/tests/test_input.py
+--- a/backend/tests/test_input.py
++++ b/backend/tests/test_input.py
+@@ -1 +1 @@
+-assert first
++assert second
+diff --git a/frontend/tests/contracts.test.ts b/frontend/tests/contracts.test.ts
+--- a/frontend/tests/contracts.test.ts
++++ b/frontend/tests/contracts.test.ts
+@@ -1 +1 @@
+-check(a)
++check(b)
+"""
+
+
 def transfer_patch(action, source, target):
     return (
         f"diff --git a/{source} b/{target}\nsimilarity index 100%\n"
@@ -53,8 +69,8 @@ class SourceTest(unittest.TestCase):
                 self.assertIsNone(policy.violation("backend/tests/" + name, ""))
 
     def test_exercise_patches_must_only_target_test_roots(self):
-        name = "examples/triage/01-tests.patch"
-        patch_text = (policy.ROOT / name).read_text(encoding="utf-8")
+        name = "examples/check/01-tests.patch"
+        patch_text = VALID_PATCH
         self.assertIsNone(policy.violation(name, patch_text))
         for target in ("backend/app/one.py", "frontend/src/one.ts", "tests/../app.py"):
             with self.subTest(target=target):
@@ -62,8 +78,8 @@ class SourceTest(unittest.TestCase):
         self.assertIsNotNone(policy.violation(name, "no targets"))
 
     def test_exercise_checks_every_transfer_even_without_a_content_hunk(self):
-        name = "examples/summary/01-tests.patch"
-        valid = (policy.ROOT / name).read_text(encoding="utf-8")
+        name = "examples/check/01-tests.patch"
+        valid = VALID_PATCH
         for action in ("rename", "copy"):
             source = "backend/tests/inputs.py"
             inside = transfer_patch(action, source, "tests/integration/inputs.py")
@@ -78,8 +94,8 @@ class SourceTest(unittest.TestCase):
         self.assertIsNotNone(policy.violation(name, valid + move))
 
     def test_exercise_cannot_hide_unreadable_or_mode_only_sections(self):
-        name = "examples/triage/01-tests.patch"
-        valid = (policy.ROOT / name).read_text(encoding="utf-8")
+        name = "examples/check/01-tests.patch"
+        valid = VALID_PATCH
         for extra in (
             "diff --git a/backend/app/main.py b/backend/app/main.py\nold mode 100644\nnew mode 100755\n",
             "diff --git a/tests/a b/tests/a\nrename from tests/a\n",
@@ -126,7 +142,7 @@ class SourceTest(unittest.TestCase):
         for name in (
             "scripts/tests/test_old.py",
             "backend/app/test_agent.py",
-            "backend/app/domain/conftest.py",
+            "backend/app/agents/conftest.py",
             "backend/app/fixtures/samples.json",
             "frontend/src/__mocks__/store.ts",
             "frontend/src/state.spec.tsx",
@@ -212,10 +228,11 @@ class SourceTest(unittest.TestCase):
         self.assertIn("frontend/src/layout.ts", problems[0])
 
     def test_staged_exercise_reports_the_cross_boundary_destination(self):
-        name = "examples/triage/01-tests.patch"
-        blob = (policy.ROOT / name).read_bytes() + transfer_patch(
-            "copy", "frontend/tests/dom.ts", "frontend/src/layout.ts"
-        ).encode()
+        name = "examples/check/01-tests.patch"
+        blob = (
+            VALID_PATCH.encode()
+            + transfer_patch("copy", "frontend/tests/dom.ts", "frontend/src/layout.ts").encode()
+        )
         with patch.object(subprocess, "check_output", side_effect=[f"M\0{name}\0".encode(), blob]):
             problems = policy.scan(index=True)
         self.assertEqual(len(problems), 1)
@@ -260,10 +277,11 @@ class ConfirmationTest(unittest.TestCase):
         self.assertEqual(output["permissionDecision"], "deny")
         self.assertIn("backend/app/entry.py", output["permissionDecisionReason"])
 
-    def test_exercise_move_requires_confirmation_for_each_write(self):
+    @patch.object(Path, "read_text", return_value=VALID_PATCH)
+    def test_exercise_move_requires_confirmation_for_each_write(self, _read):
         move = transfer_patch("rename", "tests/notes.py", "backend/app/notes.py")
         command = (
-            "*** Begin Patch\n*** Update File: examples/summary/01-tests.patch\n@@\n"
+            "*** Begin Patch\n*** Update File: examples/check/01-tests.patch\n@@\n"
             + "".join("+" + line for line in move.splitlines(keepends=True))
             + "*** End Patch"
         )
@@ -312,9 +330,10 @@ class ConfirmationTest(unittest.TestCase):
 
 
 class PreToolUseTest(unittest.TestCase):
-    def test_git_apply_checks_exercise_content_before_writing(self):
-        name = "examples/triage/01-tests.patch"
-        valid = (policy.ROOT / name).read_text(encoding="utf-8")
+    @patch.object(Path, "read_text", return_value=VALID_PATCH)
+    def test_git_apply_checks_exercise_content_before_writing(self, _read):
+        name = "examples/check/01-tests.patch"
+        valid = VALID_PATCH
         command = f"git apply '{name}'"
         self.assertEqual(hook.shell_problems(policy.ROOT, command), [])
         self.assertTrue(
@@ -326,11 +345,12 @@ class PreToolUseTest(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertIn("backend/app/input.py", problems[0])
             self.assertEqual(hook.shell_problems(policy.ROOT, f"git apply --check {name}"), [])
-            reverse = f"git apply -R examples/triage/02-implementation.patch {name}"
+            reverse = f"git apply -R examples/check/02-implementation.patch {name}"
             self.assertTrue(hook.shell_problems(policy.ROOT, reverse))
 
-    def test_partial_exercise_checks_new_transfer_headers_before_writing(self):
-        begin = "*** Begin Patch\n*** Update File: examples/triage/01-tests.patch\n@@\n"
+    @patch.object(Path, "read_text", return_value=VALID_PATCH)
+    def test_partial_exercise_checks_new_transfer_headers_before_writing(self, _read):
+        begin = "*** Begin Patch\n*** Update File: examples/check/01-tests.patch\n@@\n"
         for action in ("rename", "copy"):
             for dest, blocked in (("tests/input.py", False), ("backend/app/input.py", True)):
                 change = transfer_patch(action, "backend/tests/input.py", dest)
@@ -341,13 +361,14 @@ class PreToolUseTest(unittest.TestCase):
                     if blocked:
                         self.assertIn(dest, problems[0])
 
-    def test_partial_exercise_edits_preserve_and_recheck_patch_targets(self):
-        begin = "*** Begin Patch\n*** Update File: examples/triage/01-tests.patch\n@@\n"
+    @patch.object(Path, "read_text", return_value=VALID_PATCH)
+    def test_partial_exercise_edits_preserve_and_recheck_patch_targets(self, _read):
+        begin = "*** Begin Patch\n*** Update File: examples/check/01-tests.patch\n@@\n"
         end = "\n*** End Patch"
         self.assertEqual(hook.patch_problems(policy.ROOT, begin + "++    assert result" + end), [])
-        replacement = "-+++ b/backend/tests/test_triage.py\n++++ b/backend/app/triage.py"
+        replacement = "-+++ b/backend/tests/test_input.py\n++++ b/backend/app/input.py"
         self.assertTrue(hook.patch_problems(policy.ROOT, begin + replacement + end))
-        empty = "-+++ b/backend/tests/test_triage.py\n-+++ b/frontend/tests/contracts.test.ts"
+        empty = "-+++ b/backend/tests/test_input.py\n-+++ b/frontend/tests/contracts.test.ts"
         self.assertTrue(hook.patch_problems(policy.ROOT, begin + empty + end))
 
     def test_patch_paths_multiple_files_and_normalized_traversal(self):

@@ -5,17 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installLayoutMocks } from './dom'
 import { App } from '../src/app/App'
 import { agents } from '../src/features/agents'
+import { probe } from './probe'
 
-const ticket = {
-  category: '账号访问', team: '身份与权限组', priority: 'P1',
-  summary: '全员无法登录', next_steps: ['确认影响范围'],
-}
+vi.mock('../src/features/agents', () => ({ agents: [] }))
+
+const payload = { value: '返回内容' }
 const health = { status: 'ok', profile: 'dev', provider: 'local', auth_required: false }
 
 function agui() {
   const events = [
     { type: 'RUN_STARTED' },
-    { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(ticket) },
+    { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) },
     { type: 'RUN_FINISHED' },
   ]
   return new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''), {
@@ -26,6 +26,7 @@ function agui() {
 const request = vi.fn<typeof fetch>()
 
 beforeEach(() => {
+  agents.splice(0, agents.length, probe('alpha'), probe('beta'))
   request.mockReset()
   vi.stubGlobal('fetch', request)
   installLayoutMocks()
@@ -40,55 +41,62 @@ async function setup() {
 }
 
 describe('Agent 调试台', () => {
-  it('从 AG-UI 展示分诊结论，可查看 JSON、请求 ID 和事件序列', async () => {
+  it('空项目只检查服务状态并提示接入，不发起运行请求', async () => {
+    agents.length = 0
+    request.mockResolvedValueOnce(Response.json(health))
+    await setup()
+    expect(screen.getByRole('heading', { name: '尚未接入 Agent' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /运行 Agent/ })).toBeNull()
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/health'])
+  })
+
+  it('从 AG-UI 展示结构化输出，可查看 JSON、请求 ID 和事件序列', async () => {
     request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(agui())
     const user = await setup()
     await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
-    await screen.findByText('身份与权限组')
-    expect(screen.getByText('P1 · 紧急')).toBeTruthy()
+    await screen.findByText('返回内容')
+    expect(screen.getByText('已完成')).toBeTruthy()
     expect(screen.getByText(/ID it-test-/)).toBeTruthy()
-    expect(request.mock.calls[1]?.[0]).toBe('/api/triage/agui')
+    expect(request.mock.calls[1]?.[0]).toBe('/api/alpha/agui')
     await user.click(screen.getByRole('tab', { name: 'JSON' }))
-    expect(screen.getByText(/"next_steps"/).textContent).toContain('确认影响范围')
+    expect(screen.getByText(/"value"/).textContent).toContain('返回内容')
     await user.click(screen.getByRole('tab', { name: '事件流' }))
     expect(screen.getByText('RUN_FINISHED')).toBeTruthy()
   })
 
-  it('分开保存两个草稿，会议简报支持快捷键和 JSON 模式', async () => {
+  it('分开保存两个草稿，beta支持快捷键和 JSON 模式', async () => {
     request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
-      Response.json({ title: '项目例会', summary: '已验收', actions: ['发会议纪要'] }),
+      Response.json({ value: '返回内容乙' }),
     )
     const user = await setup()
-    const source = screen.getByLabelText('工单内容')
-    fireEvent.change(source, { target: { value: '用户报障' } })
-    await user.click(screen.getByText('会议简报'))
+    const source = screen.getByLabelText('alpha 输入')
+    fireEvent.change(source, { target: { value: '第一段输入' } })
+    await user.click(screen.getByText('beta'))
     await user.click(screen.getByText('HTTP JSON'))
-    const notes = screen.getByLabelText('会议记录')
-    fireEvent.change(notes, { target: { value: '项目例会。待办：发会议纪要' } })
+    const notes = screen.getByLabelText('beta 输入')
+    fireEvent.change(notes, { target: { value: '第二段输入' } })
     fireEvent.keyDown(notes, { key: 'Enter', ctrlKey: true })
-    await screen.findByText('发会议纪要')
-    expect(request.mock.calls[1]?.[0]).toBe('/api/briefs')
-    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ text: '项目例会。待办：发会议纪要' })
-    await user.click(screen.getByText('工单分诊'))
-    expect((screen.getByLabelText('工单内容') as HTMLTextAreaElement).value).toBe('用户报障')
-    expect(screen.queryByText('发会议纪要')).toBeNull()
+    await screen.findByText('返回内容乙')
+    expect(request.mock.calls[1]?.[0]).toBe('/api/beta')
+    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({ text: '第二段输入' })
+    await user.click(screen.getByText('alpha'))
+    expect((screen.getByLabelText('alpha 输入') as HTMLTextAreaElement).value).toBe('第一段输入')
+    expect(screen.queryByText('返回内容乙')).toBeNull()
   })
 
   it('ID 与对象原型属性同名时仍能读写独立草稿', async () => {
     request.mockResolvedValueOnce(Response.json(health))
     // 隔离额外业务包，真实项目也可能已经注册 constructor。
-    const others = agents.splice(1, agents.length - 1, {
-      ...agents[0], id: 'constructor', name: '构造分析', inputLabel: '构造内容', example: '初始内容',
-      endpoints: { json: '/api/constructor', stream: '/api/constructor/agui' },
-    })
+    const others = agents.splice(1, agents.length - 1, probe('constructor'))
     try {
       const user = await setup()
-      await user.click(screen.getByText('构造分析'))
+      await user.click(screen.getByText('constructor'))
       expect(screen.getByDisplayValue('初始内容')).toBeTruthy()
-      fireEvent.change(screen.getByLabelText('构造内容'), { target: { value: '独立草稿' } })
-      await user.click(screen.getByText('工单分诊'))
+      fireEvent.change(screen.getByLabelText('constructor 输入'), { target: { value: '独立草稿' } })
+      await user.click(screen.getByText('alpha'))
       expect(screen.queryByDisplayValue('独立草稿')).toBeNull()
-      await user.click(screen.getByText('构造分析'))
+      await user.click(screen.getByText('constructor'))
       expect(screen.getByDisplayValue('独立草稿')).toBeTruthy()
     } finally {
       agents.splice(1, 1, ...others)
@@ -112,10 +120,10 @@ describe('Agent 调试台', () => {
   })
 
   it('按去掉两端空白后的 Unicode 字符计数，提交时保留正文和原始草稿', async () => {
-    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(Response.json(ticket))
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(Response.json(payload))
     const user = await setup()
     await user.click(screen.getByText('HTTP JSON'))
-    const source = screen.getByLabelText('工单内容') as HTMLTextAreaElement
+    const source = screen.getByLabelText('alpha 输入') as HTMLTextAreaElement
     const button = screen.getByRole('button', { name: /运行 Agent/ }) as HTMLButtonElement
     const body = '🚀\n' + '工'.repeat(5998)
     const draft = '\u3000\t' + body + '\n\u0085'
@@ -137,7 +145,7 @@ describe('Agent 调试台', () => {
       new Promise<Response>((resolve) => { finish = resolve }),
     )
     const user = await setup()
-    const source = screen.getByLabelText('工单内容')
+    const source = screen.getByLabelText('alpha 输入')
     const button = screen.getByRole('button', { name: /运行 Agent/ }) as HTMLButtonElement
     for (const value of ['   ', '工'.repeat(6001)]) {
       fireEvent.change(source, { target: { value } })
@@ -149,13 +157,13 @@ describe('Agent 调试台', () => {
     expect(request.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
     finish(agui())
     await waitFor(() => expect(screen.getByText(/已停止接收响应/)).toBeTruthy())
-    expect(screen.queryByText('身份与权限组')).toBeNull()
+    expect(screen.queryByText('返回内容')).toBeNull()
   })
 
   it('服务离线时可重新连接，错误格式不能显示为成功', async () => {
     request.mockRejectedValueOnce(new TypeError('offline'))
       .mockResolvedValueOnce(Response.json(health))
-      .mockResolvedValueOnce(Response.json({ priority: 'P1' }))
+      .mockResolvedValueOnce(Response.json({ unexpected: true }))
     const user = userEvent.setup()
     render(<App />)
     await user.click(await screen.findByRole('button', { name: /重新连接/ }))

@@ -1,20 +1,12 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import agentIdRules from '../backend/app/resources/agent_id.json'
-import rules from '../backend/app/resources/triage.json'
 
 export type AgentIdRules = typeof agentIdRules
-// 只向调试台提供分类名和处理组，关键词与排查建议留在后端。
-export type TriageCategory = keyof typeof rules
-export const contractDefines = {
-  __AGENT_ID_RULES__: agentIdRules,
-  __TRIAGE_TEAMS__: Object.fromEntries(
-    Object.entries(rules).map(([category, rule]) => [category, rule.team]),
-  ),
-}
+export const contractDefines = { __AGENT_ID_RULES__: agentIdRules }
 
 // 新业务优先放在 /api 下。需要其他路径时，在这里登记最小的同源前缀，不带尾斜杠。
-const agentProxyPrefixes = ['/api', '/agui']
+const agentProxyPrefixes = ['/api']
 const proxyPrefixes = [...agentProxyPrefixes, '/agents', '/health', '/docs', '/openapi.json']
 
 export default defineConfig(({ mode }) => {

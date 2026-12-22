@@ -60,7 +60,7 @@ docker load -i dist/agno-starter.tar &&
 docker image inspect agno-starter:latest --format '{{.Id}}'
 ```
 
-回灌会更新同名本地镜像标签。需要保留目标机旧版本时先按原镜像 ID 另打标签。离线运行、健康检查和回退见[开发手册第 8、9 节](Agent开发操作手册.md)。
+回灌会更新同名本地镜像标签。需要保留目标机旧版本时先按原镜像 ID 另打标签。离线运行、健康检查和回退见[开发手册的部署与交付说明](Agent开发操作手册.md)。
 
 ```bash
 (cd dist && sha256sum -c agno-starter.tar.sha256)

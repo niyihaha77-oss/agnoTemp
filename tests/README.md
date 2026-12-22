@@ -32,7 +32,7 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 只检查后端或前端时，按[后端命令表](../backend/AGENTS.md)和[前端命令表](../frontend/AGENTS.md)选择文件。失败后先复现具体用例，修复后复验所在文件。保留断言和超时，只有明确的依赖变化才扩大验证范围。未经用户本轮明确要求不跑无筛选全量。
 
-后端覆盖率目标为 80%，按[后端测试说明](../backend/README.md)选择文件并启用 `--cov`。记录用例范围和分支覆盖结果。修改工单规则时还需检查 [Zod 契约](../frontend/tests/contracts.test.ts) 与手册的 VPN 练习。
+后端覆盖率目标为 80%，按[后端测试说明](../backend/README.md)选择文件并启用 `--cov`。记录用例范围和分支覆盖结果。
 
 ### 本地复现 GitHub Actions
 
@@ -47,7 +47,7 @@ python -X utf8 -m tests check tests.governance.test_boundaries
 
 ### 本机平台验收
 
-按[快速启动](../README.md)启动免令牌的 `local` 服务。命令从项目根目录执行，默认端口为 7777，其他端口加 `--port`。按目标选一条即可。边界检查使用 Git 解析练习补丁。
+按[快速启动](../README.md)启动免令牌的 `local` 服务。命令从项目根目录执行，默认端口为 7777，其他端口加 `--port`。按目标选一条即可。脚手架默认未注册 Agent，健康检查和空清单仍必须通过。
 
 | 目标 | 命令 | 范围 |
 | --- | --- | --- |
@@ -58,23 +58,23 @@ python -X utf8 -m tests check tests.governance.test_boundaries
 
 `platform` 运行前先在 `frontend/` 执行 `npm ci`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `npx playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
 
-`smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和示例 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
+`smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
 
-`platform` 会用当前 React 源码运行分诊、简报及每个新增 Agent 的首条[页面样例](../frontend/tests/previewCases.ts)。新增业务只需登记接口和页面样例，通用联调用例会自动发现。
+`platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后使用每个 Agent 的首条[页面样例](../frontend/tests/previewCases.ts)分别运行流式和 JSON 请求。
 
-`platform --check-page` 会串行执行组件联调和浏览器用例，减少同时加载两套环境的内存开销。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。仅 VPN 练习完成两份补丁并重启服务后增加 `--exercise`。
+`platform --check-page` 会串行执行组件联调和浏览器用例，减少同时加载两套环境的内存开销。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。
 
-在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。第一条 `text` 对应调试台默认示例。`expected` 指定独立预期字段，`visible` 列出必须出现的完整文本行，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，JSON 选项卡均须与经契约校验的 HTTP 结果一致。判断类业务应同时配置[肯定与否定样例](../documents/从零开发文档摘要Agent.md#页面正反例)。
+在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。第一条 `text` 对应调试台默认示例。`expected` 指定独立预期字段，`visible` 列出必须出现的完整文本行，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，JSON 选项卡均须与经契约校验的 HTTP 结果一致。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
 
 在 `frontend/` 执行 `npm test -- tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 
 `smoke` 在发送业务请求前核对 `GET /agents` 和 [SAMPLES](integration/smoke.py)。重复 ID、缺失服务或未配置样例都会失败。新增 Agent 必须提供独立的合成输入与预期输出，默认使用 `/api/<id>` 和 `/api/<id>/agui`，路径例外由 `Sample` 指定。`platform` 还会比对本地前端与服务端 ID，核对 OpenAPI 中的 POST 路径和页面选择器。调试台联调需要可访问的 `/openapi.json`。
 
-短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。VPN 练习还需给出 VPN 网关建议。[新建文档摘要 Agent](../documents/从零开发文档摘要Agent.md)在单独的练习分支执行，不加 `--exercise`，其测试补丁要求三个 Agent 都注册并接受联调。
+短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。
 
 ## 越界确认
 
-维护 `examples/<主题>/01-tests.patch` 时，使用带 `diff --git a/… b/…` 文件头的 Git 补丁。新增、修改、删除、重命名和复制均限于三处测试目录。即使文件内容未变，也要核对移动和复制的来源与目标。路径使用正斜线，避免空格和需要 Git 转义的名称。
+如果团队另行维护 `examples/<主题>/01-tests.patch`，使用带 `diff --git a/… b/…` 文件头的 Git 补丁。新增、修改、删除、重命名和复制均限于三处测试目录。即使文件内容未变，也要核对移动和复制的来源与目标。路径使用正斜线，避免空格和需要 Git 转义的名称。
 
 写入前检查会合并局部编辑涉及的新旧路径。Codex 钩子识别直接指定测试补丁路径的 `git apply` 命令。使用默认路径参数，改写目标目录时需重新确认。工作区和暂存区检查使用 `git apply --numstat -z` 只读解析完整补丁，不会应用变更。Git 不可用、文件头不完整或路径无法识别时按越界处理。
 
@@ -109,4 +109,4 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 
 写入检查识别 `apply_patch` 和部分直接指定目标路径的 shell 写入或移动。静态检查识别测试文件名、目录、Python 测试类与函数、常用测试框架导入、前端用例与模拟调用。它无法拦截所有外部编辑器、动态拼接路径或任意脚本，也无法判定每段普通业务代码的用途。优先使用可审阅补丁，在执行和提交时再次检查。
 
-后端 [pytest 配置](../backend/tests/pytest.ini)和 [coverage 配置](../backend/tests/.coveragerc)放在 `backend/tests/`。边界检查会识别正式 `pyproject.toml` 中的相关配置节，开发依赖组可正常声明工具包。测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。练习材料 `examples/<主题>/01-tests.patch` 按实际目标路径检查。没有测试标识的普通数据文件需要人工复核用途。
+后端 [pytest 配置](../backend/tests/pytest.ini)和 [coverage 配置](../backend/tests/.coveragerc)放在 `backend/tests/`。边界检查会识别正式 `pyproject.toml` 中的相关配置节，开发依赖组可正常声明工具包。测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。外部练习补丁 `examples/<主题>/01-tests.patch` 按实际目标路径检查。没有测试标识的普通数据文件需要人工复核用途。

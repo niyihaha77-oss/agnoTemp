@@ -1,52 +1,17 @@
 """声明 Agent 与业务请求的对应关系，一次装配三种调用入口。"""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from agno.agent import Agent
 from pydantic import BaseModel
 
 from app.core.config import Settings
-from app.infrastructure.local import LocalBriefModel, LocalModel, LocalTriageModel
-from app.infrastructure.models import build_model
-from app.schemas.brief import BriefRequest
-from app.schemas.common import TextRequest
-from app.schemas.triage import TriageRequest
+from app.models import build_model
 
-from .brief import build_brief_agent
-from .factory import validate_agent_id, validate_agent_route
-from .triage import build_triage_agent
+from .factory import AgentSpec, validate_agent_id, validate_agent_route
 
-
-@dataclass(frozen=True)
-class AgentSpec:
-    factory: Callable[..., Agent]
-    local_type: type[LocalModel]
-    request: type[TextRequest]
-    description: str
-    json_path: str | None = None
-    agui_prefix: str | None = None
-    operation: str | None = None
-
-
-AGENTS = (
-    AgentSpec(
-        build_brief_agent,
-        LocalBriefModel,
-        BriefRequest,
-        "将一段会议记录整理成标题、摘要和行动项。",
-        json_path="/api/briefs",
-        agui_prefix="",
-        operation="create_brief",
-    ),
-    AgentSpec(
-        build_triage_agent,
-        LocalTriageModel,
-        TriageRequest,
-        "建议工单分类、优先级、处理组及下一步，不执行真实派单。",
-        operation="classify",
-    ),
-)
+# 每个业务包导出一个 AgentSpec，再在此显式注册。
+AGENTS: tuple[AgentSpec, ...] = ()
 
 
 @dataclass(frozen=True)

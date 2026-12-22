@@ -1,36 +1,18 @@
 import json
 from dataclasses import replace
-from itertools import count
 
 import httpx
 import pytest
+from probe import probe_spec
 
 from app.agents import registry
-from app.agents.brief import build_brief_agent
 from app.application import create_app
-from app.infrastructure.local import LocalBriefModel
-from app.schemas.brief import BriefRequest
 
 
 @pytest.fixture
-def registration(settings):
-    entries = registry.build_registry(settings)
-    ids = {entry.agent.id for entry in entries}
-    routes = {entry.json_path for entry in entries}
-    for entry in entries:
-        routes.update((f"{entry.agui_prefix}/agui", f"{entry.agui_prefix}/status"))
-    for number in count(1):
-        agent_id = f"probe{number}"
-        path = f"/api/{agent_id}"
-        if agent_id not in ids and routes.isdisjoint((path, path + "/agui", path + "/status")):
-            break
-
-    def factory(model, *, streaming=False):
-        agent = build_brief_agent(model, streaming=streaming)
-        agent.id = agent_id
-        return agent
-
-    return agent_id, registry.AgentSpec(factory, LocalBriefModel, BriefRequest, "生成纪要")
+def registration(monkeypatch):
+    monkeypatch.setattr(registry, "AGENTS", (probe_spec("other"),))
+    return "probe", probe_spec()
 
 
 async def test_one_definition_registers_json_native_and_stream(settings, monkeypatch, registration):
@@ -44,17 +26,18 @@ async def test_one_definition_registers_json_native_and_stream(settings, monkeyp
         assert agent_id in {item["id"] for item in (await client.get("/agents")).json()}
         paths = (await client.get("/openapi.json")).json()["paths"]
         operation = paths[path]["post"]
-        assert operation["description"] == "生成纪要"
+        assert operation["description"] == "验证调用协议"
         request = operation["requestBody"]["content"]["application/json"]["schema"]
         response = operation["responses"]["200"]["content"]["application/json"]["schema"]
-        assert request["$ref"].endswith("/BriefRequest")
-        assert response["$ref"].endswith("/Brief")
+        assert request["$ref"].endswith("/ProbeRequest")
+        assert response["$ref"].endswith("/ProbeResult")
         assert (await client.post(path, json={"text": " "})).status_code == 422
-        text = "周五发布。待办：整理文档"
-        expected = {"title": "周五发布", "summary": "周五发布", "actions": ["整理文档"]}
+        text = "协议探针输入内容"
+        expected = {"value": "协议探针输入内容"}
         assert (await client.post(path, json={"text": text})).json() == expected
         form = {"message": text, "stream": "false"}
         native = await client.post(f"/agents/{agent_id}/runs", data=form)
+        assert native.status_code == 200
         assert native.json()["content"] == expected
         stream = await client.post(
             path + "/agui",
@@ -69,6 +52,8 @@ async def test_one_definition_registers_json_native_and_stream(settings, monkeyp
             },
         )
         events = [json.loads(s[5:]) for s in stream.text.splitlines() if s.startswith("data:")]
+        assert stream.status_code == 200
+        assert events[0]["type"] == "RUN_STARTED"
         assert events[-1]["type"] == "RUN_FINISHED"
         assert not any(e["type"] == "RUN_ERROR" for e in events)
         assert json.loads("".join(e.get("delta", "") for e in events)) == expected
@@ -77,9 +62,9 @@ async def test_one_definition_registers_json_native_and_stream(settings, monkeyp
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [
-        ({"factory": build_brief_agent}, "重复.*brief"),
-        ({"json_path": "/api/briefs"}, "重复.*/api/briefs"),
-        ({"agui_prefix": ""}, "重复.*/agui"),
+        ({"factory": probe_spec("other").factory}, "重复.*other"),
+        ({"json_path": "/api/other"}, "重复.*/api/other"),
+        ({"agui_prefix": "/api/other"}, "重复.*/agui"),
     ],
 )
 def test_ambiguous_registrations_fail_at_startup(
@@ -129,7 +114,7 @@ def test_inconsistent_stream_id_is_rejected(settings, monkeypatch, registration)
 
     def inconsistent(model, *, streaming=False):
         if streaming:
-            return build_brief_agent(model, streaming=True)
+            return probe_spec("different").factory(model, streaming=True)
         return spec.factory(model)
 
     extra = replace(spec, factory=inconsistent)

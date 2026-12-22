@@ -46,7 +46,6 @@ FILES = (
     "backend/app/resources/application-test.yml",
     "backend/app/resources/application-prod.yml",
     "backend/app/resources/agent_id.json",
-    "backend/app/resources/triage.json",
     "backend/tests/pytest.ini",
     "backend/tests/.coveragerc",
     "frontend/AGENTS.md",
@@ -62,12 +61,7 @@ FILES = (
     "tests/README.md",
     "documents/README.md",
     "documents/Agent开发操作手册.md",
-    "documents/从零开发文档摘要Agent.md",
     "documents/Docker打包准则.md",
-    "examples/triage/01-tests.patch",
-    "examples/triage/02-implementation.patch",
-    "examples/summary/01-tests.patch",
-    "examples/summary/02-implementation.patch",
     "scripts/new_service.py",
     "scripts/check_env.py",
     "scripts/check_boundaries.py",
@@ -95,7 +89,6 @@ TEST_DATA = {".json", ".jsonl", ".yaml", ".yml", ".csv", ".txt"}
 # 每个目录分别列出必需的源码类型与可选资源类型。业务资源无需占位文件。
 TREES = {
     "backend/app": ({".py"}, set()),
-    "backend/app/prompts": ({".md"}, {".py"}),
     "backend/app/resources": (set(), {".py", ".json", ".yaml", ".yml"}),
     "frontend/src": (UI_CODE, UI_ASSETS),
     "frontend/public": (set(), UI_ASSETS),
@@ -128,11 +121,7 @@ def sources(root: Path) -> list[Path]:
         base = root / directory
         allowed = required | optional
         missing = required.copy()
-        filters = (
-            LOCAL_NAMES
-            if directory in {"backend/app", "backend/app/prompts"}
-            else LOCAL_NAMES + PRIVATE_DATA
-        )
+        filters = LOCAL_NAMES if directory == "backend/app" else LOCAL_NAMES + PRIVATE_DATA
         for folder, dirs, filenames in base.walk():
             # 先剪掉本机目录，子树单独使用自己的白名单。
             dirs[:] = [
@@ -143,7 +132,10 @@ def sources(root: Path) -> list[Path]:
             ]
             for name in filenames:
                 path = folder / name
-                if path.suffix in allowed and not any(fnmatchcase(name, p) for p in filters):
+                prompt = name == "prompt.md" and folder.parent == root / "backend/app/agents"
+                if (prompt or path.suffix in allowed) and not any(
+                    fnmatchcase(name, p) for p in filters
+                ):
                     candidates.add(path)
                     missing.discard(path.suffix)
         if missing:
@@ -165,7 +157,7 @@ def sources(root: Path) -> list[Path]:
 
 
 def service_guide(path: str, text: str, release: dict[str, str], name: str) -> str:
-    """生成服务自己的交付命令，保留提示词和业务示例的原文。"""
+    """生成服务自己的交付命令，保留其余文档原文。"""
     for original, target in release.items():
         text = text.replace(original, target)
     if path == "README.md":
@@ -174,7 +166,7 @@ def service_guide(path: str, text: str, release: dict[str, str], name: str) -> s
         setup = f"""### 获取源码
 
 从 `services/{name}/` 生成的副本包含完整源码。仅试运行时可直接启动 Docker。
-独立开发请从[独立服务初始化](documents/从零开发文档摘要Agent.md#独立服务初始化)第 2 步迁出整个目录，保留隐藏文件。
+独立开发请从[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)第 2 步迁出整个目录，保留隐藏文件。
 已迁出时从第 3 步建库。已有独立仓库时直接克隆团队提供的地址，跳过迁出和建库。
 
 """

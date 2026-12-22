@@ -17,9 +17,9 @@ RESOURCES = (
     "backend/app/resources/knowledge/labels.yml",
     "backend/app/resources/knowledge/zh/terms.json",
     "backend/app/resources/__init__.py",
-    "backend/app/prompts/__init__.py",
-    "backend/app/agents/dist.py",
-    "backend/app/prompts/dist.md",
+    "backend/app/agents/dist/__init__.py",
+    "backend/app/agents/dist/agent.py",
+    "backend/app/agents/dist/prompt.md",
     "frontend/src/features/dist/index.tsx",
     "frontend/src/features/secrets/index.tsx",
     "frontend/src/features/secrets/contract.ts",
@@ -77,8 +77,8 @@ LOCAL_ONLY = (
     "backend/app/resources/secret.backup/values.json",
     "backend/app/resources/build.tar.verification.json",
     "backend/app/.codex/helper.py",
-    "backend/app/domain/.venv/lib/helper.py",
-    "backend/app/prompts/.cache/draft.md",
+    "backend/app/agents/.venv/lib/helper.py",
+    "backend/app/agents/.cache/prompt.md",
     "frontend/src/features/review/node_modules/pkg/index.ts",
     "frontend/src/features/review/.vscode/settings.json",
     "frontend/src/features/review/labels.local.json",
@@ -138,19 +138,18 @@ class TemplateTest(unittest.TestCase):
                 self.assertIn(f"# {name}\n", readme)
                 self.assertIn(f"\n{name}/\n", readme)
                 self.assertIn(f"`services/{name}/`", readme)
-                self.assertIn("documents/从零开发文档摘要Agent.md#独立服务初始化", readme)
+                self.assertIn("documents/Agent开发操作手册.md#独立服务初始化", readme)
                 self.assertIn("git init -b main", readme)
                 self.assertIn(
                     "git update-index --chmod=+x .githooks/pre-commit build_.sh deploy/entrypoint.sh",
                     readme,
                 )
                 self.assertFalse((service / ".git").exists())
-                guide = (service / "documents/从零开发文档摘要Agent.md").read_text(encoding="utf-8")
+                guide = (service / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
                 self.assertIn("## 独立服务初始化", guide)
                 self.assertIn("git remote add origin", guide)
-                # 独立服务有自己的 AgentOS ID，练习补丁不能依赖脚手架的固定 ID。
-                example = service / "examples/summary/02-implementation.patch"
-                self.assertNotIn('id="zhonghang-starter"', example.read_text(encoding="utf-8"))
+                self.assertNotIn('id="zhonghang-starter"', guide)
+                self.assertFalse((service / "examples").exists())
                 root = service
 
     def test_service_identity_is_independent_of_the_template_package_name(self):
@@ -189,8 +188,10 @@ class TemplateTest(unittest.TestCase):
             seed = create_service("base", copy_template(tmp))
             application = seed / "backend/app/application.py"
             source = application.read_text(encoding="utf-8")
-            source = source.replace('        id="agent-base-service",\n', "")
-            source = source.replace("        agents=[", '        id="custom-os",\n        agents=[')
+            source = source.replace('            id="agent-base-service",\n', "")
+            source = source.replace(
+                "            agents=[", '            id="custom-os",\n            agents=['
+            )
             application.write_text(source + '\n# Other(id="custom-os")\n', encoding="utf-8")
             for path in (seed / "frontend/package.json", seed / "frontend/package-lock.json"):
                 package = json.loads(path.read_text(encoding="utf-8"))
@@ -259,7 +260,7 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/config/prod.env.example",
                 "frontend/.env.example",
                 "documents/README.md",
-                "backend/app/services/runs.py",
+                "backend/app/agents/runner.py",
                 "backend/app/cache/client.py",
                 "frontend/src/cache/model.ts",
                 "backend/app/target/resolver.py",
@@ -270,8 +271,8 @@ class TemplateTest(unittest.TestCase):
             for name in ("output", "logs", "pids", "build", "dist", "coverage", "htmlcov"):
                 paths.extend(
                     (
-                        f"backend/app/agents/{name}.py",
-                        f"backend/app/domain/{name}/rules.py",
+                        f"backend/app/agents/{name}/agent.py",
+                        f"backend/app/agents/{name}/rules.py",
                         f"frontend/src/features/{name}/index.tsx",
                         f"frontend/src/features/{name}/contract.ts",
                     )
@@ -389,15 +390,15 @@ class TemplateTest(unittest.TestCase):
                 "README.md",
                 "README.en.md",
                 "AGENTS.md",
-                "backend/app/agents/triage.py",
+                "backend/app/agents/runner.py",
                 "backend/app/agents/factory.py",
                 "backend/app/agents/registry.py",
                 "backend/app/core/profile.py",
-                "backend/app/domain/triage_rules.py",
+                "backend/app/models.py",
                 "backend/app/resources/agent_id.json",
-                "backend/app/resources/triage.json",
+                "backend/app/api.py",
                 "backend/app/config/prod.env.example",
-                "frontend/src/features/triage/index.tsx",
+                "frontend/src/features/agents.ts",
                 "frontend/.env.example",
                 "deploy/entrypoint.sh",
                 "build_.sh",
@@ -430,9 +431,8 @@ class TemplateTest(unittest.TestCase):
                 "documents/Docker打包准则.md",
                 "compose.yaml",
                 "documents/Agent开发操作手册.md",
-                "documents/从零开发文档摘要Agent.md",
-                "examples/summary/01-tests.patch",
-                "examples/summary/02-implementation.patch",
+                "backend/tests/probe.py",
+                "frontend/tests/probe.tsx",
             ):
                 self.assertTrue((service / name).is_file(), name)
             self.assertFalse((service / "scripts/tests").exists())

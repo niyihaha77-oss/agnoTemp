@@ -4,10 +4,16 @@ from time import perf_counter
 from agno.agent import Agent
 from agno.exceptions import ModelProviderError
 from agno.run.base import RunStatus
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.core.observability import log_event
-from app.schemas.common import TextRequest
+
+
+class TextRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    text: str = Field(min_length=1, max_length=6000)
+    biz_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9._-]{1,64}$")
 
 
 class RunError(Exception):

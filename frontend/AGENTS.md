@@ -4,17 +4,18 @@
 
 ## 技术边界
 
+- 空业务包清单是正常状态。显示接入指引、健康状态和离线重试，不渲染运行表单或注册演示 Agent。仅从 `src/features/<id>/index.tsx` 自动发现业务包。
+
 - 业务目录名和 [Agent ID](../README.md#agent-id) 保持一致。Vite 和 Vitest 加载后端的[共享规则](../backend/app/resources/agent_id.json)。用 `Map` 按 ID 保存草稿，避免与 `constructor` 等对象属性重名。
 - React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `npm ci` 复现锁文件。新增依赖同步 `package.json` 和 `package-lock.json`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
 - `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
-- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、示例与结果组件，`index.tsx` 使用 `export default defineAgent(...)`。工厂校验 ID 格式和保留字。自动注册只接收工厂返回的原始定义，校验目录与 ID 一致、接口地址无冲突。定制地址时与后端注册表、平台验收样例同步。
+- `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。新增 Agent 在 `src/features/<id>/` 定义契约、默认输入与结果组件，`index.tsx` 使用 `export default defineAgent(...)`。工厂校验 ID 格式和保留字。自动注册只接收工厂返回的原始定义，校验目录与 ID 一致、接口地址无冲突。定制地址时与后端注册表、平台验收样例同步。
 - [页面入口](index.html)保留 `application-name` 和 `#root`。平台描述不列举具体 Agent。业务名称和结果文案分别由 Agent 用例和[页面样例](tests/previewCases.ts)验证。
 - API 地址用同源路径，优先使用 `/api/<id>`。其他前缀按[自定义接口代理](README.md#自定义接口代理)同步 `vite.config.ts` 的 `agentProxyPrefixes`、后端和联调用例。开发与预览共用代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
 
 ## 契约与交互
 
-- 将网络响应视为 `unknown`。先用 Zod 严格校验，再交给类型化结果组件。接口枚举、处理组映射及空值规则与后端保持一致。避免 `any`、非必要类型断言或关闭编译检查。
-- `vite.config.ts` 从[工单规则](../backend/app/resources/triage.json)提取公开的分类名和处理组，Zod 从映射键生成枚举。业务代码不得导入完整规则或另写分类清单。更新规则后重启开发服务并重新构建，检查 `tests/contracts.test.ts`。
+- 将网络响应视为 `unknown`。先用 Zod 严格校验，再交给类型化结果组件。接口枚举、字段类型及空值规则与后端保持一致。避免 `any`、非必要类型断言或关闭编译检查。
 - 使用 `fetch` 与 `AbortController`。按 UTF-8 字节流和 SSE 空行解码，按顺序拼接 `delta`。缺少开始或完成事件、解析失败、`RUN_ERROR`、已取消请求均不得展示为成功。
 - 令牌仅存在页面内存并放入 `Authorization`。禁止写入前端环境变量、地址、日志、浏览器持久存储或示例。用户正文与模型结果以文本展示，不使用 `dangerouslySetInnerHTML`。
 - 处理等待、空输入、离线重试、鉴权、超长、运行中、停止、异常及成功状态。表单提供关联标签，图标按钮提供可访问名称。核对键盘操作、中文输入法、窄屏、长文本及错误反馈。
@@ -36,7 +37,7 @@
 | 新增字段、枚举、请求形状 | `npm test -- tests/contracts.test.ts` |
 | 新增业务包、默认排序与接口地址 | `npm test -- tests/agents.test.ts` |
 | 页面、选项、取消、令牌 | `npm test -- tests/Workbench.test.tsx` |
-| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。基线和摘要练习只设端口。仅 VPN 练习另设 `TRIAGE_EXERCISE=1`，从根目录运行 `platform --exercise` 时会自动设置 |
+| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。空项目验证接入指引，注册后验证各 Agent 的两种调用 |
 | 部署页面与 Agent 列表 | 按[本机平台验收](../tests/README.md#本机平台验收)准备浏览器，在根目录执行 `uv run --python 3.13 python -m tests platform --port <宿主端口> --check-page`，逐个核对真实页面上的两种调用 |
 | 入口、依赖、类型或构建配置 | `npm run build`，包含 `npm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |
 

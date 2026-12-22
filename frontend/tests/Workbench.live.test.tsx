@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../src/app/App'
@@ -26,29 +26,15 @@ async function openWorkbench() {
   return userEvent.setup()
 }
 
-it.runIf(port)('通过真实代理运行工单分诊流和会议简报 JSON', async () => {
-  const user = await openWorkbench()
-  const exercise = process.env.TRIAGE_EXERCISE === '1'
-  const source = screen.getByLabelText('工单内容')
-  if (exercise) expect((source as HTMLTextAreaElement).value).toBe('VPN 连接失败')
-  else fireEvent.change(source, { target: { value: '全员无法登录' } })
-  await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
-  await screen.findByText(exercise ? '网络运维组' : '身份与权限组')
-  if (exercise) expect(screen.getByText(/VPN\s*网关/)).toBeTruthy()
-  expect(screen.getByText(exercise ? 'P2 · 优先' : 'P1 · 紧急')).toBeTruthy()
-  await user.click(screen.getByRole('tab', { name: '事件流' }))
-  expect(screen.getByText('RUN_FINISHED')).toBeTruthy()
-  await user.click(screen.getByText('会议简报'))
-  await user.click(screen.getByText('HTTP JSON'))
-  fireEvent.change(screen.getByLabelText('会议记录'), { target: { value: '会议结束。待办：整理手册。' } })
-  await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
-  await screen.findByText('整理手册')
-  expect(screen.getByText('已完成')).toBeTruthy()
-})
+if (agents.length === 0) {
+  it.runIf(port)('空清单显示接入指引，保留健康状态', async () => {
+    await openWorkbench()
+    expect(screen.getByRole('heading', { name: '尚未接入 Agent' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /运行 Agent/ })).toBeNull()
+  })
+}
 
-// 其他业务直接复用各自的首条页面样例，每个 Agent 独立运行。
 for (const agent of agents) {
-  if (agent.id === 'brief' || agent.id === 'triage') continue
   it.runIf(port)(`通过真实代理运行 ${agent.id} 的默认流式样例`, async () => {
     const [sample] = casesFor(agent.id)
     const user = await openWorkbench()
@@ -66,5 +52,10 @@ for (const agent of agents) {
     for (const text of sample.absent ?? []) expect(result.queryByText(text)).toBeNull()
     await user.click(output.getByRole('tab', { name: '事件流' }))
     expect(output.getByText('RUN_FINISHED')).toBeTruthy()
+    await user.click(screen.getByText('HTTP JSON'))
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await output.findByText('已完成', { selector: '.succeeded' })
+    await user.click(output.getByRole('tab', { name: 'JSON' }))
+    expect(JSON.parse(panel.querySelector('pre')?.textContent ?? '')).toMatchObject(sample.expected)
   })
 }
