@@ -34,6 +34,9 @@ def _redact_agno(record: logging.LogRecord) -> bool:
 def configure_agno_logging() -> None:
     # 在创建 Agent 时安装，直接调用和 HTTP 服务均受保护。重复注册同一过滤器只生效一次。
     agent_logger.addFilter(_redact_agno)
+    # OpenAI SDK 的 DEBUG 日志包含完整 messages 和供应商错误详情。
+    sdk_logger = logging.getLogger("openai")
+    sdk_logger.setLevel(max(logging.INFO, sdk_logger.getEffectiveLevel()))
 
 
 def log_event(event: str, *, level: int = logging.INFO, **fields) -> None:

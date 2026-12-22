@@ -78,3 +78,69 @@ def test_invalid_file_and_missing_file(tmp_path):
 def test_invalid_settings_fail_closed(env, message, config_root):
     with pytest.raises(ValidationError, match=message):
         load_settings(config_root, env)
+
+
+def test_compatible_credentials_never_come_from_shared_yaml(tmp_path):
+    copytree(APP_DIR / "resources", tmp_path / "resources")
+    (tmp_path / "resources/application-dev.yml").write_text("openai_api_key: never-in-yaml\n")
+    with pytest.raises(ValueError, match="非敏感"):
+        load_settings(tmp_path, {})
+
+
+def test_unselected_openai_environment_does_not_change_offline_startup(config_root):
+    settings = load_settings(
+        config_root, {"OPENAI_API_KEY": "unrelated", "OPENAI_BASE_URL": "not-a-url"}
+    )
+    assert settings.model_provider == "local"
+    assert settings.openai_api_key is settings.openai_base_url is None
+
+
+def test_compatible_file_is_profile_specific_and_ignores_shell_credentials(tmp_path):
+    copytree(APP_DIR / "resources", tmp_path / "resources")
+    folder = tmp_path / "config"
+    folder.mkdir()
+    path = folder / "dev.openai.local.yml"
+    path.write_text(
+        "base_url: https://unit-test.invalid/v1\nmodel: chat-model\n"
+        "api_key: synthetic-file-value\nmax_retries: 0\n",
+        encoding="utf-8-sig",
+    )
+    env = {
+        "MODEL_PROVIDER": "local",
+        "OPENAI_BASE_URL": "https://different.invalid/v1",
+        "OPENAI_API_KEY": "other-account",
+        "DASHSCOPE_API_KEY": "unrelated",
+        "OPENAI_MODEL": "unrelated",
+        "MODEL_MAX_RETRIES": "3",
+    }
+    settings = load_settings(tmp_path, env)
+    assert settings.model_provider == "openai"
+    assert settings.openai_api_key.get_secret_value() == "synthetic-file-value"
+    assert str(settings.openai_base_url) == "https://unit-test.invalid/v1"
+    assert settings.openai_model == "chat-model"
+    assert settings.model_max_retries == 0
+    assert "synthetic-file-value" not in repr(settings) + settings.model_dump_json()
+    assert env["OPENAI_API_KEY"] == "other-account"
+    other = load_settings(tmp_path, {**env, "SPRING_PROFILES_ACTIVE": "test"})
+    assert other.model_provider == "local" and other.openai_api_key is None
+    path.write_text("enabled: false\n", encoding="utf-8")
+    disabled = load_settings(tmp_path, env)
+    assert disabled.model_provider == "local" and disabled.openai_api_key is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "api_key: [synthetic-secret",
+        "synthetic-secret: unrecognized\n",
+        "enabled: 'false'\napi_key: synthetic-secret\n",
+        "- synthetic-secret\n",
+    ],
+)
+def test_malformed_model_file_is_reported_without_contents(tmp_path, bad):
+    copytree(APP_DIR / "resources", tmp_path / "resources")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/dev.openai.local.yml").write_text(bad, encoding="utf-8")
+    with pytest.raises(ValueError, match="dev.openai.local.yml") as error:
+        load_settings(tmp_path, {})
+    assert "synthetic-secret" not in str(error.value)

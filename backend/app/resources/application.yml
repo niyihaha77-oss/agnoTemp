@@ -1,6 +1,7 @@
 # 只存非敏感默认值。容器内端口由 Compose 固定，与 Nginx 上游保持一致。
 host: 127.0.0.1
 port: 7777
+# 云模型的公共请求参数。模型密钥不得放入共享资源目录。
 model_timeout_seconds: 30
 model_max_retries: 2
 temperature: 0.2

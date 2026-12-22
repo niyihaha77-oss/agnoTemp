@@ -12,6 +12,20 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_val
 from .profile import select_profile
 
 APP_DIR = Path(__file__).resolve().parents[1]
+_OPENAI_FIELDS = {
+    "base_url": "openai_base_url",
+    "model": "openai_model",
+    "api_key": "openai_api_key",
+    "max_retries": "model_max_retries",
+}
+_PROTECTED = {
+    "profile",
+    "api_key",
+    "azure_api_key",
+    "openai_api_key",
+    "openai_model",
+    "openai_base_url",
+}
 _OVERRIDES = {
     "AGENT_HOST": "host",
     "AGENT_PORT": "port",
@@ -36,7 +50,7 @@ class Settings(BaseModel):
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
-    model_provider: Literal["local", "azure"]
+    model_provider: Literal["local", "azure", "openai"]
     model_timeout_seconds: float = Field(gt=0, le=300)
     model_max_retries: int = Field(ge=0, le=5)
     temperature: float = Field(ge=0, le=2)
@@ -45,13 +59,16 @@ class Settings(BaseModel):
     azure_deployment: str | None = None
     azure_api_version: str | None = None
     azure_api_key: SecretStr | None = Field(default=None, repr=False)
+    openai_base_url: HttpUrl | None = None
+    openai_model: str | None = None
+    openai_api_key: SecretStr | None = Field(default=None, repr=False)
     api_key: SecretStr | None = Field(default=None, repr=False)
 
     @model_validator(mode="after")
     def check_model(self) -> Self:
         if self.profile == "prod":
-            if self.model_provider != "azure":
-                raise ValueError("生产环境必须使用 azure 模型")
+            if self.model_provider == "local":
+                raise ValueError("生产环境必须使用 azure 或 openai 模型")
             if not self.api_key or len(self.api_key.get_secret_value()) < 32:
                 raise ValueError("生产环境需要至少 32 位的 AGENT_API_KEY")
         if self.model_provider == "azure":
@@ -68,7 +85,46 @@ class Settings(BaseModel):
                 )
             if self.azure_endpoint.scheme != "https":
                 raise ValueError("AZURE_OPENAI_ENDPOINT 必须使用 HTTPS")
+        elif self.model_provider == "openai":
+            url = self.openai_base_url
+            name = f"{self.profile}.openai.local.yml"
+            if not all((url, self.openai_model, self.openai_api_key)):
+                raise ValueError(f"请在 {name} 中补齐 base_url、model 和 api_key")
+            if url.scheme != "https" or any((url.username, url.password, url.query, url.fragment)):
+                raise ValueError(f"{name} 的 base_url 必须使用 HTTPS 且不含凭据、查询或片段")
+            if url.path.rstrip("/").endswith("/chat/completions"):
+                raise ValueError(f"{name} 的 base_url 请去掉 /chat/completions")
+            key = self.openai_api_key.get_secret_value()
+            if not key.isascii() or not key.isprintable() or " " in key:
+                raise ValueError(f"{name} 的 api_key 请只填写密钥，不含空格或 Bearer 前缀")
+            if self.api_key == self.openai_api_key:
+                raise ValueError("AGENT_API_KEY 与模型 api_key 必须分开设置")
         return self
+
+
+def _openai_file(path: Path) -> dict:
+    """地址、模型和凭据来自同一份私有文件，避免混用其他服务的进程变量。"""
+    if not path.is_file():
+        return {}
+    try:
+        values = yaml.safe_load(path.read_text(encoding="utf-8-sig"))
+    except (UnicodeError, yaml.YAMLError):
+        # YAML 解析错误可能包含原始密钥所在行。
+        raise ValueError(f"{path.name} 必须是 UTF-8 编码的有效 YAML") from None
+    if not isinstance(values, dict) or values.keys() - _OPENAI_FIELDS.keys() - {"enabled"}:
+        raise ValueError(f"{path.name} 配置项无效，请对照 openai.example.yml")
+    enabled = values.pop("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError(f"{path.name} 的 enabled 必须为 true 或 false")
+    if not enabled:
+        return {}
+    return {
+        "model_provider": "openai",
+        **{
+            _OPENAI_FIELDS[key]: value.strip() if isinstance(value, str) else value
+            for key, value in values.items()
+        },
+    }
 
 
 def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = None) -> Settings:
@@ -78,7 +134,7 @@ def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = N
     for filename in ("application.yml", f"application-{profile}.yml"):
         path = app_dir / "resources" / filename
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if not isinstance(config, dict) or {"profile", "api_key", "azure_api_key"} & config.keys():
+        if not isinstance(config, dict) or _PROTECTED & config.keys():
             raise ValueError(f"{filename} 必须是非敏感配置映射")
         data.update(config)
 
@@ -94,4 +150,5 @@ def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = N
         value = env.get(key, values.get(key))
         if value is not None and value.strip():
             data[field] = value.strip()
+    data.update(_openai_file(app_dir / "config" / f"{profile}.openai.local.yml"))
     return Settings(profile=profile, **data)

@@ -3,6 +3,7 @@ import { Button } from 'antd'
 import type { useHealth } from '../hooks/useHealth'
 
 const profiles = { dev: '开发环境', test: '测试环境', prod: '生产环境' }
+const providers = { local: '本地模型', azure: 'Azure', openai: 'OpenAI 兼容' }
 
 export function Connection({ connection, retry }: ReturnType<typeof useHealth>) {
   return (
@@ -25,7 +26,7 @@ export function Connection({ connection, retry }: ReturnType<typeof useHealth>) 
             <>
               <span className="environment">
                 <i className="dot" />
-                {profiles[connection.health.profile]} · {connection.health.provider === 'local' ? '本地模型' : 'Azure'}
+                {profiles[connection.health.profile]} · {providers[connection.health.provider]}
               </span>
               {connection.health.profile !== 'prod' && !connection.health.auth_required &&
                 <a className="docs-link" href="/docs" target="_blank" rel="noreferrer">

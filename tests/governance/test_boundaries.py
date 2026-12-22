@@ -198,6 +198,7 @@ class SourceTest(unittest.TestCase):
             ("backend/app/core/config.py", "PROFILE = 'test'\n# import pytest\nassert PROFILE"),
             ("backend/app/example.py", "def latest_run():\n    return 'def test_one():'"),
             ("backend/app/resources/application-test.yml", "model_provider: local"),
+            ("backend/app/config/test.openai.local.yml", "enabled: false"),
             ("frontend/tsconfig.json", '{"include":["src"],"exclude":["tests"]}'),
             ("frontend/src/api.ts", "/^x/.test(value)\n// import { test } from 'vitest'"),
             ("frontend/vite.config.ts", "import { defineConfig } from 'vite'"),

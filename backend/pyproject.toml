@@ -1,7 +1,7 @@
 [project]
 name = "zhonghang-agent-starter"
 version = "0.2.0"
-description = "Agno AgentOS scaffold with local and Azure OpenAI model adapters"
+description = "Agno AgentOS scaffold with local, Azure OpenAI and OpenAI-compatible models"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "agno[agui,os]==2.5.5",

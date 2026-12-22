@@ -62,7 +62,7 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 
 ## 明确契约
 
-示例 ID 为 `first_line`。输入为多行文本，输出为首个非空行。去除该行两端空白，保留内部空格。练习使用本地确定性规则，便于离线验证。Azure 模式将提示词和输出契约交给模型，需要单独评估结果。
+示例 ID 为 `first_line`。输入为多行文本，输出为首个非空行。去除该行两端空白，保留内部空格。练习使用本地确定性规则，便于离线验证。使用云模型时需要单独评估实际输出。
 
 | 条件 | 预期 |
 | --- | --- |
@@ -195,7 +195,7 @@ uv run --locked black --check app/agents/first_line app/agents/registry.py tests
 cd ..
 ```
 
-如改动了公共工厂、输出校验、日志或 Azure 适配，另在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py tests/test_azure.py`。这些用例使用合成数据，覆盖缺字段、原生流异常、日志脱敏和实际发送给模拟服务的结构。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
+改动公共工厂、输出校验或日志时，在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py`，并按受影响的模型选择 `tests/test_azure.py` 或 `tests/test_openai.py`。模型用例使用模拟传输，覆盖请求结构、鉴权、流式输出和日志脱敏。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
 
 ## 前端开发
 
@@ -306,13 +306,45 @@ uv run --python 3.13 python -m tests platform --port 5173
 3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。把第一行改为另一段文本，确认预览更新。
 4. 比对后端列表、前端入口、接口样例与页面预期。只有 ID 集合一致且响应通过断言才可继续。`platform` 使用真实 HTTP 和 jsdom，容器验收会另外启动浏览器。
 
+## 接入 OpenAI 兼容接口
+
+先用 `local` 完成上面的验收。空项目没有推理入口，需先注册 Agent。以下以百炼北京地域的 [glm-5.4](https://help.aliyun.com/zh/model-studio/glm-5-4) 为例，使用 [Chat Completions](https://help.aliyun.com/zh/model-studio/compatibility-of-openai-with-dashscope) 和 [JSON 对象输出](https://help.aliyun.com/zh/model-studio/qwen-structured-output)。真实调用可能计费，只发送获准的合成输入。
+
+### 本机配置
+
+1. 在 `backend/app/config/` 中将 [openai.example.yml](../backend/app/config/openai.example.yml) 复制为 `dev.openai.local.yml`。已有私有文件时直接编辑它，避免覆盖原有配置。只允许授权用户读取。
+2. 核对下表，在私有文件的 `api_key` 双引号之间填入完整密钥。确认密钥与供应商、地域及计费方案对应。其他兼容服务需支持 JSON 对象输出和流式响应。
+3. 停止原后端，在 `backend/` 重新执行 `uv run --locked python -m app.main`。保持 Vite 运行。后端直接读取文件，无需设置模型环境变量。缺字段或格式错误会阻止启动。
+
+| 配置项 | 含义 |
+| --- | --- |
+| `enabled` | `true` 启用文件。改为 `false` 并重启后恢复当前环境原有模型，开发默认 `local` |
+| `base_url` | 北京公共地址为 `https://dashscope.aliyuncs.com/compatible-mode/v1`。使用 HTTPS，SDK 自动追加 `/chat/completions` |
+| `model` | 控制台中已获授权的模型 ID |
+| `api_key` | 只填模型服务密钥，省略 `Bearer` 前缀。平台服务令牌另行设置 |
+| `max_retries` | 首次验证建议为 `0`，避免重复请求 |
+
+### 验证与部署
+
+1. 确认 `GET /api/health` 返回 `provider=openai`。开发环境不主动探测供应商，此步骤只能确认配置已加载。
+2. 打开调试台，选择「首行提取」，输入两行 `Hello` 和 `World`。先用「HTTP JSON」运行一次，检查 `line` 为 `Hello`。再用「AG-UI 流式」运行一次，核对拼接结果和 `RUN_FINISHED`。遇到鉴权错误先停止调用。
+3. 容器使用[附加编排](../deploy/compose.openai.yaml)只读挂载当前环境的私有文件。从仓库根执行下方命令。文件缺失时启动失败。更换密钥后重新创建容器。
+
+```sh
+docker compose -f compose.yaml -f deploy/compose.openai.yaml up --build --force-recreate --wait --wait-timeout 100
+docker compose -f compose.yaml -f deploy/compose.openai.yaml down
+```
+
+基础编排 `compose.yaml` 默认不挂载该文件。运行 `platform` 或 `smoke` 前，确认目标是免令牌的本机 `local` 实例。不要把模型密钥写入前端、共享 YAML、命令行或示例文件。
+
 ## 调试与定位
 
 | 现象 | 排查步骤 |
 | --- | --- |
 | 页面显示未接入 | 先查 `GET /agents`。列表为空时检查后端导入、`AGENTS` 元组和运行端口。已有 ID 时检查前端同名目录、默认导出，重启 Vite 或重建页面 |
 | 无法连接或 404 | 先请求后端 `/api/health`，再请求 Vite 同路径。检查代理目标和自定义前缀。静态页面部署在 `/home/` |
-| 返回 401 | 区分平台服务令牌和 Azure 密钥。只在页面内存输入服务令牌。免令牌验收应另开本机开发实例 |
+| 平台返回 401 | 检查 `AGENT_API_KEY`。页面只输入服务令牌，免令牌验收另开本机开发实例 |
+| 供应商返回 401 或 `invalid_api_key` | 核对私有配置中的密钥、地域和[计费方案对应的基础地址](https://help.aliyun.com/zh/model-studio/base-url)。本例使用百炼北京按量付费接口。轮换后保存文件并重启服务，避免打印密钥或重复重试 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
 | 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按 `X-Correlation-ID` 查应用日志中的异常类型，再用合成数据核对模型、输出约束和超时。禁止在日志或仓库留下凭据、用户正文和模型原文 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
@@ -364,10 +396,10 @@ docker compose -p agent-check down
 
 **生产配置**
 
-1. 部署生产环境前先完成本地验收。生产环境使用 `SPRING_PROFILES_ACTIVE=prod`。参考 [prod.env.example](../backend/app/config/prod.env.example)，在部署环境提供 `MODEL_PROVIDER=azure`、`AZURE_OPENAI_ENDPOINT`（HTTPS）、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_OPENAI_API_VERSION`、`AZURE_OPENAI_API_KEY`，并设置独立的 `AGENT_API_KEY`（至少 32 个字符）。真实值只进入部署环境或受保护的本机配置。
-2. Compose 从 `backend/app/config/prod.env` 加载服务参数。使用直接运行的镜像时传入 `--env-file` 并显式设置 `SPRING_PROFILES_ACTIVE=prod`。不把密钥放入 Vite、镜像、源码包或命令历史。
-3. 生产启动会校验配置并探测 Azure 连接和鉴权，空项目也执行此策略。生产不开放接口文档。核对 `/api/health` 的 `profile`、`provider` 和 `auth_required`。未提供服务令牌访问 `/agents` 应返回 401，携带有效服务令牌才能读取清单。限本机离线环境的 `platform` 和 `smoke` 不用于生产。
-4. 确认部署的模型版本支持 [Azure 结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs)。启动探测只验证连接和鉴权。用获准的合成输入分别调用 JSON、原生表单及其流式模式、AG-UI，核对内容、完成事件和耗时。`backend/tests/test_azure.py` 使用模拟网络传输，实际部署仍需验证推理。
+1. 部署前先完成本地验收。部署环境选择 `SPRING_PROFILES_ACTIVE=prod`，按 [prod.env.example](../backend/app/config/prod.env.example) 配置独立的 `AGENT_API_KEY`（至少 32 个字符）。生产默认使用 Azure。选择 OpenAI 兼容接口时，在受保护的配置目录准备 `prod.openai.local.yml`，使用与开发环境独立的凭据。
+2. Compose 从 `backend/app/config/prod.env` 加载服务参数。OpenAI 兼容接口同时使用[只读挂载](#验证与部署)。直接运行镜像时，通过 `--env-file` 和 `--env SPRING_PROFILES_ACTIVE=prod` 配置服务，使用 `--mount` 将私有模型文件只读挂载到 `/app/app/config/prod.openai.local.yml`。不要把密钥放入 Vite、镜像、源码包或命令历史。
+3. 生产启动时探测模型列表，空项目也会执行。Azure 访问资源的 `/openai/models`，OpenAI 兼容服务需允许在基础地址下访问 `GET /models`。连接或鉴权失败会阻止启动。生产关闭接口文档。核对 `/api/health` 中的 `profile`、`provider` 和 `auth_required`，无服务令牌访问 `/agents` 应返回 401。
+4. 启动探测不会调用推理。选择支持 [Azure 结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs)或[兼容接口 JSON 输出](#接入-openai-兼容接口)的模型，再用获准的合成输入分别调用 JSON、原生表单及其流式模式、AG-UI，核对内容、完成事件和耗时。
 
 **离线镜像**
 

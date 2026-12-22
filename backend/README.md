@@ -20,7 +20,8 @@ uv run --locked python -m app.main
 | [app/agents/factory.py](app/agents/factory.py) | 定义 `AgentSpec`，加载提示词并创建普通或流式实例 |
 | [app/agents/runner.py](app/agents/runner.py) | JSON 与原生表单的输出校验、原生流式事件、耗时和 Token 日志 |
 | [app/agents/streaming.py](app/agents/streaming.py) | AG-UI 保留分片，校验完成事件及最终输出，隐藏供应商异常 |
-| [app/models.py](app/models.py) | 本地模型适配基类、Azure OpenAI 客户端与结构化输出适配 |
+| [app/models.py](app/models.py) | 离线模型基类、Azure OpenAI 和 OpenAI 兼容客户端、输出模式选择 |
+| [app/config/](app/config/) | 服务配置样例与[模型文件模板](app/config/openai.example.yml)。本机私有文件不进入源码包或镜像 |
 | [app/core/](app/core/) | 环境选择、配置、服务令牌、关联 ID 和请求日志 |
 
 空项目由 FastAPI 提供 `/api/health`、`/health` 和 `/agents`，未开启鉴权时列表返回 `[]`。Agno 2.5.5 要求 AgentOS 至少有一个运行组件或数据库，注册后才创建 AgentOS。开发和测试环境提供 `/docs`、`/openapi.json`。如已有 `frontend/dist/index.html`，后端也能提供 `/home/`。镜像中页面由 Nginx 提供。
@@ -29,7 +30,7 @@ uv run --locked python -m app.main
 
 在 `app/agents/<id>/` 内维护独立业务。小型 Agent 可以仅包含 `__init__.py`、`agent.py` 和 `prompt.md`。输入输出、模型实现和规则变复杂时在同包拆分。共享配置从 [app/resources/](app/resources/) 读取。
 
-业务包使用 [factory.py](app/agents/factory.py) 中的 `build_structured_agent` 构建实例。用 `AgentSpec` 绑定工厂、本地模型和请求类型，将导出的常量加入 [registry.py](app/agents/registry.py) 的 `AGENTS`。注册表是装配入口，业务包不反向导入注册表。`build_model(settings, local_type)` 对两种模型提供方都要求显式提供离线模型类型。完整代码见[操作手册](../documents/Agent开发操作手册.md)。
+业务包使用 [factory.py](app/agents/factory.py) 中的 `build_structured_agent` 构建实例。用 `AgentSpec` 绑定工厂、本地模型和请求类型，将导出的常量加入 [registry.py](app/agents/registry.py) 的 `AGENTS`。注册表是装配入口，业务包不反向导入注册表。`build_model(settings, local_type)` 始终要求显式提供离线模型类型。完整代码见[操作手册](../documents/Agent开发操作手册.md)。
 
 | 调用方式 | 默认路径 | 输入 |
 | --- | --- | --- |
@@ -54,7 +55,9 @@ uv run --locked python -m app.main
 
 Azure 适配器保留严格对象结构，将长度、数值范围、正则等约束留给本地 Pydantic 校验。字段名、嵌套对象和引用保持不变。选择支持[结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs#unsupported-type-specific-keywords)的部署，按[生产验收步骤](../documents/Agent开发操作手册.md#生产配置与离线交付)实测模型。
 
-发生错误时用响应头 `X-Correlation-ID` 对照应用日志中的 `correlation_id`。Agno 的日志只保留级别、调用位置和关联 ID。模型错误由应用记录 Agent ID 与异常类型。回归用例见 [HTTP](tests/test_http.py)、[注册表](tests/test_registry.py) 和 [Azure 模拟](tests/test_azure.py)。
+OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，使用 Bearer 鉴权和 `response_format.type=json_object`。Agno 在系统消息中添加输出字段说明。普通响应和流式最终结果均由 Pydantic 校验。配置与调试见[接入步骤](../documents/Agent开发操作手册.md#接入-openai-兼容接口)。
+
+发生错误时用响应头 `X-Correlation-ID` 对照应用日志中的 `correlation_id`。Agno 的日志只保留级别、调用位置和关联 ID。模型错误由应用记录 Agent ID 与异常类型。公共工厂关闭 OpenAI SDK 的调试日志，避免记录请求正文。回归用例见 [HTTP](tests/test_http.py)、[注册表](tests/test_registry.py)、[Azure 模拟](tests/test_azure.py)和[兼容接口模拟](tests/test_openai.py)。
 
 ## 测试分包
 

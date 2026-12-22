@@ -17,18 +17,24 @@ from .core.config import APP_DIR, Settings
 from .core.observability import RequestMiddleware
 
 
-async def check_azure(settings: Settings) -> None:
+async def check_model_access(settings: Settings) -> None:
     """生产启动时验证资源连通性和鉴权，不发送推理请求。"""
+    if settings.model_provider == "openai":
+        url = f"{str(settings.openai_base_url).rstrip('/')}/models"
+        headers = {"Authorization": f"Bearer {settings.openai_api_key.get_secret_value()}"}
+        params = None
+    else:
+        url = f"{str(settings.azure_endpoint).rstrip('/')}/openai/models"
+        headers = {"api-key": settings.azure_api_key.get_secret_value()}
+        params = {"api-version": settings.azure_api_version}
     async with httpx.AsyncClient(timeout=10) as client:
         try:
-            response = await client.get(
-                f"{str(settings.azure_endpoint).rstrip('/')}/openai/models",
-                params={"api-version": settings.azure_api_version},
-                headers={"api-key": settings.azure_api_key.get_secret_value()},
-            )
+            response = await client.get(url, params=params, headers=headers)
             response.raise_for_status()
         except httpx.HTTPError:
-            raise RuntimeError("Azure OpenAI 连通性检查失败，请核对网络、资源和权限") from None
+            raise RuntimeError(
+                f"{settings.model_provider} 连通性检查失败，请核对网络、资源和权限"
+            ) from None
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -37,7 +43,7 @@ def create_app(settings: Settings) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         if settings.profile == "prod":
-            await check_azure(settings)
+            await check_model_access(settings)
         yield
 
     docs = settings.profile != "prod"

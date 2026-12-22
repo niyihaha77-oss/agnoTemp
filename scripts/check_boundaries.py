@@ -18,6 +18,7 @@ PROFILE_FILES = {
     "backend/app/resources/application-test.yml",
     "backend/app/config/test.env",
     "backend/app/config/test.env.example",
+    "backend/app/config/test.openai.local.yml",
 }
 SKIP = {
     ".git",

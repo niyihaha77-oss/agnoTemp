@@ -41,6 +41,13 @@ async function setup() {
 }
 
 describe('Agent 调试台', () => {
+  it('将兼容接口标识为 OpenAI 兼容', async () => {
+    request.mockResolvedValueOnce(Response.json({ ...health, provider: 'openai' }))
+    await setup()
+    expect(screen.getByText('开发环境 · OpenAI 兼容')).toBeTruthy()
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
   it('空项目只检查服务状态并提示接入，不发起运行请求', async () => {
     agents.length = 0
     request.mockResolvedValueOnce(Response.json(health))

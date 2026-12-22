@@ -86,7 +86,7 @@ npm run dev
 | 模块 | 技术与约束 | 入口 |
 | --- | --- | --- |
 | 服务 | Python 3.13、Agno 2.5.5、AgentOS、FastAPI、Pydantic 2、uv | [backend/app/main.py](backend/app/main.py) |
-| Agent | 公共工厂与独立业务入口、Markdown 提示词、结构化输出、本地模型与 Azure OpenAI | [后端注册表](backend/app/agents/registry.py) · [前端业务包发现](frontend/src/features/agents.ts) |
+| Agent | 公共工厂与独立业务入口、Markdown 提示词、结构化输出、本地模型、Azure OpenAI 和 OpenAI 兼容接口 | [后端注册表](backend/app/agents/registry.py) · [前端业务包发现](frontend/src/features/agents.ts) |
 | 页面 | React 19、TypeScript 5.9 严格模式、Ant Design 6、Vite 7、Zod 4 | [frontend/src/main.tsx](frontend/src/main.tsx) |
 | Node.js | `^22.22.2` 或 `^24.15.0`，使用 npm 和 `package-lock.json` 锁定依赖 | [frontend/package.json](frontend/package.json) |
 | 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest、jsdom 和 Playwright | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
@@ -103,7 +103,7 @@ agnoTemp/
 │   ├── src/            调试台、Agent 发现与 API 客户端
 │   └── tests/          前端测试
 ├── tests/              跨端联调、打包、脚手架与测试隔离检查
-├── deploy/             Nginx 配置与容器启动入口
+├── deploy/             Nginx、容器启动入口和可选的模型配置挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
 ├── documents/          开发操作手册与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
@@ -134,16 +134,24 @@ agnoTemp/
 2. 环境配置 `backend/app/resources/application-<环境>.yml`
 3. 本地配置 `backend/app/config/<环境>.env`
 4. 进程环境变量
+5. 已启用的私有模型文件 `backend/app/config/<环境>.openai.local.yml`，整体选择 OpenAI 兼容接口
 
 | 环境 | 默认模型 | 文件与行为 |
 | --- | --- | --- |
 | `dev` | `local` | [开发样例](backend/app/config/dev.env.example)，可直接启动 |
 | `test` | `local` | [测试样例](backend/app/config/test.env.example)，无模型重试。pytest 使用隔离配置 |
-| `prod` | `azure` | [生产样例](backend/app/config/prod.env.example)，需要服务令牌，关闭文档，启动时探测 Azure 连接与权限 |
+| `prod` | `azure` | [生产样例](backend/app/config/prod.env.example)，也可选择 `openai`。需要服务令牌，关闭文档，启动时探测模型服务 |
 
 `AGENT_HOST`、`AGENT_PORT` 调整本机监听。容器内后端固定为 `127.0.0.1:7777`，Nginx 监听 80，宿主端口由 `AGENT_HTTP_PORT` 决定。前端开发用的 `API_PROXY_TARGET` 只写在 [frontend/.env.example](frontend/.env.example) 的本地副本。任何令牌都不能写入浏览器构建变量。
 
-Azure 需要 `AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_OPENAI_API_VERSION`、`AZURE_OPENAI_API_KEY`。服务令牌 `AGENT_API_KEY` 与 Azure 密钥分开，生产要求至少 32 个字符。部署细节见[操作手册](documents/Agent开发操作手册.md)。
+默认开发环境使用 `local`，无需密钥。注册 Agent 后可选择云模型。
+
+| 提供方 | 后端配置 |
+| --- | --- |
+| `openai` · OpenAI 兼容 Chat Completions | 将[配置样例](backend/app/config/openai.example.yml)复制为同目录的 `dev.openai.local.yml`，核对 `base_url`、`model`，填写 `api_key`，重启后端。无需设置模型环境变量。参见[百炼接入与容器挂载](documents/Agent开发操作手册.md#接入-openai-兼容接口) |
+| `azure` · Azure OpenAI | 在对应环境的 `.env` 中设置 `MODEL_PROVIDER=azure`、`AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_OPENAI_API_VERSION`、`AZURE_OPENAI_API_KEY` |
+
+模型密钥仅由后端读取。服务令牌 `AGENT_API_KEY` 单独设置，生产要求至少 32 个字符。部署细节见[操作手册](documents/Agent开发操作手册.md#生产配置与离线交付)。
 
 ## 4. 接口契约
 
@@ -180,6 +188,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | --- | --- | --- |
 | `backend/app/agents/<id>/prompt.md` | Agent 指令 | 与业务包同路径复制到镜像 |
 | [backend/app/resources/](backend/README.md) | 非敏感 JSON、YAML 规则和字典 | 保留在 `/app/app/resources/` |
+| [openai.example.yml](backend/app/config/openai.example.yml) | 只随源码提供空密钥样例 | 私有模型配置通过[可选编排](deploy/compose.openai.yaml)只读挂载，镜像内不含配置文件 |
 | [frontend/src/](frontend/README.md#业务资源) | 业务代码导入的 JSON、图片和字体 | 由 Vite 打入页面或生成资源文件 |
 | `frontend/public/`（按需创建） | 可公开访问的静态资源 | 按相对路径发布到 `/home/` |
 | [三处测试目录](tests/README.md#测试数据交付) | 合成的测试数据与夹具 | 不进入构建上下文和运行镜像 |

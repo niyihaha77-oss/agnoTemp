@@ -65,6 +65,9 @@ LOCAL_ONLY = (
     "backend/build/lib/app.py",
     "backend/dist/package.whl",
     "backend/htmlcov/index.html",
+    "backend/app/config/dev.openai.local.yml",
+    "backend/app/config/test.openai.local.yml",
+    "backend/app/config/prod.openai.local.yml",
     "backend/app/resources/.private.json",
     "backend/app/resources/.cache/data.yaml",
     "backend/app/resources/knowledge/rules.local.yml",
@@ -258,6 +261,7 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/config/dev.env.example",
                 "backend/app/config/test.env.example",
                 "backend/app/config/prod.env.example",
+                "backend/app/config/openai.example.yml",
                 "frontend/.env.example",
                 "documents/README.md",
                 "backend/app/agents/runner.py",
@@ -313,6 +317,11 @@ class TemplateTest(unittest.TestCase):
             git("init", "--quiet")
             for name in (".gitignore", ".gitattributes"):
                 shutil.copy(ROOT / name, root)
+            private = root / "backend/app/config/dev.openai.local.yml"
+            private.parent.mkdir(parents=True, exist_ok=True)
+            private.write_text("api_key: synthetic-only\n", encoding="utf-8")
+            example = private.with_name("openai.example.yml")
+            shutil.copy(ROOT / "backend/app/config/openai.example.yml", example)
             for name in (*RESOURCES, *TEST_DATA):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -324,6 +333,8 @@ class TemplateTest(unittest.TestCase):
             git("diff", "--cached", "--check")
             tree = git("write-tree").decode().strip()
             with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", tree))) as archive:
+                self.assertNotIn(private.relative_to(root).as_posix(), archive.namelist())
+                self.assertIn(b'api_key: ""', archive.read(example.relative_to(root).as_posix()))
                 for name in (*RESOURCES, *TEST_DATA):
                     with self.subTest(path=name):
                         self.assertEqual(archive.read(name), (root / name).read_bytes())
@@ -398,9 +409,11 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/resources/agent_id.json",
                 "backend/app/api.py",
                 "backend/app/config/prod.env.example",
+                "backend/app/config/openai.example.yml",
                 "frontend/src/features/agents.ts",
                 "frontend/.env.example",
                 "deploy/entrypoint.sh",
+                "deploy/compose.openai.yaml",
                 "build_.sh",
                 "scripts/docker_archive.py",
                 "scripts/check_boundaries.py",

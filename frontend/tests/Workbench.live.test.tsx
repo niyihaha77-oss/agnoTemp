@@ -11,7 +11,7 @@ import { casesFor } from './previewCases'
 const port = process.env.AGENT_TEST_PORT
 afterEach(cleanup)
 
-// 仅在显式指定本机端口时联调，不向 Azure 或需凭据的服务发送样本。
+// 仅在显式指定本机端口时联调，只向免令牌的 local 服务发送样本。
 async function openWorkbench() {
   const base = await localService(port)
   const http = fetch

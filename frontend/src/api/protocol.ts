@@ -3,7 +3,7 @@ import { z } from 'zod'
 export const healthSchema = z.object({
   status: z.literal('ok'),
   profile: z.enum(['dev', 'test', 'prod']),
-  provider: z.enum(['local', 'azure']),
+  provider: z.enum(['local', 'azure', 'openai']),
   auth_required: z.boolean(),
 })
 

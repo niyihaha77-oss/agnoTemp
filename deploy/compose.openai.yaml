@@ -1,0 +1,10 @@
+# 在基础编排上只读挂载当前环境的模型文件。文件缺失时停止启动。
+services:
+  agent:
+    volumes:
+      - type: bind
+        source: ./backend/app/config/${SPRING_PROFILES_ACTIVE-dev}.openai.local.yml
+        target: /app/app/config/${SPRING_PROFILES_ACTIVE-dev}.openai.local.yml
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,4 +1,4 @@
-"""按配置创建 Azure 模型或业务包提供的离线模型。"""
+"""按配置创建离线模型、Azure OpenAI 或兼容 Chat Completions 的模型。"""
 
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from agno.models.azure import AzureOpenAI
 from agno.models.base import Model
 from agno.models.message import Message
+from agno.models.openai import OpenAILike
 from agno.models.response import ModelResponse
 from pydantic import BaseModel
 
@@ -78,6 +79,21 @@ class LocalModel(Model):
 def build_model(settings: Settings, local_type: type[LocalModel]) -> Model:
     if settings.model_provider == "local":
         return local_type()
+    client_params = {
+        "timeout": settings.model_timeout_seconds,
+        "max_retries": settings.model_max_retries,
+    }
+    if settings.model_provider == "openai":
+        return OpenAILike(
+            id=settings.openai_model,
+            base_url=str(settings.openai_base_url),
+            api_key=settings.openai_api_key.get_secret_value(),
+            # 兼容模型未必支持严格 Schema。Agno 将字段说明加入系统消息并请求 JSON 对象。
+            supports_native_structured_outputs=False,
+            temperature=settings.temperature,
+            max_tokens=settings.max_tokens,
+            client_params=client_params,
+        )
     return StructuredAzureOpenAI(
         id=settings.azure_deployment,
         strict_output=True,
@@ -87,8 +103,5 @@ def build_model(settings: Settings, local_type: type[LocalModel]) -> Model:
         api_key=settings.azure_api_key.get_secret_value(),
         temperature=settings.temperature,
         max_tokens=settings.max_tokens,
-        client_params={
-            "timeout": settings.model_timeout_seconds,
-            "max_retries": settings.model_max_retries,
-        },
+        client_params=client_params,
     )

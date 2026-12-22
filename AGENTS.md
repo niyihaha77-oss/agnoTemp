@@ -25,7 +25,8 @@
 - 模板默认不预置业务代码、示例包或验收数据。开发案例仅写入[操作手册](documents/Agent开发操作手册.md)，按手册在临时副本验证。通用协议探针只放在测试目录。
 - 新增 Agent 时在 `backend/app/agents/<id>/` 定义工厂、本地模型、提示词和输出契约，用 `AgentSpec` 绑定工厂、模型与请求类型，再加入[后端注册表](backend/app/agents/registry.py)。前端按 `features/<id>/index.tsx` 的默认导出自动发现。补齐[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)，React 联调自动运行新 Agent 的首条页面样例。服务端、调试台和样例的 ID 集合必须一致。测试临时 ID 应避开已注册的业务名称和路由。
 - 自定义接口使用同源固定路径，同步[开发代理](frontend/README.md#自定义接口代理)。核对原生表单，并分别经 Vite 和部署页面验证 HTTP JSON 与 AG-UI。
-- 禁止提交真实 `.env`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只编辑示例配置。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
+- 禁止提交真实 `.env`、`*.openai.local.yml`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只提交空密钥示例。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
+- 模型提供方变更需同步后端配置与模型适配、生产启动探测、前端健康契约及调试台显示。平台自动验收仅使用免令牌的 `local` 实例。云模型实测按[操作手册](documents/Agent开发操作手册.md#接入-openai-兼容接口)独立进行。
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
 - 独立服务名从生成命令的短名派生。正式维护前按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)将完整副本迁出原工作区。变更包名、AgentOS ID 或构建脚本时，核对两端锁文件、镜像标签、归档名和交付命令，验证副本能再次生成服务。按[新业务开发清单](documents/Agent开发操作手册.md#新业务-agent-开发检查清单)核对资源与业务 ID。

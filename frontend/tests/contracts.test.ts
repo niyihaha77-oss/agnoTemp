@@ -1,8 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { requestBody } from '../src/api/protocol'
+import { healthSchema, requestBody } from '../src/api/protocol'
 import { probe } from './probe'
 
 describe('前后端约定', () => {
+  it('识别已支持的模型提供方，拒绝未知值', () => {
+    const health = { status: 'ok', profile: 'dev', auth_required: false }
+    for (const provider of ['local', 'azure', 'openai']) {
+      expect(healthSchema.parse({ ...health, provider }).provider).toBe(provider)
+    }
+    expect(healthSchema.safeParse({ ...health, provider: 'unknown' }).success).toBe(false)
+  })
+
   it('生成不同的 JSON 和 AG-UI 请求', () => {
     expect(requestBody('json', '中文输入', '001')).toEqual({ text: '中文输入' })
     expect(requestBody('stream', '中文输入', '001')).toEqual({
