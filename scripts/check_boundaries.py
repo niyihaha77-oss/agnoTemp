@@ -69,11 +69,6 @@ def is_test_root(name: str) -> bool:
     return project_path(name).startswith(TEST_ROOTS)
 
 
-def is_exercise_patch(name: str) -> bool:
-    parts = PurePosixPath(project_path(name)).parts
-    return len(parts) == 3 and parts[0] == "examples" and parts[2] == "01-tests.patch"
-
-
 def candidate(name: str) -> bool:
     if is_test_root(name):
         return False
@@ -82,7 +77,6 @@ def candidate(name: str) -> bool:
         path.suffix.lower() in CODE | {".sh", ".ps1"}
         or path.name.lower() == "pyproject.toml"
         or path.match("tsconfig*.json")
-        or is_exercise_patch(name)
         or misplaced(name)
     )
 
@@ -124,7 +118,7 @@ def python_reason(text: str) -> str | None:
 
 def misplaced(name: str) -> bool:
     path = PurePosixPath(project_path(name).lower())
-    if path.as_posix() in PROFILE_FILES or is_exercise_patch(name):
+    if path.as_posix() in PROFILE_FILES:
         return False
     return (
         bool(TEST_DIRS.intersection(path.parts[:-1]))
@@ -134,69 +128,9 @@ def misplaced(name: str) -> bool:
     )
 
 
-def exercise_problem(name: str, text: str, *, partial: bool = False) -> str | None:
-    """练习只接受标准 Git 补丁。写入前的局部编辑只有文件头，完整文件还要核对 Git 的解析。"""
-    problem = f"{name} · 练习测试补丁的路径必须在三处测试目录中"
-    paths = []
-    sections = targets = 0
-    for line in text.splitlines():
-        if line.startswith("diff "):
-            pair = re.fullmatch(r"diff --git a/(\S+) b/(\S+)", line)
-            if not pair:
-                return f"{name} · 无法识别练习补丁的文件头"
-            sections += 1
-            paths.extend(pair.groups())
-        elif line.startswith(("--- ", "+++ ")):
-            path = line[4:]
-            targets += line.startswith("+++ ")
-            if path == "/dev/null":
-                continue
-            if not path.startswith("a/" if line.startswith("--- ") else "b/"):
-                return f"{problem} · {path}"
-            paths.append(path[2:])
-        elif line.startswith(("rename ", "copy ")):
-            transfer = re.fullmatch(r"(?:rename|copy) (from|to) (\S+)", line)
-            if not transfer:
-                return f"{name} · 无法识别练习补丁的移动或复制路径"
-            targets += transfer[1] == "to"
-            paths.append(transfer[2])
-
-    if partial:
-        if not sections or targets < sections:
-            return f"{name} · 缺少练习补丁目标"
-    else:
-        # --numstat 只解析，不应用。显式指定仓库，避免嵌套服务被上层仓库过滤。
-        try:
-            result = subprocess.run(
-                ["git", "--git-dir=.git", "apply", "--numstat", "-z", "-"],
-                cwd=ROOT,
-                input=text.encode("utf-8"),
-                capture_output=True,
-                timeout=10,
-            )
-            records = result.stdout.decode("utf-8").split("\0")[:-1]
-        except (OSError, UnicodeError, subprocess.TimeoutExpired):
-            return f"{name} · 无法用 Git 读取练习补丁，请检查 Git 和文件编码"
-        if result.returncode or not sections or len(records) != sections:
-            return f"{name} · 无法完整识别练习补丁的所有目标"
-        paths.extend(record.split("\t", 2)[-1] for record in records)
-
-    for path in paths:
-        if (
-            not path.startswith(TEST_ROOTS)
-            or "\\" in path
-            or ":" in path
-            or any(not part or part.endswith((".", " ")) for part in path.split("/"))
-        ):
-            return f"{problem} · {path}"
-    return None
-
-
 def violation(name: str, text: str) -> str | None:
     if not candidate(name):
         return None
-    if is_exercise_patch(name):
-        return exercise_problem(name, text)
     if misplaced(name):
         return f"{name} · 测试文件或测试目录位置错误"
     path = PurePosixPath(project_path(name).lower())
@@ -274,8 +208,15 @@ def staged(root: Path):
     def git(*args):
         return subprocess.check_output(["git", *args], cwd=root)
 
+    # 保留重命名的相似度检测，复制时也考虑未修改的来源文件。
     changed = git(
-        "diff", "--cached", "--name-status", "--find-renames", "--diff-filter=ACMRT", "-z"
+        "diff",
+        "--cached",
+        "--name-status",
+        "--find-copies",
+        "--find-copies-harder",
+        "--diff-filter=ACMRT",
+        "-z",
     )
     fields = iter(changed.decode("utf-8").split("\0"))
     for status in fields:

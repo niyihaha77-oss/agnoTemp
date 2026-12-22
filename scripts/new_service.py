@@ -162,12 +162,19 @@ def service_guide(path: str, text: str, release: dict[str, str], name: str) -> s
     """生成服务自己的交付命令，保留其余文档原文。"""
     for original, target in release.items():
         text = text.replace(original, target)
+    if path == "documents/Agent开发操作手册.md":
+        text = re.sub(
+            r"(?m)^git archive --format=zip --prefix=\S+/ -o dist/\S+\.zip HEAD$",
+            f"git archive --format=zip --prefix={name}/ -o dist/{name}.zip HEAD",
+            text,
+        )
     if path == "README.md":
         start = text.index("### 获取源码\n")
         end = text.index("<details>\n", start)
         setup = f"""### 获取源码
 
 从 `services/{name}/` 生成的副本包含完整源码。仅试运行时可直接启动 Docker。
+使用[源码开发包](documents/Agent开发操作手册.md#源码开发包)时，核对 `dist/{name}.zip` 的 SHA-256，解压后进入 `{name}/`。
 独立开发请从[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)第 2 步迁出整个目录，保留隐藏文件。
 已迁出时从第 3 步建库。已有独立仓库时直接克隆团队提供的地址，跳过迁出和建库。
 

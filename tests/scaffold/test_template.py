@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -112,6 +113,20 @@ def copy_template(tmp: str) -> Path:
 
 
 class TemplateTest(unittest.TestCase):
+    def test_documented_zip_matches_project_folder_and_readme(self):
+        manual = (ROOT / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        command = re.findall(
+            r"^git archive --format=zip --prefix=([\w-]+)/ -o dist/([\w-]+\.zip) HEAD$",
+            manual,
+            re.M,
+        )
+        self.assertEqual(len(command), 1)
+        folder, archive = command[0]
+        self.assertIn(f"`dist/{archive}`", readme)
+        self.assertIn(f"`{folder}/`", readme)
+        self.assertIn(f"\n{folder}/\n", readme)
+
     def test_bad_slug(self):
         for value in ("", "Team", "../outside", "a--b", "x" * 41):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -141,6 +156,8 @@ class TemplateTest(unittest.TestCase):
                 self.assertIn(f"# {name}\n", readme)
                 self.assertIn(f"\n{name}/\n", readme)
                 self.assertIn(f"`services/{name}/`", readme)
+                self.assertIn(f"`dist/{name}.zip`", readme)
+                self.assertIn(f"`{name}/`", readme)
                 self.assertIn("documents/Agent开发操作手册.md#独立服务初始化", readme)
                 self.assertIn("git init -b main", readme)
                 self.assertIn(
@@ -151,6 +168,9 @@ class TemplateTest(unittest.TestCase):
                 guide = (service / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
                 self.assertIn("## 独立服务初始化", guide)
                 self.assertIn("git remote add origin", guide)
+                self.assertIn(
+                    f"git archive --format=zip --prefix={name}/ -o dist/{name}.zip HEAD", guide
+                )
                 self.assertNotIn('id="zhonghang-starter"', guide)
                 self.assertFalse((service / "examples").exists())
                 root = service
@@ -429,6 +449,7 @@ class TemplateTest(unittest.TestCase):
                 "tests/governance/test_boundaries.py",
                 "tests/scaffold/test_template.py",
                 "tests/scaffold/test_environment.py",
+                "tests/scaffold/test_handbook.py",
                 "backend/tests/conftest.py",
                 "backend/tests/test_registry.py",
                 "backend/tests/pytest.ini",

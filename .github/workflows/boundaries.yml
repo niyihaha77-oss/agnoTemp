@@ -1,4 +1,4 @@
-name: Test boundaries
+name: Scaffold checks
 
 on:
   pull_request:
@@ -23,3 +23,31 @@ jobs:
         run: python -X utf8 scripts/check_boundaries.py --no-dialog
       - name: Verify the boundary checks
         run: python -X utf8 -m tests check tests.governance.test_boundaries
+      - name: Check the documented source archive
+        run: python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
+
+  starter:
+    needs: boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      AGNO_TELEMETRY: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: backend/.python-version
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.11.25"
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: frontend/.nvmrc
+          package-manager-cache: false
+      - name: Start the empty app and verify Agent registration
+        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream
+      - name: Test and build the example from the handbook
+        run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

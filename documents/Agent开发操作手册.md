@@ -465,9 +465,18 @@ docker run --rm --name agent-file-check --env-file backend/app/config/dev.env --
 
 接收端先验证归档与可信摘要。若已有同名镜像，先保留旧镜像 ID 或另打标签。确认可更新标签后使用 `docker load -i dist/agno-starter.tar`。本地离线验收可用 `docker run --rm --name agent-check-local -p 127.0.0.1:18777:80 agno-starter:latest`，另开终端执行部署页面验收，完成后运行 `docker stop agent-check-local`。使用不同的容器名和端口避免占用现有服务。
 
-**源码开发包**
+### 源码开发包
 
-只从已通过验收的 Git 提交生成源码 ZIP。先用 `git status --short --untracked-files=all` 检查新增业务文件、提示词和三处测试目录。只暂存预期的源码与文档，运行 `git diff --cached --check` 和 `git diff --cached --stat` 后按团队流程提交。用 `git archive --format=zip --prefix=project/ -o project.zip HEAD` 导出。校验 SHA-256，解压到新目录并复验启动。源码 ZIP 与镜像 TAR 分开交付。
+只从已通过验收的 Git 提交生成源码 ZIP。先用 `git status --short --untracked-files=all` 检查新增业务文件、提示词和三处测试目录。只暂存预期的源码与文档，运行 `git diff --cached --check` 和 `git diff --cached --stat` 后按团队流程提交。
+
+确认 `HEAD` 是验收过的提交。从仓库根执行下列命令，先备份需要保留的同名文件。
+
+```sh
+uv run --python 3.13 python -c "from pathlib import Path; Path('dist').mkdir(exist_ok=True)"
+git archive --format=zip --prefix=agnoTemp/ -o dist/zhonghang-agno-starter.zip HEAD
+```
+
+使用 PowerShell 的 `Get-FileHash -Algorithm SHA256` 或 Linux 的 `sha256sum` 计算摘要，在 ZIP 旁保存同名 `.zip.sha256` 文件，内容为小写摘要、两个空格和 ZIP 文件名。接收方核对摘要，解压到空目录，进入 `--prefix` 指定的唯一顶层目录，按[获取源码](../README.md#获取源码)复验启动。源码 ZIP 与镜像 TAR 分开交付。
 
 ## 独立服务初始化
 

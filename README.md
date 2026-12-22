@@ -13,7 +13,7 @@ git clone --branch main https://github.com/zhouyuanxinand/agnoTemp.git
 cd agnoTemp
 ```
 
-使用 ZIP 开发包时，先核对配套的 SHA-256，解压后进入 `agnoTemp/` 即可启动。ZIP 不含 Git 历史，需要版本管理时先按下方步骤建立本地仓库。
+[源码开发包](documents/Agent开发操作手册.md#源码开发包)为 `dist/zhonghang-agno-starter.zip`。核对同名 `.zip.sha256` 文件后解压，进入 `agnoTemp/` 即可启动。ZIP 不含 Git 历史，需要版本管理时先按下方步骤建立本地仓库。
 
 <details>
 <summary>从源码目录建立独立 Git 仓库（已克隆项目跳过）</summary>
@@ -108,7 +108,7 @@ agnoTemp/
 ├── documents/          开发操作手册与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
-├── .github/workflows/  推送与合并请求的测试边界检查
+├── .github/workflows/  测试边界、开发包命名、启动、注册和手册示例回归
 ├── AGENTS.md           跨端协作规范
 ├── README.md           技术规范与启动说明
 ├── Dockerfile          镜像构建

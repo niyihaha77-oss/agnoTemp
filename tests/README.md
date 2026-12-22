@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 平台验收 | [integration/](integration/) | 注册清单与样例一一对应、HTTP 与 AG-UI 内容一致、部署页面和静态资源 |
 | 镜像交付 | [packaging/](packaging/) | 构建中止、保留旧包、legacy 目录、逐层校验、损坏归档 |
-| 开发环境与服务模板 | [scaffold/](scaffold/) | 工具版本与失败提示、Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
+| 开发环境与服务模板 | [scaffold/](scaffold/) | 手册示例、工具版本与失败提示、Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
 | 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
 | 后端 | [backend/tests/](../backend/tests/) | pytest 用例、服务夹具、模型模拟、HTTP 和页面集成 |
 | 前端 | [frontend/tests/](../frontend/tests/) | Vitest 配置、测试类型、DOM 模拟、SSE、契约、React 交互与浏览器验收 |
@@ -36,14 +36,19 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 ### 本地复现 GitHub Actions
 
-[Test boundaries](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。工作流使用 Ubuntu 和 Python 3.13，依次执行下面两条命令。要在本地复现，先确认 `git` 可用、`python --version` 为 3.13，再从项目根目录执行。
+[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目启动、Agent 注册和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv 和 Node.js 22。准备好 Git 和这些工具后，从项目根目录执行以下命令。
 
 ```sh
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
+python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
+uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream
+uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
-第一条无交互检查工作区的测试位置和导入关系，第二条运行边界规则、单次确认和写入检查的回归用例。两条命令都应以 0 退出。使用 uv 选择解释器时，可在每条命令的 `python` 前加 `uv run --python 3.13`。本地 `git hook run pre-commit` 只检查暂存区。
+前三条命令只需 Python 标准库。若本机的 `python` 不是 3.13，可在这三条命令前加 `uv run --python 3.13`。本地 `git hook run pre-commit` 仅检查暂存区。
+
+后两条命令使用后端锁定依赖。手册回归在临时源码副本中提取示例，执行后端接口测试、前端 `npm ci`、类型检查、契约测试和构建。首次运行需下载依赖。测试使用 `local` 模型，不复制本机私有配置，不执行手册中的 shell 代码。
 
 ### 本机平台验收
 
@@ -74,19 +79,15 @@ python -X utf8 -m tests check tests.governance.test_boundaries
 
 ## 越界确认
 
-如果团队另行维护 `examples/<主题>/01-tests.patch`，使用带 `diff --git a/… b/…` 文件头的 Git 补丁。新增、修改、删除、重命名和复制均限于三处测试目录。即使文件内容未变，也要核对移动和复制的来源与目标。路径使用正斜线，避免空格和需要 Git 转义的名称。
-
-写入前检查会合并局部编辑涉及的新旧路径。Codex 钩子识别直接指定测试补丁路径的 `git apply` 命令。使用默认路径参数，改写目标目录时需重新确认。工作区和暂存区检查使用 `git apply --numstat -z` 只读解析完整补丁，不会应用变更。Git 不可用、文件头不完整或路径无法识别时按越界处理。
-
-1. **写入前**，团队成员和 Harness 先确认目的目录。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
+1. **写入前**，团队成员和 Harness 先确认目的目录。移动或复制时同时确认来源和目标。应用外部补丁前需人工审阅全部路径和内容，无法完整识别时按越界处理。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
 2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `npm run dev`、`npm test`、`npm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run --python 3.13 python scripts/check_boundaries.py`。
-3. **提交前**，Git 钩子读取暂存区的文件和重命名来源。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
+3. **提交前**，Git 钩子读取暂存区的文件，检查 Git 识别出的重命名和复制的来源与目标。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
 
 交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。
 
 ### 新克隆启用保护
 
-Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 设为必需检查。
+Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 和 `starter` 设为必需检查。
 
 先审阅 [Git 钩子](../.githooks/pre-commit)、[Codex 钩子定义](../.codex/hooks.json)、[写入检查](../scripts/codex_boundary.py)和[边界检查](../scripts/check_boundaries.py)。确认 uv 可用，检查机器上是否已有 Git 钩子配置和本地 `.git/hooks/pre-commit`。
 
@@ -109,4 +110,4 @@ uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
 
 写入检查识别 `apply_patch` 和部分直接指定目标路径的 shell 写入或移动。静态检查识别测试文件名、目录、Python 测试类与函数、常用测试框架导入、前端用例与模拟调用。它无法拦截所有外部编辑器、动态拼接路径或任意脚本，也无法判定每段普通业务代码的用途。优先使用可审阅补丁，在执行和提交时再次检查。
 
-后端 [pytest 配置](../backend/tests/pytest.ini)和 [coverage 配置](../backend/tests/.coveragerc)放在 `backend/tests/`。边界检查会识别正式 `pyproject.toml` 中的相关配置节，开发依赖组可正常声明工具包。测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。外部练习补丁 `examples/<主题>/01-tests.patch` 按实际目标路径检查。没有测试标识的普通数据文件需要人工复核用途。
+后端 [pytest 配置](../backend/tests/pytest.ini)和 [coverage 配置](../backend/tests/.coveragerc)放在 `backend/tests/`。边界检查会识别正式 `pyproject.toml` 中的相关配置节，开发依赖组可正常声明工具包。测试数据也按名称检查，包括 `sample.test.json`、`fixture.json`、`report.mock.csv` 等。`application-test.yml` 和 `config/test.env` 及其样例属于后端运行环境。没有测试标识的普通数据文件需要人工复核用途。

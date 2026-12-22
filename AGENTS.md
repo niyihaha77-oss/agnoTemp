@@ -41,7 +41,7 @@
 - 写入、复制、移动、生成、运行、提交和打包前先核对范围。发现要把测试写入正式代码、混用测试配置或已有越界时，立即暂停相关操作。**必须弹窗，用户明确同意后才能执行本次动作。** 弹窗列出目标路径、拟执行动作、违规原因、影响和推荐测试目录。Codex 优先使用 `request_user_input_async` 或宿主等效确认弹窗。没有弹窗能力时保持阻止。
 - 拒绝、关闭、超时、无回复、无交互条件均不得视为同意。不得预选同意、自行点选、记住授权、绕过钩子或更换工具执行同一动作。一次同意只覆盖弹窗列明的路径和操作。优先把测试移回合规目录，修复后复查。用户同意修复某处不等于允许其他越界。
 - 修改优先使用可审阅补丁。按[启用说明](tests/README.md)配置项目级写入前检查和 Git 提交前检查。自动检查未覆盖的工具、外部编辑器和动态生成也受本规范约束。CI 与 Docker 构建阶段遇到越界直接失败，禁止将测试带入运行镜像。
-- 如另行引入练习补丁，继续对 `examples/<主题>/01-tests.patch` 检查目标路径。测试补丁的增删、修改、重命名和复制均限于三处测试目录，移动和复制需检查来源及目标。无法完整识别路径时按越界处理。GitHub 在拉取请求和推送到 `main` 时执行[边界检查](.github/workflows/boundaries.yml)。修改工作流时同步[本地复现命令](tests/README.md#本地复现-github-actions)。
+- 移动和复制文件时核对来源与目标。应用外部补丁前先审阅所有实际路径和内容，无法判断时按越界处理。GitHub 在拉取请求和推送到 `main` 时执行[边界和脚手架回归](.github/workflows/boundaries.yml)。修改工作流时同步[本地复现命令](tests/README.md#本地复现-github-actions)。
 
 ## 镜像打包
 
@@ -59,7 +59,7 @@
 | 测试隔离与弹窗 | `uv run --python 3.13 python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
 | 平台验收规则 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
-| 零业务基线与操作手册 | 在干净副本验证空列表、调试台、健康检查与容器。按手册接入首个 Agent 后，核对原生表单、HTTP JSON、AG-UI、Vite 和部署页面 |
+| 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、注册和手册示例。示例只在手册维护，修改代码块或文件路径后运行 `tests.scaffold.test_handbook`。涉及代理和部署时，再在干净副本验证 Vite 和部署页面 |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。
 

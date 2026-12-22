@@ -27,9 +27,10 @@ async def registered_client(settings, monkeypatch):
 async def test_empty_registry_serves_health_and_catalog(settings, monkeypatch):
     monkeypatch.setattr(registry, "AGENTS", ())
     app = create_app(settings)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
         response = await client.get("/api/health")
         assert response.status_code == 200
         assert response.json() == {
