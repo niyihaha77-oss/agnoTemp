@@ -1,4 +1,4 @@
-"""从项目配置读取版本要求。只执行版本查询，不安装工具、不读取凭据。"""
+"""从项目配置读取版本要求。只执行版本查询和只读的 Git 配置检查，不安装工具、不读取凭据。"""
 
 import argparse
 import json
@@ -23,7 +23,9 @@ def version(command: tuple[str, ...]) -> str:
     if not command:
         return platform.python_version()
     tool, *args = command
-    executable = shutil.which("npm.cmd" if tool == "npm" and sys.platform == "win32" else tool)
+    if sys.platform == "win32" and tool in {"npm", "pnpm"}:
+        tool += ".cmd"
+    executable = shutil.which(tool)
     if not executable:
         raise ValueError(f"找不到 {tool}")
     try:
@@ -65,6 +67,39 @@ def check_node(output: str, requirement: str) -> None:
     raise ValueError(output)
 
 
+def hooks_hint() -> str | None:
+    """提交前检查未启用时给出提示。只提示不阻断，CI 仍是兜底。"""
+    try:
+        configured = subprocess.run(
+            ["git", "config", "--get", "core.hooksPath"],
+            cwd=ROOT,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+        location = subprocess.run(
+            ["git", "rev-parse", "--git-path", "hooks/pre-commit"],
+            cwd=ROOT,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=10,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if location.returncode:
+        return None
+    value = configured.stdout.strip() if configured.returncode == 0 else ""
+    if value:
+        if value.replace("\\", "/").rstrip("/").endswith(".githooks"):
+            return None
+        return f"core.hooksPath 指向 {value}，按 tests/README 将 check_boundaries.py --staged 接入该流程"
+    if (ROOT / location.stdout.strip()).exists():
+        return "已有 .git/hooks/pre-commit，按 tests/README 将 check_boundaries.py --staged 接入原有流程"
+    return "运行 git config --local core.hooksPath .githooks 启用提交前检查"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -77,10 +112,10 @@ def main(argv: list[str] | None = None) -> int:
     ]
     checks = [
         ("Git", ("git", "--version"), "安装 Git 2.36 或更高版本"),
-        ("uv", ("uv", "--version"), "安装 uv 并加入 PATH"),
+        ("uv", ("uv", "--version"), "安装 uv 0.11 或更高版本并加入 PATH（CI 使用 0.11.25）"),
         ("Python", (), f"用 uv python install {python} 安装并选用 Python {python}.x"),
         ("Node.js", ("node", "--version"), f"切换到 package.json 要求的 {node}"),
-        ("npm", ("npm", "--version"), "检查 Node.js 附带的 npm 和 PATH"),
+        ("pnpm", ("pnpm", "--version"), "运行 corepack enable pnpm 后检查 PATH"),
         (
             "Docker",
             ("docker", "version", "--format", "{{.Server.Version}} {{.Server.Os}}"),
@@ -104,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
             display = ".".join(map(str, release))
             if name == "Git" and release < (2, 36, 0):
                 raise ValueError(display)
+            if name == "uv" and release < (0, 11, 0):
+                raise ValueError(display)
             if name == "Python" and not display.startswith(python + "."):
                 raise ValueError(display)
             if name == "Node.js":
@@ -121,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
             failed |= not optional
         else:
             print(f"[通过] {name} {display}")
+    hook_hint = hooks_hint()
+    if hook_hint:
+        print(f"[提示] Git 钩子 · {hook_hint}")
     return int(failed)
 
 

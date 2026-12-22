@@ -41,23 +41,28 @@ class EnvironmentTest(unittest.TestCase):
             "Docker 运行依赖与 uv.lock 不一致，请按 backend/AGENTS.md 重新导出 requirements.txt",
         )
 
-    def run_checks(self, *args, python="3.13.4", missing="", environ=None, **overrides):
+    def run_checks(
+        self, *args, python="3.13.4", missing="", environ=None, hooks=None, **overrides
+    ):
         from scripts import check_env
 
         versions = {
             "git": "git version 2.45.2.windows.1",
             "uv": "uv 0.11.25",
             "node": "v22.22.2",
-            "npm": "10.9.8",
+            "pnpm": "11.28.5",
             "docker": "29.7.2 linux",
             "compose": "v2.24.0-desktop.1",
             **overrides,
         }
+        git_meta = {"config": "", "rev-parse": ".git/hooks/pre-commit", **(hooks or {})}
 
         def execute(cmd, **kwargs):
             tool = Path(cmd[0]).stem
             if tool == "docker" and cmd[1] == "compose":
                 tool = "compose"
+            if tool == "git" and cmd[1] in git_meta:
+                return subprocess.CompletedProcess(cmd, 0, stdout=git_meta[cmd[1]], stderr="")
             self.assertTrue("--version" in cmd or "version" in cmd)
             self.assertGreater(kwargs["timeout"], 0)
             text = versions[tool]
@@ -99,7 +104,7 @@ class EnvironmentTest(unittest.TestCase):
             with self.subTest(node=node):
                 status, report = self.run_checks("--require-docker", node=node)
                 self.assertEqual(status, 0, report)
-                for tool in ("Git", "uv", "Python", "Node.js", "npm", "Docker", "Compose"):
+                for tool in ("Git", "uv", "Python", "Node.js", "pnpm", "Docker", "Compose"):
                     self.assertIn(tool, report)
 
     def test_node_must_match_a_supported_stable_release(self):
@@ -114,13 +119,27 @@ class EnvironmentTest(unittest.TestCase):
             git="git version 2.35.9",
             missing="uv",
             python="3.14.0",
-            npm=subprocess.TimeoutExpired("sensitive command", 10),
+            pnpm=subprocess.TimeoutExpired("sensitive command", 10),
         )
         self.assertEqual(status, 1)
-        for tool in ("Git", "uv", "Python", "npm"):
+        for tool in ("Git", "uv", "Python", "pnpm"):
             self.assertIn("[失败] " + tool, report)
         self.assertNotIn("sensitive", report)
         self.assertIn("Compose", report)
+
+    def test_uv_requires_a_recent_release(self):
+        status, report = self.run_checks(uv="uv 0.10.9")
+        self.assertEqual(status, 1)
+        self.assertIn("[失败] uv", report)
+
+    def test_hooks_hint_guides_until_the_clone_is_protected(self):
+        status, report = self.run_checks()
+        self.assertEqual(status, 0)
+        self.assertIn("core.hooksPath .githooks", report)
+        status, report = self.run_checks(hooks={"config": ".githooks"})
+        self.assertNotIn("Git 钩子", report)
+        status, report = self.run_checks(hooks={"config": "hooks/shared"})
+        self.assertIn("check_boundaries.py --staged", report)
 
     def test_container_requirements_are_optional_for_local_development(self):
         for change in (

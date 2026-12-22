@@ -113,7 +113,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 ### 新克隆启用保护
 
-Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 和 `starter` 设为必需检查。
+Git 2.36 及以上可用 `git hook run`。新克隆需自行启用本地钩子；`scripts/check_env.py` 未检测到启用时会给出 `[提示]`。需要阻止不合格的提交合并时，在仓库规则中将 `boundaries` 和 `starter` 设为必需检查。
 
 先审阅 [Git 钩子](../.githooks/pre-commit)、[Codex 钩子定义](../.codex/hooks.json)、[写入检查](../scripts/codex_boundary.py)和[边界检查](../scripts/check_boundaries.py)。确认 uv 可用，检查机器上是否已有 Git 钩子配置和本地 `.git/hooks/pre-commit`。
 
