@@ -16,7 +16,7 @@ async function openBrowser() {
     }
   }
   throw new AggregateError(failures,
-    '无法启动 Chromium、Chrome 或 Edge，请在 frontend/ 执行 npx playwright-core install chromium')
+    '无法启动 Chromium、Chrome 或 Edge，请在 frontend/ 执行 pnpm exec playwright-core install chromium')
 }
 
 async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase) {

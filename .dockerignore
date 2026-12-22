@@ -16,7 +16,8 @@ backend/app/skills/*/**
 !backend/app/resources/**/*.yml
 !frontend/index.html
 !frontend/package.json
-!frontend/package-lock.json
+!frontend/pnpm-lock.yaml
+!frontend/pnpm-workspace.yaml
 !frontend/tsconfig.json
 !frontend/vite.config.ts
 !frontend/src/**/*.ts

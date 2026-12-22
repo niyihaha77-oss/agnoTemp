@@ -221,7 +221,7 @@ def workbench_assets(html: str) -> set[str]:
     if page.application != "Agno Agent Workbench" or not page.has_root:
         raise RuntimeError("调试台入口缺少正确的 application-name 或 #root，请核对端口和构建版本")
     if not {"/home/index.js", "/home/index.css"} <= page.assets:
-        raise RuntimeError("未找到构建后的调试台，请先在 frontend 执行 npm run build")
+        raise RuntimeError("未找到构建后的调试台，请先在 frontend 执行 pnpm run build")
     return page.assets
 
 

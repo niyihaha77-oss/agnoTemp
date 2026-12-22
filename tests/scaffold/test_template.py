@@ -237,24 +237,22 @@ class TemplateTest(unittest.TestCase):
                 '            id="custom-os",\n            agents=[',
             )
             application.write_text(source + '\n# Other(id="custom-os")\n', encoding="utf-8")
-            for path in (
-                seed / "frontend/package.json",
-                seed / "frontend/package-lock.json",
-            ):
-                package = json.loads(path.read_text(encoding="utf-8"))
-                package["author"] = {"name": package["name"]}
-                path.write_text(json.dumps(package, separators=(",", ":")), encoding="utf-8")
+            package_path = seed / "frontend/package.json"
+            package = json.loads(package_path.read_text(encoding="utf-8"))
+            package["author"] = {"name": package["name"]}
+            package_path.write_text(json.dumps(package, separators=(",", ":")), encoding="utf-8")
 
             service = create_service("support", seed)
             app = (service / "backend/app/application.py").read_text(encoding="utf-8")
             self.assertIn('id="agent-support-service"', app)
             self.assertIn('# Other(id="custom-os")', app)
-            for name in ("package.json", "package-lock.json"):
-                data = json.loads((service / "frontend" / name).read_text(encoding="utf-8"))
-                self.assertEqual(data["name"], "agent-support-service-ui")
-                self.assertEqual(data["author"]["name"], "agent-base-service-ui")
-                if name == "package-lock.json":
-                    self.assertEqual(data["packages"][""]["name"], "agent-support-service-ui")
+            data = json.loads((service / "frontend/package.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["name"], "agent-support-service-ui")
+            self.assertEqual(data["author"]["name"], "agent-base-service-ui")
+            self.assertEqual(
+                (service / "frontend/pnpm-lock.yaml").read_bytes(),
+                (seed / "frontend/pnpm-lock.yaml").read_bytes(),
+            )
 
     def test_archive_and_tag_follow_the_actual_build_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -554,9 +552,12 @@ class TemplateTest(unittest.TestCase):
                 self.assertTrue((service / name).is_file(), name)
             self.assertFalse((service / "scripts/tests").exists())
             self.assertFalse((service / "scripts/smoke.py").exists())
-            for name in ("package.json", "package-lock.json"):
-                info = json.loads((service / "frontend" / name).read_text(encoding="utf-8"))
-                self.assertEqual(info["name"], "agent-data-check-service-ui")
+            info = json.loads((service / "frontend/package.json").read_text(encoding="utf-8"))
+            self.assertEqual(info["name"], "agent-data-check-service-ui")
+            self.assertEqual(
+                (service / "frontend/pnpm-lock.yaml").read_bytes(),
+                (root / "frontend/pnpm-lock.yaml").read_bytes(),
+            )
             self.assertIn(
                 'id="agent-data-check-service"',
                 (service / "backend/app/application.py").read_text(encoding="utf-8"),

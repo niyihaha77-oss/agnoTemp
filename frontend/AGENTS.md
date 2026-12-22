@@ -6,7 +6,7 @@
 
 - 先按[需求确认流程](../AGENTS.md#先分析需求再确认方案)选择需要的页面能力。服务端 `GET /api/v1/catalog` 决定可运行入口。空清单显示接入指引、健康状态和刷新按钮，不渲染运行表单或注册演示数据。
 - Agent、Team、Workflow 共用通用调试台。定制展示按 [ID 规范](../README.md#agent-id)选择 `src/features/<id>.feature.tsx` 或 `src/features/<id>/index.tsx`。用 `Map` 按 ID 保存草稿，避免与原型属性重名。
-- React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `npm ci` 复现锁文件。新增依赖同步 `package.json` 和 `package-lock.json`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
+- React 函数组件、TypeScript 严格模式、Ant Design 6、Vite。使用 `pnpm install --frozen-lockfile` 复现锁文件，pnpm 版本由 `packageManager` 字段固定。新增依赖同步 `package.json` 和 `pnpm-lock.yaml`。不要在页面引入第二套 UI 框架、CDN 脚本或独立的 DOM 渲染流程。
 - `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
 - `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。定制组件定义契约、默认输入与结果视图，使用 `export default defineAgent(...)`。工厂校验 ID 格式和保留字。自动注册只接收工厂返回的原始定义，校验文件名或目录与 ID 一致、接口地址无冲突。定制地址时与后端注册表、平台验收样例同步。
 - [页面入口](index.html)保留 `application-name` 和 `#root`。平台描述不列举具体 Agent。业务名称和结果文案分别由 Agent 用例和[页面样例](tests/previewCases.ts)验证。
@@ -33,13 +33,13 @@
 
 | 修改 | 命令 |
 | --- | --- |
-| 用例与测试配置 | `npm run typecheck:tests`，再选对应 Vitest 文件 |
-| SSE、分片和错误事件 | `npm test -- tests/stream.test.ts` |
-| 新增字段、枚举、请求形状 | `npm test -- tests/contracts.test.ts` |
-| 新增业务包、默认排序与接口地址 | `npm test -- tests/agents.test.ts` |
-| 页面、选项、取消、令牌 | `npm test -- tests/Workbench.test.tsx` |
-| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `npm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。空项目验证接入指引，注册后验证各入口的两种调用 |
+| 用例与测试配置 | `pnpm run typecheck:tests`，再选对应 Vitest 文件 |
+| SSE、分片和错误事件 | `pnpm test -- tests/stream.test.ts` |
+| 新增字段、枚举、请求形状 | `pnpm test -- tests/contracts.test.ts` |
+| 新增业务包、默认排序与接口地址 | `pnpm test -- tests/agents.test.ts` |
+| 页面、选项、取消、令牌 | `pnpm test -- tests/Workbench.test.tsx` |
+| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `pnpm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。空项目验证接入指引，注册后验证各入口的两种调用 |
 | 部署页面与 Agent 列表 | 按[本机平台验收](../tests/README.md#本机平台验收)准备浏览器，在根目录执行 `uv run python -m tests platform --port <宿主端口> --check-page`，逐个核对真实页面上的两种调用 |
-| 入口、依赖、类型或构建配置 | `npm run build`，包含 `npm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |
+| 入口、依赖、类型或构建配置 | `pnpm run build`，包含 `pnpm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |
 
 没有设置 `AGENT_TEST_PORT` 时联调用例会跳过。组件测试使用 jsdom，交付时说明是否另做了真实浏览器和移动端视觉验收。

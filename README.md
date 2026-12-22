@@ -56,7 +56,7 @@ docker compose ps
 
 ### 本地开发
 
-准备 Git 2.36 及以上、uv、Python 3.13、Node.js 和 npm。首次开发先在仓库根目录[检查环境](scripts/check_env.py)。需要容器验收时在第二条命令末尾加 `--require-docker`。仅本地开发时 Docker 和 Compose 可选。
+准备 Git 2.36 及以上、uv、Python 3.13、Node.js 和 pnpm（用 `corepack enable pnpm` 启用）。首次开发先在仓库根目录[检查环境](scripts/check_env.py)。需要容器验收时在第二条命令末尾加 `--require-docker`。仅本地开发时 Docker 和 Compose 可选。
 
 ```sh
 uv python install 3.13
@@ -77,8 +77,8 @@ uv run --locked python -m app.main
 
 ```sh
 cd frontend
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
 打开 [Vite 调试台](http://127.0.0.1:5173/home/) 或 [FastAPI 文档](http://127.0.0.1:7777/docs)。Vite 默认将 API 请求转发至 `127.0.0.1:7777`。
@@ -90,7 +90,7 @@ npm run dev
 | 服务 | Python 3.13、Agno 2.5.5、AgentOS、FastAPI、Pydantic 2、uv | [backend/app/main.py](backend/app/main.py) |
 | 平台 | 显式注册、结构化校验、执行时限、按需绑定工具与技能 | [后端注册表](backend/app/registry.py) · [调试台清单](frontend/src/features/catalog.tsx) |
 | 页面 | React 19、TypeScript 5.9 严格模式、Ant Design 6、Vite 7、Zod 4 | [frontend/src/main.tsx](frontend/src/main.tsx) |
-| Node.js | `^22.22.2` 或 `^24.15.0`，使用 npm 和 `package-lock.json` 锁定依赖 | [frontend/package.json](frontend/package.json) |
+| Node.js | `^22.22.2` 或 `^24.15.0`，使用 pnpm 和 `pnpm-lock.yaml` 锁定依赖 | [frontend/package.json](frontend/package.json) |
 | 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest、jsdom 和 Playwright | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
 | 部署 | 多阶段 Docker 构建，Nginx 同源提供页面和代理，Bash 管理两个主进程 | [Dockerfile](Dockerfile) · [compose.yaml](compose.yaml) |
 
@@ -261,13 +261,13 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
 | 离线质量评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run python -m tests eval <id>` |
-| 修改调试台入口 | `frontend` | `npm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
+| 修改调试台入口 | `frontend` | `pnpm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
 | 当前项目跨端登记 | 根目录 | 安装前端依赖后执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project` |
 | 手册示例端到端验收 | 根目录 | [手册完整演练](tests/README.md#手册完整演练)，含 Vite、离线评测、本机追踪与容器页面 |
-| 修改前端契约和交互 | `frontend` | `npm test -- tests/contracts.test.ts tests/Workbench.test.tsx` |
-| 修改分片处理 | `frontend` | `npm test -- tests/stream.test.ts` |
-| 前端测试类型 | `frontend` | `npm run typecheck:tests` |
-| 生产前端构建 | `frontend` | `npm run build` |
+| 修改前端契约和交互 | `frontend` | `pnpm test -- tests/contracts.test.ts tests/Workbench.test.tsx` |
+| 修改分片处理 | `frontend` | `pnpm test -- tests/stream.test.ts` |
+| 前端测试类型 | `frontend` | `pnpm run typecheck:tests` |
+| 生产前端构建 | `frontend` | `pnpm run build` |
 | 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
 | 测试边界检查 | 根目录 | `uv run python scripts/check_boundaries.py --no-dialog` |
 | 冒烟判定回归 | 根目录 | `uv run python -m tests check tests.integration.test_smoke` |

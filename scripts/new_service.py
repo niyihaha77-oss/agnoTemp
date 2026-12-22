@@ -58,7 +58,8 @@ FILES = (
     "frontend/.env.example",
     "frontend/index.html",
     "frontend/package.json",
-    "frontend/package-lock.json",
+    "frontend/pnpm-lock.yaml",
+    "frontend/pnpm-workspace.yaml",
     "frontend/tsconfig.json",
     "frontend/vite.config.ts",
     "frontend/tests/tsconfig.json",
@@ -252,12 +253,10 @@ def service_files(root: Path, name: str) -> tuple[dict[str, str], dict[str, str]
     files[application] = service_application(read(application), name)
 
     ui_name = f"{name}-ui"
-    for path in ("frontend/package.json", "frontend/package-lock.json"):
-        data = json.loads(read(path))
-        data["name"] = ui_name
-        if path.endswith("package-lock.json"):
-            data["packages"][""]["name"] = ui_name
-        files[path] = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    # pnpm-lock.yaml 不含项目名，随通用路径原样复制。
+    package = json.loads(read("frontend/package.json"))
+    package["name"] = ui_name
+    files["frontend/package.json"] = json.dumps(package, ensure_ascii=False, indent=2) + "\n"
 
     build = read("build_.sh")
     release = {}

@@ -22,7 +22,7 @@
 ## 准备开发环境
 
 1. 按[获取源码](../README.md#获取源码)克隆项目，或核对 SHA-256 后解压源码 ZIP。ZIP 没有 Git 历史，先在其他 Git 工作区之外按 README 建库。要单独发布的服务先看[独立服务初始化](#独立服务初始化)。
-2. 准备 Git 2.36 及以上、uv、Python 3.13、Node.js 22.22.2 及以上的 22.x 或 24.15.0 及以上的 24.x 和 npm。缺少 Python 时用 `uv python install 3.13`。首次安装依赖需要网络或已有缓存。容器验收还需要 Docker Linux 引擎和 Compose 2.24.0 及以上。
+2. 准备 Git 2.36 及以上、uv、Python 3.13、Node.js 22.22.2 及以上的 22.x 或 24.15.0 及以上的 24.x 和 pnpm（用 `corepack enable pnpm` 启用）。缺少 Python 时用 `uv python install 3.13`。首次安装依赖需要网络或已有缓存。容器验收还需要 Docker Linux 引擎和 Compose 2.24.0 及以上。
 3. 从项目根目录执行以下命令。当前工作区应干净，保留他人的改动。按[启用保护](../tests/README.md#新克隆启用保护)配置本地钩子。已在独立功能分支时跳过建分支。
 
 ```sh
@@ -32,7 +32,7 @@ uv run python scripts/check_env.py
 cd backend
 uv sync --locked
 cd ../frontend
-npm ci
+pnpm install --frozen-lockfile
 cd ..
 ```
 
@@ -55,7 +55,7 @@ uv run --locked python -m app.main
 
 ```sh
 cd frontend
-npm run dev
+pnpm run dev
 ```
 
 **终端三，核对状态**
@@ -249,7 +249,7 @@ it('发现首行提取入口并拒绝无效输出', () => {
 
 ```sh
 cd frontend
-npm test -- tests/firstLine.test.ts
+pnpm test -- tests/firstLine.test.ts
 cd ..
 ```
 
@@ -309,9 +309,9 @@ previewCases.set('first_line', [
 
 ```sh
 cd frontend
-npm run typecheck:tests
-npm test -- tests/firstLine.test.ts tests/agents.test.ts
-npm run build
+pnpm run typecheck:tests
+ppnpm test -- tests/firstLine.test.ts tests/agents.test.ts
+pnpm run build
 cd ..
 ```
 
@@ -751,7 +751,7 @@ export SPRING_PROFILES_ACTIVE=dev
 export AGENT_HTTP_PORT=18777
 ```
 
-平台验收需要已在 `frontend/` 执行过 `npm ci`。按[平台测试说明](../tests/README.md#本机平台验收)准备 Chromium、Chrome 或 Edge。执行以下命令，每步确认成功再继续。
+平台验收需要已在 `frontend/` 执行过 `pnpm install --frozen-lockfile`。按[平台测试说明](../tests/README.md#本机平台验收)准备 Chromium、Chrome 或 Edge。执行以下命令，每步确认成功再继续。
 
 ```sh
 uv run python scripts/check_env.py --require-docker
@@ -882,7 +882,7 @@ uv run python scripts/check_env.py
 cd backend
 uv sync --locked
 cd ../frontend
-npm ci
+pnpm install --frozen-lockfile
 cd ..
 ```
 
@@ -909,7 +909,7 @@ uv run --locked python -m app.main
 
 ```sh
 cd frontend
-npm run dev -- --port 5174
+pnpm run dev -- --port 5174
 ```
 
 **终端三，核对直连与代理**。PowerShell 使用 `curl.exe`。

@@ -249,16 +249,16 @@ class HandbookFiles(unittest.TestCase):
         )
         backend_test, frontend_test = self.prepare_example(root)
         self.prepare_composition(root)
-        npm = shutil.which("npm")
-        self.assertIsNotNone(npm, "请先安装 Node.js 和 npm")
+        pnpm = shutil.which("pnpm")
+        self.assertIsNotNone(pnpm, "请先安装 Node.js，并用 corepack enable pnpm 启用包管理器")
         frontend = root / "frontend"
         for args in (
-            ["ci", "--no-audit", "--no-fund"],
+            ["install", "--frozen-lockfile"],
             ["run", "typecheck:tests"],
             ["test", "--", frontend_test, "tests/agents.test.ts"],
             ["run", "build"],
         ):
-            subprocess.run([npm, *args], cwd=frontend, check=True, timeout=300)
+            subprocess.run([pnpm, *args], cwd=frontend, check=True, timeout=300)
         subprocess.run(
             [*pytest, backend_test, "tests/test_entries.py", "tests/test_ui_assets.py"],
             cwd=root / "backend",

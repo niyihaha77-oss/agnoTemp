@@ -1,4 +1,4 @@
-"""先在 frontend/ 完成 npm ci 和 npm run build，再从 backend/ 执行本文件。"""
+"""先在 frontend/ 完成 pnpm install --frozen-lockfile 和 pnpm run build，再从 backend/ 执行本文件。"""
 
 from tests.integration.smoke import workbench_assets
 
@@ -8,7 +8,7 @@ from app.core.config import APP_DIR
 async def test_page_and_home_redirect(client):
     assert (
         APP_DIR.parent.parent / "frontend/dist/index.html"
-    ).is_file(), "请在 frontend/ 执行 npm ci 和 npm run build"
+    ).is_file(), "请在 frontend/ 执行 pnpm install --frozen-lockfile 和 pnpm run build"
     page = await client.get("/home/", follow_redirects=True)
     assert page.status_code == 200
     assert page.headers["content-type"].startswith("text/html")

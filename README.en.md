@@ -21,7 +21,7 @@ For [OpenAI-compatible Chat Completions](documents/Agent开发操作手册.md#�
 
 Compose reads service settings from `backend/app/config/<profile>.env`. Host model settings and tokens stay on the host unless explicitly passed. For OpenAI-compatible models, run `docker compose -f compose.yaml -f deploy/compose.openai.yaml up --build --wait --wait-timeout 100` to mount the private file read-only. See [configuration by launch method](README.md#启动方式与配置来源).
 
-For a local container using the offline model without authentication, run `uv run python -m tests platform --check-page` after `npm ci` in `frontend/`. This opens the deployed page and checks either the empty state or each published entry in Chromium, Chrome or Edge. See the [browser setup](tests/README.md#本机平台验收).
+For a local container using the offline model without authentication, run `uv run python -m tests platform --check-page` after `pnpm install --frozen-lockfile` in `frontend/`. This opens the deployed page and checks either the empty state or each published entry in Chromium, Chrome or Edge. See the [browser setup](tests/README.md#本机平台验收).
 
 | Task | Guide |
 | --- | --- |

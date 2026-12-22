@@ -61,9 +61,9 @@ def main() -> int:
     if args.action == "smoke":
         return 0
 
-    npm = shutil.which("npm.cmd" if sys.platform == "win32" else "npm")
-    if npm is None:
-        parser.error("平台联调需要 npm，请先在 frontend/ 完成 npm ci")
+    pnpm = shutil.which("pnpm.cmd" if sys.platform == "win32" else "pnpm")
+    if pnpm is None:
+        parser.error("平台联调需要 pnpm，请先在 frontend/ 完成 pnpm install")
     files = ["tests/Workbench.live.test.tsx"]
     if args.check_page:
         files.append("tests/Workbench.deployed.test.ts")
@@ -71,7 +71,7 @@ def main() -> int:
         if not (ROOT / "frontend" / file).is_file():
             raise SystemExit(f"缺少联调用例 frontend/{file}，请检查开发包是否完整")
     return subprocess.run(
-        [npm, "test", "--", "--no-file-parallelism", *files],
+        [pnpm, "test", "--", "--no-file-parallelism", *files],
         cwd=ROOT / "frontend",
         env={
             **os.environ,

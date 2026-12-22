@@ -49,6 +49,6 @@ pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 
 | 运行日志、SDK 诊断与本机追踪 | `uv run --locked pytest -q tests/test_observability.py tests/test_tracing.py`，按影响补验请求、编排和模型适配 |
 | Azure SDK 和生产启动 | `uv run --locked pytest -q tests/test_azure.py`，仅模拟传输 |
 | OpenAI 兼容接口和生产启动 | `uv run --locked pytest -q tests/test_openai.py`，仅模拟传输 |
-| 本地生产构建的静态页面 | 先在 `../frontend` 执行 `npm ci` 和 `npm run build`，回到此目录执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
+| 本地生产构建的静态页面 | 先在 `../frontend` 执行 `pnpm install --frozen-lockfile` 和 `pnpm run build`，回到此目录执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
 
 对修改的文件运行 `uv run --locked ruff check <路径>` 与 `uv run --locked black --check <路径>`。测试使用隔离配置，禁止为了通过测试加载开发者的真实环境文件。覆盖率目标为 80%，按实测范围说明，定向测试通过数不能替代覆盖率。

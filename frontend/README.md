@@ -1,13 +1,13 @@
 # 前端分包与调试入口
 
-本机开发需安装 uv 与 Python 3.13，用于执行边界检查。从仓库根执行 `cd frontend`，使用 Node.js `^22.22.2` 或 `^24.15.0`。先按[后端说明](../backend/README.md)启动本地服务，再运行以下命令。
+本机开发需安装 uv 与 Python 3.13，用于执行边界检查。从仓库根执行 `cd frontend`，使用 Node.js `^22.22.2` 或 `^24.15.0`，并用 `corepack enable pnpm` 启用 `packageManager` 字段固定的 pnpm。先按[后端说明](../backend/README.md)启动本地服务，再运行以下命令。
 
 ```sh
-npm ci
-npm run dev
+pnpm install --frozen-lockfile
+pnpm run dev
 ```
 
-打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `npm run dev -- --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
+打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `pnpm run dev -- --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
 
 空项目显示接入指引，保留服务连接状态和离线重试。清单为空时不展示运行表单或模拟结果。服务开启鉴权后，先提交服务令牌加载清单，401 后需重新输入。
 
@@ -59,14 +59,14 @@ npm run dev
 正式应用由 `vite.config.ts` 和 `tsconfig.json` 构建。Vitest 只加载 [tests/vitest.config.ts](tests/vitest.config.ts)，测试类型使用 [tests/tsconfig.json](tests/tsconfig.json)。所有测试、夹具和模拟都放在 `tests/`，禁止写入 `src/`。开发、测试与构建入口会先检查前端边界，越界时需弹窗并由用户单次确认。跨端联调见[平台测试工作包](../tests/README.md)。
 
 ```sh
-npm run typecheck:tests
-npm test -- tests/agents.test.ts
-npm test -- tests/contracts.test.ts
-npm test -- tests/Workbench.test.tsx
-npm run build
+pnpm run typecheck:tests
+pnpm test -- tests/agents.test.ts
+pnpm test -- tests/contracts.test.ts
+pnpm test -- tests/Workbench.test.tsx
+pnpm run build
 ```
 
-`npm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `npm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
+`pnpm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `pnpm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
 
 输入框保留原始草稿，计数和发送统一去除首尾 Unicode 空白。正文按 Unicode 码点计数，允许 1 至 6000 个，内部空白计入长度。输出需要保留空格或换行时，在对应的结果文本上设置 `white-space: pre-wrap`，用[浏览器验收样例](tests/previewCases.ts)同时检查预览和 JSON。
 
@@ -74,11 +74,11 @@ npm run build
 
 ```powershell
 $env:AGENT_TEST_PORT = "5173"
-npm test -- tests/Workbench.live.test.tsx
+pnpm test -- tests/Workbench.live.test.tsx
 Remove-Item Env:AGENT_TEST_PORT
 ```
 
-Bash 可执行 `AGENT_TEST_PORT=5173 npm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
+Bash 可执行 `AGENT_TEST_PORT=5173 pnpm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
 
 部署验收从项目根目录运行 `uv run python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对空页面或每个入口的示例、请求、预览与两种调用结果。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
 

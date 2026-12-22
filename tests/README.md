@@ -42,7 +42,7 @@ uv run python -m tests check tests.scaffold.test_environment
 
 ### 本地复现 GitHub Actions
 
-[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv 和 Node.js 22。准备好 Git 和这些工具后，从项目根目录执行以下命令。
+[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv、Node.js 22 和 pnpm。准备好 Git 和这些工具后（pnpm 可用 `corepack enable pnpm` 启用），从项目根目录执行以下命令。
 
 ```sh
 python -X utf8 scripts/check_boundaries.py --no-dialog
@@ -52,15 +52,16 @@ python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.te
 uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
 uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_http.py::test_agui_stream_has_deltas_and_typed_final_content tests/test_http.py::test_agui_checks_delivered_object tests/test_http.py::test_agui_preserves_omitted_defaults tests/test_http.py::test_agui_normalizes_the_delivered_text tests/test_http.py::test_non_json_numbers_do_not_log_success
 uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
-npm --prefix frontend ci --no-audit --no-fund
-npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
+corepack enable pnpm
+pnpm --dir frontend install --frozen-lockfile
+pnpm --dir frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
 若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run`，根目录 `.python-version` 会使其选用 3.13。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
 
-`npm ci` 会重新安装前端依赖。`test_current_project` 用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
+`pnpm --dir frontend install --frozen-lockfile` 按锁文件安装前端依赖，需要 pnpm（可用 `corepack enable pnpm` 启用）。`test_current_project` 用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
 
 `tests.scaffold.test_handbook` 在临时副本中从手册提取示例，先验证接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。首次运行需下载依赖。手册中的 shell 代码不会被执行。
 
@@ -69,7 +70,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 在干净脚手架中按[本机平台验收](#本机平台验收)准备浏览器，启动 Docker，确认开发环境预检通过。从仓库根执行下列命令。它包含手册的构建和示例测试，无需为同一次演练重复构建。
 
 ```sh
-uv run --python 3.13 python scripts/check_env.py --require-docker
+uv run python scripts/check_env.py --require-docker
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_handbook_deployment
 ```
 
@@ -86,7 +87,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 | Vite 代理联调 | `uv run python -m tests platform --port 5173` | 接口检查加 [jsdom 组件联调](../frontend/tests/Workbench.live.test.tsx)，使用当前源码 |
 | 部署验收 | `uv run python -m tests platform --check-page` | 接口、静态资源、组件联调及[部署页面浏览器测试](../frontend/tests/Workbench.deployed.test.ts) |
 
-`platform` 运行前先在 `frontend/` 执行 `npm ci`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `npx playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
+`platform` 运行前先在 `frontend/` 执行 `pnpm install --frozen-lockfile`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `pnpm exec playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
 
 `smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
 
@@ -96,7 +97,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数使用 `fields`，用于 HTTP JSON 和 Workflow 步骤流。`expected` 指定独立预期字段，`visible` 列出定制组件必须出现的完整文本行或通用页面的 JSON 片段，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，默认两种调用的 JSON 结果须一致。若带参数的 HTTP JSON 与只传正文的 AG-UI 有不同预期，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
 
-在 `frontend/` 执行 `npm test -- tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
+在 `frontend/` 执行 `pnpm test -- tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 
 `smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都需要独立的合成输入与预期输出。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 可用 `steps` 检查完成顺序。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对页面预期、`/openapi.json` 路由和页面选择器。
 
@@ -105,7 +106,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 ## 越界确认
 
 1. **写入前**，团队成员和 Harness 先确认目的目录。移动或复制时同时确认来源和目标。应用外部补丁前需人工审阅全部路径和内容，无法完整识别时按越界处理。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
-2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `npm run dev`、`npm test`、`npm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run python scripts/check_boundaries.py`。
+2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `pnpm run dev`、`pnpm test`、`pnpm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run python scripts/check_boundaries.py`。
 3. **提交前**，Git 钩子读取暂存区的文件，检查 Git 识别出的重命名和复制的来源与目标。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
 
 交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。

@@ -3,18 +3,19 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.28.5",
   "engines": {
     "node": "^22.22.2 || ^24.15.0"
   },
   "scripts": {
     "check:boundaries": "uv run python -X utf8 ../scripts/check_boundaries.py --scope frontend --action frontend",
-    "predev": "npm run check:boundaries",
+    "predev": "pnpm run check:boundaries",
     "dev": "vite",
     "typecheck": "tsc",
-    "prebuild": "npm run check:boundaries",
-    "build": "npm run typecheck && vite build",
+    "prebuild": "pnpm run check:boundaries",
+    "build": "pnpm run typecheck && vite build",
     "typecheck:tests": "tsc -p tests/tsconfig.json",
-    "pretest": "npm run check:boundaries",
+    "pretest": "pnpm run check:boundaries",
     "test": "vitest run --config tests/vitest.config.ts",
     "preview": "vite preview"
   },

@@ -5,15 +5,15 @@ COPY backend/app ./backend/app
 COPY frontend/ ./frontend/
 RUN python scripts/check_boundaries.py --no-dialog --action docker
 
-FROM node:22-bookworm-slim AS ui-deps
+FROM node:22.22.2-bookworm-slim AS ui-deps
 WORKDIR /ui
-COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --no-fund --no-audit
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+RUN corepack enable pnpm && pnpm install --frozen-lockfile
 
 FROM ui-deps AS ui
 COPY --from=checked /check/frontend/ ./
 COPY --from=checked /check/backend/app/resources/agent_id.json /backend/app/resources/
-RUN npm run typecheck && ./node_modules/.bin/vite build \
+RUN pnpm run typecheck && ./node_modules/.bin/vite build \
     && test -s dist/index.html && test -s dist/index.js && test -s dist/index.css
 
 FROM python:3.13-slim AS runtime

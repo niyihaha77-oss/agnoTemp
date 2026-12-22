@@ -314,7 +314,7 @@ class PlatformTest(unittest.TestCase):
                 patch("tests.__main__.shutil") as tools,
                 patch("tests.__main__.subprocess") as process,
             ):
-                tools.which.return_value = "npm"
+                tools.which.return_value = "pnpm"
                 run = process.run
                 run.return_value.returncode = 1
                 status = main()

@@ -92,5 +92,5 @@ OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，�
 
 - 验证空项目、鉴权和错误处理时执行 `uv run --locked pytest -q tests/test_http.py`。
 - 修改工厂、注册或模型适配时按 [Agno 规范](AGENTS.md#按修改选测试)选文件。协议探针只在 `tests/` 中使用，不参与服务启动。
-- 静态资源验收前在 `frontend/` 完成 `npm ci` 和 `npm run build`，回到 `backend/` 运行 `uv run --locked pytest -q tests/test_ui_assets.py`。
+- 静态资源验收前在 `frontend/` 完成 `pnpm install --frozen-lockfile` 和 `pnpm run build`，回到 `backend/` 运行 `uv run --locked pytest -q tests/test_ui_assets.py`。
 - 修改环境和资源时核对[环境与配置](../README.md#3-环境与配置)和[资源交付范围](../README.md#资源交付范围)。环境文件中包含真实值时不可提交。
