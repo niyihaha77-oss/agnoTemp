@@ -11,9 +11,9 @@ from agno.run.agent import RunEvent
 from probe import ProbeModel, ProbeResult, probe_spec
 from pydantic import ValidationError
 
-from app.agents.runner import RunError
 from app.application import create_app
 from app.core.config import load_settings
+from app.harness.outputs import RunError
 from app.models import build_model
 
 COMPATIBLE = {
@@ -43,7 +43,9 @@ def compatible_config(config_root, tmp_path):
 def test_compatible_requires_explicit_settings(compatible_config, field):
     with pytest.raises(ValidationError, match=field) as info:
         compatible_config(
-            {**COMPATIBLE, field: " "}, DASHSCOPE_API_KEY="unrelated", OPENAI_API_KEY="other"
+            {**COMPATIBLE, field: " "},
+            DASHSCOPE_API_KEY="unrelated",
+            OPENAI_API_KEY="other",
         )
     assert COMPATIBLE["api_key"] not in str(info.value)
 
@@ -135,7 +137,11 @@ async def test_compatible_chat_sdk(compatible_config, streaming):
         frames = []
         for i, part in enumerate(parts):
             delta = {"content": part}
-            choice = {"index": 0, "delta": delta, "finish_reason": "stop" if i else None}
+            choice = {
+                "index": 0,
+                "delta": delta,
+                "finish_reason": "stop" if i else None,
+            }
             chunk = {**base, "object": "chat.completion.chunk", "choices": [choice]}
             frames.append(f"data: {json.dumps(chunk)}\n\n")
         return httpx.Response(

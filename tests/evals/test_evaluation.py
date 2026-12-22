@@ -1,0 +1,70 @@
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from tests.evals.evaluation import evaluate
+from tests.integration.test_smoke import entry, response
+
+
+class EvaluationTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.file = self.root / "probe.jsonl"
+        self.row = {
+            "id": "case_a",
+            "input": {"text": "never-log"},
+            "expected": {"ok": True},
+        }
+
+    def evaluate(self, rows, value=True):
+        self.file.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
+        with patch("tests.evals.evaluation.local_service") as service:
+            service.return_value = (
+                lambda path, payload: response({"ok": value}),
+                {"probe": entry("probe")},
+            )
+            evaluate(7777, "probe", self.root)
+
+    def test_exact_result_and_latency_without_payload(self):
+        with redirect_stdout(io.StringIO()) as output:
+            self.evaluate([self.row])
+        self.assertIn("case_a", output.getvalue())
+        self.assertIn("ms", output.getvalue())
+        self.assertNotIn("never-log", output.getvalue())
+        with (
+            redirect_stdout(io.StringIO()) as failure,
+            self.assertRaisesRegex(RuntimeError, "case_a"),
+        ):
+            self.evaluate([self.row], 1)
+        self.assertIn("失败", failure.getvalue())
+        self.assertNotIn("never-log", failure.getvalue())
+
+    def test_bad_dataset_rejected_before_running(self):
+        for rows in (
+            [],
+            [self.row, self.row],
+            [{"input": "text"}],
+            [{**self.row, "expected": None}],
+        ):
+            with self.subTest(rows=rows), self.assertRaises(RuntimeError):
+                self.evaluate(rows)
+        with self.assertRaises(RuntimeError):
+            evaluate(7777, "../probe", self.root)
+
+    def test_paid_or_authenticated_instance_is_not_invoked(self):
+        self.file.write_text(json.dumps(self.row), encoding="utf-8")
+        for provider, auth in (("openai", False), ("local", True)):
+            with (
+                self.subTest(provider=provider),
+                patch("tests.integration.smoke.build_opener") as client,
+                self.assertRaisesRegex(RuntimeError, "local"),
+            ):
+                client.return_value.open.return_value = response(
+                    {"status": "ok", "provider": provider, "auth_required": auth}
+                )
+                evaluate(7777, "probe", self.root)
+            client.return_value.open.assert_called_once()

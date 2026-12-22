@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { runAgent } from '../api/client'
-import type { Mode, StreamEvent } from '../api/protocol'
-import type { AgentFeature, RunResult } from '../features/defineAgent'
+import { runAgent, Unauthorized } from '../api/client'
+import type { Fields, Mode, StreamEvent } from '../api/protocol'
+import type { Entry } from '../features/catalog'
+import type { RunResult } from '../features/defineAgent'
 
 type Status = 'idle' | 'running' | 'success' | 'cancelled' | 'error'
 export interface RunState {
@@ -11,10 +12,9 @@ export interface RunState {
   result?: RunResult
   error?: string
   events: StreamEvent[]
-  partial: string
 }
 
-const initial: RunState = { status: 'idle', events: [], partial: '' }
+const initial: RunState = { status: 'idle', events: [] }
 
 function explain(error: unknown) {
   if (error instanceof SyntaxError) return '接口未返回有效 JSON，请检查服务和代理配置'
@@ -22,7 +22,7 @@ function explain(error: unknown) {
   return error instanceof Error ? error.message : '运行失败，请重试'
 }
 
-export function useAgentRun() {
+export function useAgentRun(onUnauthorized: () => void) {
   const [run, setRun] = useState<RunState>(initial)
   const current = useRef<AbortController | null>(null)
 
@@ -34,7 +34,7 @@ export function useAgentRun() {
     setRun(initial)
   }
 
-  async function start(agent: AgentFeature, mode: Mode, text: string, token: string) {
+  async function start(agent: Entry, mode: Mode, text: string, token: string, fields: Fields) {
     if (current.current) return
     const controller = new AbortController()
     current.current = controller
@@ -44,12 +44,13 @@ export function useAgentRun() {
     setRun({ ...initial, status: 'running' })
     try {
       const raw = await runAgent({
-        endpoints: agent.endpoints, mode, text, token, signal: controller.signal,
+        endpoints: agent.endpoints, mode, text, token, fields,
+        protocol: agent.protocol, signal: controller.signal,
         onId: (id) => { if (active()) setRun((prev) => ({ ...prev, id })) },
         onEvent: (event) => {
           if (!active()) return
           setRun((prev) => ({
-            ...prev, events: [...prev.events, event], partial: prev.partial + (event.delta ?? ''),
+            ...prev, events: [...prev.events, { type: event.type, stepName: event.stepName }],
           }))
         },
       })
@@ -60,6 +61,10 @@ export function useAgentRun() {
       }
     } catch (error) {
       if (!active()) return
+      if (error instanceof Unauthorized) {
+        onUnauthorized()
+        return
+      }
       const elapsed = duration()
       setRun((prev) => ({ ...prev, status: 'error', error: explain(error), duration: elapsed }))
     } finally {

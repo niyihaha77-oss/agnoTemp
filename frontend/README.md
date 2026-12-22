@@ -9,7 +9,7 @@ npm run dev
 
 打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `npm run dev -- --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
 
-空项目显示接入指引，保留服务连接状态和离线重试。没有业务包时不展示输入框、运行按钮或模拟结果。
+空项目显示接入指引，保留服务连接状态和离线重试。清单为空时不展示运行表单或模拟结果。服务开启鉴权后，先提交服务令牌加载清单，401 后需重新输入。
 
 调试台根据 `/api/health` 的 `provider` 显示本地模型、Azure 或 OpenAI 兼容。模型地址和密钥只在[后端配置](../README.md#3-环境与配置)。页面中的服务令牌仅用于平台鉴权。
 
@@ -21,7 +21,8 @@ npm run dev
 | --- | --- | --- |
 | 启动与主题 | [main.tsx](src/main.tsx)、[app/](src/app) | React 根节点、Ant Design 6 的中文区域和主题 |
 | 页面 | [pages/Workbench.tsx](src/pages/Workbench.tsx) | Agent 切换、输入草稿、运行方式、快捷键和提交 |
-| 业务包 | `src/features/<id>/index.tsx` | 每个 Agent 的输入、Zod 输出约定和独立结果组件 |
+| 清单 | [features/catalog.tsx](src/features/catalog.tsx) | 校验服务端清单，合并可选组件和通用 JSON 展示 |
+| 定制展示 | `src/features/<id>.feature.tsx` 或 `src/features/<id>/index.tsx` | 输入说明、Zod 输出约定和独立结果组件 |
 | 注册 | [features/agents.ts](src/features/agents.ts)、[features/defineAgent.tsx](src/features/defineAgent.tsx) | 发现业务包、确定顺序、推导地址并把校验后的值交给业务组件 |
 | 请求状态 | [hooks/](src/hooks) | 健康检查、运行与取消、迟到响应隔离、错误及耗时 |
 | 网络 | [api/](src/api) | `protocol.ts` 组织请求，`client.ts` 发送请求，`stream.ts` 处理 SSE |
@@ -29,15 +30,17 @@ npm run dev
 | 页面样式 | [styles/workbench.css](src/styles/workbench.css) | 响应式布局、长文本与业务结果样式 |
 | 测试 | [tests/](tests) | 流式字节边界、服务契约、组件交互及真实后端联调 |
 
-按[开发操作手册](../documents/Agent开发操作手册.md)在 `src/features/<id>/index.tsx` 默认导出 `defineAgent(...)`。复杂契约可在同包 `contract.ts` 维护。Vite 在开发和构建时发现业务包。目录名、`id` 与[后端注册](../backend/app/agents/registry.py)保持一致。`order` 越小越靠前，默认 100，同值按 ID 排序。首次接入后重启 Vite 或重新构建页面。
+`GET /api/v1/catalog` 是调试台入口来源。后端[注册](../backend/app/registry.py)后重启并刷新入口即可运行。没有专用组件时，页面校验并展示 JSON 对象。Agent 和 Team 支持 AG-UI，Workflow 支持步骤 SSE。HTTP JSON 与 Workflow 步骤流可在「附加参数」中输入额外字段，正文通过主输入框填写。
+
+需要专用视图时，按[手册](../documents/Agent开发操作手册.md#前端开发)默认导出 `defineAgent(...)`，文件名或目录名与 ID 一致。`order` 越小越靠前，默认 100，同值沿用服务端顺序。更新前端代码后重启 Vite 或重新构建页面。
 
 前后端共用[命名规则](../backend/app/resources/agent_id.json)，请在完整仓库中安装、测试和构建。浏览器只接收公开的命名约束，禁止引入后端环境文件或敏感规则。
 
 ## 自定义接口代理
 
-默认 URL 为 `/api/<id>` 和 `/api/<id>/agui`。Vite 开发和预览共用[代理清单](vite.config.ts)，按路径段匹配 `/api`、`/agents`、`/health`、`/docs` 和 `/openapi.json`。`API_PROXY_TARGET` 只改变后端地址。
+默认 URL 为 `/api/<id>`、`/api/<id>/agui` 或 `/api/<id>/events`。Vite 开发和预览共用[代理清单](vite.config.ts)，按路径段匹配 `/api`、`/agents`、`/teams`、`/workflows`、`/health`、`/docs` 和 `/openapi.json`。`API_PROXY_TARGET` 只改变后端地址。
 
-需要其他同源路径时同步设置后端 `AgentSpec.json_path`、`agui_prefix`，前端 `endpoints.json`、`endpoints.stream` 和平台 `Sample.json_path`、`stream_path`。流式地址由后端前缀追加 `/agui`。在 `agentProxyPrefixes` 登记额外的最小前缀，末尾不加斜杠。重启后经 Vite 和部署页面分别核验。Nginx 保留 `/home/` 给前端，其余接口原路径转发。
+需要其他同源路径时同步设置后端 `json_path`、可用时的 `agui_prefix`，如有显式设置则核对前端 `endpoints`，并更新平台 `Sample.json_path`、`stream_path`。AG-UI 在前缀后追加 `/agui`，Workflow 在 JSON 路径后追加 `/events`。在 `agentProxyPrefixes` 登记额外的最小前缀，末尾不加斜杠。重启后经 Vite 和部署页面分别核验。Nginx 保留 `/home/` 给前端，其余接口原路径转发。
 
 ## 业务资源
 
@@ -71,6 +74,6 @@ Remove-Item Env:AGENT_TEST_PORT
 
 Bash 可执行 `AGENT_TEST_PORT=5173 npm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
 
-部署验收从项目根目录运行 `uv run --python 3.13 python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对空页面或每个 Agent 的示例、请求、预览与两种调用结果。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
+部署验收从项目根目录运行 `uv run --python 3.13 python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对空页面或每个入口的示例、请求、预览与两种调用结果。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
 
 [Ant Design 专用规范](AGENTS.md) · [开发操作手册](../documents/Agent开发操作手册.md) · [项目文件树](../README.md#项目文件树)

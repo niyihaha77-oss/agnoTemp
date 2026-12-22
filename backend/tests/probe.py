@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.factory import AgentSpec, build_structured_agent
-from app.agents.runner import TextRequest
+from app.core.contracts import TextRequest
 from app.models import LocalModel
 
 

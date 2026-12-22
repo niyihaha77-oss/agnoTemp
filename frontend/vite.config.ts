@@ -7,7 +7,7 @@ export const contractDefines = { __AGENT_ID_RULES__: agentIdRules }
 
 // 新业务优先放在 /api 下。需要其他路径时，在这里登记最小的同源前缀，不带尾斜杠。
 const agentProxyPrefixes = ['/api']
-const proxyPrefixes = [...agentProxyPrefixes, '/agents', '/health', '/docs', '/openapi.json']
+const proxyPrefixes = [...agentProxyPrefixes, '/agents', '/teams', '/workflows', '/health', '/docs', '/openapi.json']
 
 export default defineConfig(({ mode }) => {
   const { API_PROXY_TARGET } = loadEnv(mode, process.cwd(), 'API_')

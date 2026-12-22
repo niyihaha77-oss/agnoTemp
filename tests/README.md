@@ -4,7 +4,8 @@
 
 | 目标 | 位置 | 适合放入的内容 |
 | --- | --- | --- |
-| 平台验收 | [integration/](integration/) | 注册清单与样例一一对应、HTTP 与 AG-UI 内容一致、部署页面和静态资源 |
+| 平台验收 | [integration/](integration/) | 注册清单与样例一一对应、HTTP 与流式结果一致、部署页面和静态资源 |
+| 质量评测 | [evals/](evals/) | 单个入口的独立 JSONL 样例、严格结果比对与耗时 |
 | 镜像交付 | [packaging/](packaging/) | 构建中止、保留旧包、legacy 目录、逐层校验、损坏归档 |
 | 开发环境与服务模板 | [scaffold/](scaffold/) | 手册示例、工具版本与失败提示、Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
 | 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
@@ -17,6 +18,10 @@
 
 检查[资源交付范围](../README.md#资源交付范围)时，运行下方 `tests.scaffold.test_template` 模块。它会在临时目录验证 Git 忽略规则、ZIP 文件内容和独立服务。Docker 用例使用合成文件和项目的 `.dockerignore`，由 BuildKit 导出实际可复制的文件清单，无需拉取基础镜像。没有可用的 Linux 容器引擎时该用例跳过，交付前应在可用环境补验。
 
+## 离线评测
+
+在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。每行包含唯一的 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run --python 3.13 python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。用例 ID 与耗时可用于对照改动，命令不记录正文。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
+
 ## 在根目录运行
 
 使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。
@@ -24,6 +29,7 @@
 ```sh
 uv run --python 3.13 python -m tests check tests.governance.test_boundaries
 uv run --python 3.13 python -m tests check tests.integration.test_smoke
+uv run --python 3.13 python -m tests check tests.evals.test_evaluation
 uv run --python 3.13 python -m tests check tests.packaging.test_build
 uv run --python 3.13 python -m tests check tests.packaging.test_docker_archive
 uv run --python 3.13 python -m tests check tests.scaffold.test_template
@@ -36,13 +42,13 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 
 ### 本地复现 GitHub Actions
 
-[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目启动、Agent 注册和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv 和 Node.js 22。准备好 Git 和这些工具后，从项目根目录执行以下命令。
+[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目、实际注册清单、组合调用、执行限制、工具和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv 和 Node.js 22。准备好 Git 和这些工具后，从项目根目录执行以下命令。
 
 ```sh
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
-uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream
+uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
@@ -56,7 +62,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 | 目标 | 命令 | 范围 |
 | --- | --- | --- |
-| 只验接口 | `uv run --python 3.13 python -m tests smoke` | Python 标准库检查注册表、HTTP JSON 与 AG-UI |
+| 只验接口 | `uv run --python 3.13 python -m tests smoke` | Python 标准库检查原生清单、公开入口、HTTP JSON 与 AG-UI 或步骤流 |
 | 验收静态资源 | `uv run --python 3.13 python -m tests smoke --check-page` | 另查入口 HTML、脚本、样式及 React、Ant Design、契约分块的引用和响应类型，不执行页面脚本 |
 | Vite 代理联调 | `uv run --python 3.13 python -m tests platform --port 5173` | 接口检查加 [jsdom 组件联调](../frontend/tests/Workbench.live.test.tsx)，使用当前源码 |
 | 部署验收 | `uv run --python 3.13 python -m tests platform --check-page` | 接口、静态资源、组件联调及[部署页面浏览器测试](../frontend/tests/Workbench.deployed.test.ts) |
@@ -65,15 +71,15 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
 
-`platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后使用每个 Agent 的首条[页面样例](../frontend/tests/previewCases.ts)分别运行流式和 JSON 请求。
+`platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后使用每个入口的首条[页面样例](../frontend/tests/previewCases.ts)分别运行流式和 JSON 请求。
 
 `platform --check-page` 会串行执行组件联调和浏览器用例，减少同时加载两套环境的内存开销。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。
 
-在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。第一条 `text` 对应调试台默认示例。`expected` 指定独立预期字段，`visible` 列出必须出现的完整文本行，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，JSON 选项卡均须与经契约校验的 HTTP 结果一致。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
+在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数使用 `fields`，用于 HTTP JSON 和 Workflow 步骤流。`expected` 指定独立预期字段，`visible` 列出定制组件必须出现的完整文本行或通用页面的 JSON 片段，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，默认两种调用的 JSON 结果须一致。若带参数的 HTTP JSON 与只传正文的 AG-UI 有不同预期，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
 
 在 `frontend/` 执行 `npm test -- tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 
-`smoke` 在发送业务请求前核对 `GET /agents` 和 [SAMPLES](integration/smoke.py)。重复 ID、缺失服务或未配置样例都会失败。新增 Agent 必须提供独立的合成输入与预期输出，默认使用 `/api/<id>` 和 `/api/<id>/agui`，路径例外由 `Sample` 指定。`platform` 还会比对本地前端与服务端 ID，核对 OpenAPI 中的 POST 路径和页面选择器。调试台联调需要可访问的 `/openapi.json`。
+`smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都需要独立的合成输入与预期输出。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 可用 `steps` 检查完成顺序。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对页面预期、`/openapi.json` 路由和页面选择器。
 
 短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。
 

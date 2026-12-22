@@ -29,7 +29,7 @@ class EmptyCatalogTest(unittest.TestCase):
             paths.append(req.selector)
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
-            self.assertEqual(req.selector, "/agents")
+            self.assertIn(req.selector, ("/api/v1/catalog", "/agents", "/teams", "/workflows"))
             return response([])
 
         with (
@@ -39,8 +39,22 @@ class EmptyCatalogTest(unittest.TestCase):
         ):
             client.return_value.open.side_effect = request
             check(7777)
-        self.assertEqual(paths, ["/api/health", "/agents"])
+        self.assertEqual(
+            paths, ["/api/health", "/api/v1/catalog", "/agents", "/teams", "/workflows"]
+        )
         self.assertIn("0 个 Agent", output.getvalue())
+
+
+def entry(key, *, kind="agent", path=None):
+    prefix = path or f"/api/{key}"
+    workflow = kind == "workflow"
+    return {
+        "id": key,
+        "kind": kind,
+        "protocol": "events" if workflow else "agui",
+        "json_path": prefix,
+        "stream_path": prefix + ("/events" if workflow else "/agui"),
+    }
 
 
 class SmokeTest(unittest.TestCase):
@@ -53,10 +67,19 @@ class SmokeTest(unittest.TestCase):
         def request(req, timeout):
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
+            if req.selector == "/api/v1/catalog":
+                return response(
+                    [entry(key, path="/custom" if key == "custom" else None) for key in ids]
+                    if ids is not None
+                    else {}
+                )
+            if req.selector in ("/teams", "/workflows"):
+                return response([])
             if req.selector == "/agents":
                 return response([{"id": agent_id} for agent_id in ids] if ids is not None else {})
             self.assertIn(
-                req.selector, ("/api/probe", "/api/probe/agui", "/custom", "/custom/agui")
+                req.selector,
+                ("/api/probe", "/api/probe/agui", "/custom", "/custom/agui"),
             )
             body = json.loads(req.data)
             streaming = req.selector.endswith("/agui")
@@ -104,8 +127,61 @@ class SmokeTest(unittest.TestCase):
 
     def test_repeated_stream_markers_are_rejected(self):
         for marker in ("RUN_STARTED", "RUN_FINISHED"):
-            with self.subTest(marker=marker), self.assertRaisesRegex(RuntimeError, "重复"):
+            with (
+                self.subTest(marker=marker),
+                self.assertRaisesRegex(RuntimeError, "重复"),
+            ):
                 self.run_probe(extra_event=marker)
+
+
+class WorkflowSmokeTest(unittest.TestCase):
+    def run_flow(self, *, mismatch=False, step="prepare", reversed_steps=False):
+        calls = []
+
+        def request(req, timeout):
+            if req.selector == "/api/health":
+                return response({"status": "ok", "provider": "local", "auth_required": False})
+            if req.selector == "/api/v1/catalog":
+                return response([entry("pipe", kind="workflow")])
+            if req.selector in ("/agents", "/teams"):
+                return response([])
+            if req.selector == "/workflows":
+                return response([] if mismatch else [{"id": "pipe"}])
+            calls.append(req.selector)
+            self.assertEqual(json.loads(req.data), {"text": "处理", "mode": "first"})
+            if req.selector == "/api/pipe":
+                return response({"ok": True})
+            events = [
+                {"type": "RUN_STARTED"},
+                {"type": "STEP_STARTED", "stepName": step},
+                {"type": "STEP_FINISHED", "stepName": step},
+                {"type": "TEXT_MESSAGE_CONTENT", "delta": '{"ok":true}'},
+                {"type": "RUN_FINISHED"},
+            ]
+            if reversed_steps:
+                events[1], events[2] = events[2], events[1]
+            return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+
+        sample = Sample("处理", {"ok": True}, fields={"mode": "first"}, steps=("prepare",))
+        with (
+            patch("tests.integration.smoke.SAMPLES", {"pipe": sample}),
+            patch("tests.integration.smoke.build_opener") as client,
+            redirect_stdout(io.StringIO()),
+        ):
+            client.return_value.open.side_effect = request
+            check(7777)
+        self.assertEqual(calls, ["/api/pipe", "/api/pipe/events"])
+
+    def test_workflow_receives_the_same_fields_over_both_protocols(self):
+        self.run_flow()
+
+    def test_missing_native_registration_and_wrong_steps_fail(self):
+        with self.assertRaisesRegex(RuntimeError, "原生"):
+            self.run_flow(mismatch=True)
+        with self.assertRaisesRegex(RuntimeError, "步骤"):
+            self.run_flow(step="wrong")
+        with self.assertRaisesRegex(RuntimeError, "步骤"):
+            self.run_flow(reversed_steps=True)
 
 
 class ShortOutputTest(unittest.TestCase):
@@ -117,6 +193,10 @@ class ShortOutputTest(unittest.TestCase):
                 return response(*site[req.selector])
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
+            if req.selector == "/api/v1/catalog":
+                return response([entry("flag")])
+            if req.selector in ("/teams", "/workflows"):
+                return response([])
             if req.selector == "/agents":
                 return response([{"id": "flag"}])
             if req.selector == "/api/flag":
@@ -144,7 +224,10 @@ class ShortOutputTest(unittest.TestCase):
 
     def test_incomplete_or_different_output_still_fails(self):
         for chunks in ([], [""], [None], ['{"ok":'], ['{"ok":false}'], ['{"ok":1}']):
-            with self.subTest(chunks=chunks), self.assertRaisesRegex(RuntimeError, "流式内容"):
+            with (
+                self.subTest(chunks=chunks),
+                self.assertRaisesRegex(RuntimeError, "流式内容"),
+            ):
                 self.run_flag(chunks)
 
     def test_numeric_result_cannot_replace_a_boolean_in_both_protocols(self):
@@ -184,8 +267,14 @@ class ShortOutputTest(unittest.TestCase):
             html.replace('src="/home/index.js"', 'src="/home/other.js"'),
             html.replace('href="/home/index.css"', 'href="/home/other.css"'),
         ):
-            with self.subTest(entry=invalid), self.assertRaisesRegex(RuntimeError, "调试台"):
-                page = {**site, "/home/index.html": ((invalid + links).encode(), "text/html")}
+            with (
+                self.subTest(entry=invalid),
+                self.assertRaisesRegex(RuntimeError, "调试台"),
+            ):
+                page = {
+                    **site,
+                    "/home/index.html": ((invalid + links).encode(), "text/html"),
+                }
                 self.run_flag(['{"ok":true}'], page)
         for path, data, mime in (
             ("/home/index.html", html.encode(), "text/html"),

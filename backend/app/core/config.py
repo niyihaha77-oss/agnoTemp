@@ -31,6 +31,7 @@ _OVERRIDES = {
     "AGENT_PORT": "port",
     "AGENT_LOG_LEVEL": "log_level",
     "MODEL_PROVIDER": "model_provider",
+    "AGENT_RUN_TIMEOUT_SECONDS": "run_timeout_seconds",
     "MODEL_TIMEOUT_SECONDS": "model_timeout_seconds",
     "MODEL_MAX_RETRIES": "model_max_retries",
     "MODEL_TEMPERATURE": "temperature",
@@ -51,6 +52,7 @@ class Settings(BaseModel):
     port: int = Field(ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
     model_provider: Literal["local", "azure", "openai"]
+    run_timeout_seconds: float | None = Field(default=None, gt=0, le=110)
     model_timeout_seconds: float = Field(gt=0, le=300)
     model_max_retries: int = Field(ge=0, le=5)
     temperature: float = Field(ge=0, le=2)
@@ -66,6 +68,10 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def check_model(self) -> Self:
+        if self.api_key is not None:
+            token = self.api_key.get_secret_value()
+            if not token or not token.isascii() or not token.isprintable() or " " in token:
+                raise ValueError("AGENT_API_KEY 只允许不含空格的可打印 ASCII 字符")
         if self.profile == "prod":
             if self.model_provider == "local":
                 raise ValueError("生产环境必须使用 azure 或 openai 模型")
@@ -83,6 +89,8 @@ class Settings(BaseModel):
                 raise ValueError(
                     "请补齐 AZURE_OPENAI_ENDPOINT、DEPLOYMENT_NAME、API_VERSION 和 API_KEY"
                 )
+            if self.api_key == self.azure_api_key:
+                raise ValueError("AGENT_API_KEY 与模型密钥必须分开设置")
             if self.azure_endpoint.scheme != "https":
                 raise ValueError("AZURE_OPENAI_ENDPOINT 必须使用 HTTPS")
         elif self.model_provider == "openai":
@@ -149,6 +157,9 @@ def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = N
     for key, field in _OVERRIDES.items():
         value = env.get(key, values.get(key))
         if value is not None and value.strip():
-            data[field] = value.strip()
+            value = value.strip()
+            data[field] = (
+                None if field == "run_timeout_seconds" and value.lower() == "off" else value
+            )
     data.update(_openai_file(app_dir / "config" / f"{profile}.openai.local.yml"))
     return Settings(profile=profile, **data)

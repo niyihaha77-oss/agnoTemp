@@ -1,7 +1,6 @@
 import { chromium, type Page } from 'playwright-core'
 import { expect, it } from 'vitest'
-import { agents } from '../src/features/agents'
-import type { AgentFeature } from '../src/features/defineAgent'
+import { kindNames, type Entry } from '../src/features/catalog'
 import { localService } from './liveService'
 import { casesFor, type PreviewCase } from './previewCases'
 
@@ -20,22 +19,34 @@ async function openBrowser() {
     '无法启动 Chromium、Chrome 或 Edge，请在 frontend/ 执行 npx playwright-core install chromium')
 }
 
-async function runCase(page: Page, base: string, agent: AgentFeature, sample: PreviewCase) {
+async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase) {
   const input = page.getByLabel(agent.inputLabel, { exact: true })
   await input.fill('  ' + sample.text + '\n')
   const output = page.getByRole('region', { name: '运行结果' })
   let expected: unknown
   for (const mode of ['json', 'stream'] as const) {
-    await page.getByText(mode === 'json' ? 'HTTP JSON' : 'AG-UI 流式', { exact: true }).click()
+    const streamLabel = agent.protocol === 'events' ? '步骤流 SSE' : 'AG-UI 流式'
+    await page.getByText(mode === 'json' ? 'HTTP JSON' : streamLabel, { exact: true }).click()
+    const jsonBody = mode === 'json' || agent.protocol === 'events'
+    // 切换到 AG-UI 会收起附加参数，切回 JSON 时仍需清空上一个样例的草稿。
+    const fields = page.getByLabel('JSON 字段')
+    if (jsonBody && (sample.fields || await fields.inputValue())) {
+      if (!await fields.isVisible()) await page.getByText('附加参数').click()
+      await fields.fill(sample.fields ? JSON.stringify(sample.fields) : '')
+    }
     const [response] = await Promise.all([
       page.waitForResponse((reply) => reply.request().method() === 'POST'
         && reply.url() === base + agent.endpoints[mode]),
-      page.getByRole('button', { name: /运行 Agent/ }).click(),
+      page.getByRole('button', { name: '运行 ' + kindNames[agent.kind] }).click(),
     ])
     const label = `${agent.id} · ${mode} · ${sample.text}`
     expect(response.status(), label).toBe(200)
     const body = response.request().postDataJSON()
-    expect(mode === 'json' ? body.text : body.messages[0].content, label).toBe(sample.text)
+    expect(jsonBody ? body.text : body.messages[0].content, label).toBe(sample.text)
+    if (jsonBody) {
+      expect(body, label).toEqual({ ...sample.fields, text: sample.text })
+      if (sample.fields) expect(body, label).toMatchObject(sample.fields)
+    }
     if (mode === 'json') {
       expected = JSON.parse(agent.decode(await response.json()).json)
       expect(expected, label).toMatchObject(sample.expected)
@@ -45,10 +56,15 @@ async function runCase(page: Page, base: string, agent: AgentFeature, sample: Pr
     const preview = (await output.locator('.output-body').innerText()).trim()
     expect(preview, label).not.toBe('')
     const lines = preview.split(/\r?\n/).map((line) => line.trim())
-    for (const text of sample.visible) expect(lines, label).toContain(text)
-    for (const text of sample.absent ?? []) expect(lines, label).not.toContain(text)
+    const alternate = mode === 'stream' ? sample.stream : undefined
+    const view = alternate ?? sample
+    for (const text of view.visible) {
+      if (agent.example) expect(lines, label).toContain(text)
+      else expect(preview, label).toContain(text)
+    }
+    for (const text of view.absent ?? []) expect(lines, label).not.toContain(text)
     await output.getByRole('tab', { name: 'JSON', exact: true }).click()
-    expect(JSON.parse(await output.locator('pre').innerText()), label).toEqual(expected)
+    expect(JSON.parse(await output.locator('pre').innerText()), label).toEqual(alternate?.expected ?? expected)
     if (mode === 'stream') {
       await output.getByRole('tab', { name: '事件流' }).click()
       await output.getByText('RUN_FINISHED', { exact: true }).waitFor()
@@ -56,8 +72,8 @@ async function runCase(page: Page, base: string, agent: AgentFeature, sample: Pr
   }
 }
 
-it.runIf(port)('从部署页面逐个运行 Agent 并核对 HTTP 与 AG-UI 展示结果', async () => {
-  const base = await localService(port)
+it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果', async () => {
+  const { base, entries: agents } = await localService(port)
   const browser = await openBrowser()
   try {
     const page = await browser.newPage({ serviceWorkers: 'block' })
@@ -79,6 +95,10 @@ it.runIf(port)('从部署页面逐个运行 Agent 并核对 HTTP 与 AG-UI 展�
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 })
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+      if (agents.length) {
+        const switcher = page.locator('.agent-switch')
+        expect(await switcher.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+      }
     }
     if (viewport) await page.setViewportSize(viewport)
     for (const agent of agents) {
@@ -86,7 +106,7 @@ it.runIf(port)('从部署页面逐个运行 Agent 并核对 HTTP 与 AG-UI 展�
       await page.locator('.agent-switch').getByText(agent.name, { exact: true }).click()
       const input = page.getByLabel(agent.inputLabel, { exact: true })
       expect(await input.inputValue()).toBe(agent.example)
-      expect(cases[0].text, agent.id).toBe(agent.example)
+      if (agent.example) expect(cases[0].text, agent.id).toBe(agent.example)
       for (const sample of cases) await runCase(page, base, agent, sample)
     }
     expect(errors).toEqual([])

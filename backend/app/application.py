@@ -1,8 +1,7 @@
-"""装配 FastAPI、AgentOS 和中间件，Agent 定义集中在 agents/registry.py。"""
+"""装配 FastAPI、AgentOS 和中间件，Agent 定义集中在 registry.py。"""
 
 from contextlib import asynccontextmanager
 
-import httpx
 from agno.os import AgentOS
 from agno.os.interfaces.agui import AGUI
 from agno.os.settings import AgnoAPISettings
@@ -10,31 +9,13 @@ from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from .agents.registry import build_registry
-from .agents.runner import RunError
 from .api import api_router, run_error_response
 from .core.config import APP_DIR, Settings
 from .core.observability import RequestMiddleware
-
-
-async def check_model_access(settings: Settings) -> None:
-    """生产启动时验证资源连通性和鉴权，不发送推理请求。"""
-    if settings.model_provider == "openai":
-        url = f"{str(settings.openai_base_url).rstrip('/')}/models"
-        headers = {"Authorization": f"Bearer {settings.openai_api_key.get_secret_value()}"}
-        params = None
-    else:
-        url = f"{str(settings.azure_endpoint).rstrip('/')}/openai/models"
-        headers = {"api-key": settings.azure_api_key.get_secret_value()}
-        params = {"api-version": settings.azure_api_version}
-    async with httpx.AsyncClient(timeout=10) as client:
-        try:
-            response = await client.get(url, params=params, headers=headers)
-            response.raise_for_status()
-        except httpx.HTTPError:
-            raise RuntimeError(
-                f"{settings.model_provider} 连通性检查失败，请核对网络、资源和权限"
-            ) from None
+from .harness.deadline import RunDeadline
+from .harness.outputs import RunError
+from .models import check_model_access
+from .registry import build_registry
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -60,9 +41,13 @@ def create_app(settings: Settings) -> FastAPI:
         os = AgentOS(
             id="zhonghang-starter",
             name="中航 Agent 平台",
-            agents=[entry.agent for entry in registry],
+            agents=[entry.component for entry in registry if entry.kind == "agent"],
+            teams=[entry.component for entry in registry if entry.kind == "team"],
+            workflows=[entry.component for entry in registry if entry.kind == "workflow"],
             interfaces=[
-                AGUI(agent=entry.streaming, prefix=entry.agui_prefix) for entry in registry
+                AGUI(prefix=entry.agui_prefix, **{entry.kind: entry.streaming})
+                for entry in registry
+                if entry.streaming is not None
             ],
             base_app=base,
             on_route_conflict="error",
@@ -75,13 +60,17 @@ def create_app(settings: Settings) -> FastAPI:
         app = base
 
         @app.get("/agents")
-        async def list_agents() -> list[dict]:
+        @app.get("/teams")
+        @app.get("/workflows")
+        async def empty_catalog() -> list[dict]:
             return []
 
         @app.get("/health")
         async def health():
             return {"status": "ok"}
 
+    if settings.run_timeout_seconds is not None:
+        app.add_middleware(RunDeadline, seconds=settings.run_timeout_seconds)
     app.add_middleware(RequestMiddleware, settings=settings)
     # 本机构建后由 FastAPI 提供调试台，镜像中静态文件由 Nginx 提供。
     home = APP_DIR.parent.parent / "frontend/dist"

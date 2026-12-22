@@ -5,8 +5,9 @@ from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
 from pydantic import ValidationError
 
 from app.agents import factory
-from app.agents.factory import build_structured_agent, validate_agent_id
-from app.agents.streaming import ValidatedStreamAgent
+from app.agents.factory import build_structured_agent
+from app.agents.runner import ValidatedStreamAgent
+from app.core.contracts import validate_agent_id
 from app.models import build_model
 
 

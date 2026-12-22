@@ -1,11 +1,11 @@
 import { ExportOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Button } from 'antd'
-import type { useHealth } from '../hooks/useHealth'
+import type { ConnectionState } from '../hooks/useHealth'
 
 const profiles = { dev: '开发环境', test: '测试环境', prod: '生产环境' }
 const providers = { local: '本地模型', azure: 'Azure', openai: 'OpenAI 兼容' }
 
-export function Connection({ connection, retry }: ReturnType<typeof useHealth>) {
+export function Connection({ connection, retry }: { connection: ConnectionState; retry: () => void }) {
   return (
     <header className="topbar">
       <div className="frame nav">
@@ -22,12 +22,15 @@ export function Connection({ connection, retry }: ReturnType<typeof useHealth>) 
           {connection.state === 'checking' && <span>连接中…</span>}
           {connection.state === 'offline' &&
             <Button icon={<ReloadOutlined />} onClick={retry}>重新连接</Button>}
-          {connection.state === 'ready' && (
+          {(connection.state === 'ready' || connection.state === 'locked') && (
             <>
               <span className="environment">
                 <i className="dot" />
                 {profiles[connection.health.profile]} · {providers[connection.health.provider]}
               </span>
+              {connection.state === 'ready' &&
+                <Button aria-label="刷新入口" title="刷新入口" type="text"
+                  icon={<ReloadOutlined />} onClick={retry} />}
               {connection.health.profile !== 'prod' && !connection.health.auth_required &&
                 <a className="docs-link" href="/docs" target="_blank" rel="noreferrer">
                   API 文档 <ExportOutlined />

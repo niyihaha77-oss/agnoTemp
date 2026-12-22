@@ -13,7 +13,7 @@ code, pre, kbd { font-family: var(--mono); }
 pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.8; }
 .frame { max-width: 1160px; width: calc(100% - 88px); margin-inline: auto; }
 .topbar { background: white; border-bottom: 1px solid var(--line); }
-.nav, .intro, .input-header, .mode-row, .endpoint, .submit-row, .auth-row {
+.nav, .intro, .input-header, .mode-row, .endpoint, .submit-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -27,7 +27,7 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px
 }
 .brand strong { font-size: 19px; letter-spacing: -.3px; white-space: nowrap; }
 .nav-label, .docs-link { padding-left: 20px; border-left: 1px solid var(--line); margin-left: 10px; }
-.nav-label, .connection, .muted, .intro p, .auth-row small { color: var(--muted); }
+.nav-label, .connection, .muted, .intro p small { color: var(--muted); }
 .connection { font-size: 13px; }
 .environment { gap: 9px; }
 .dot { height: 7px; width: 7px; border-radius: 50%; background: #139165; box-shadow: 0 0 0 4px #e6f5ef; }
@@ -66,8 +66,8 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px
 .setup-guide .anticon { margin-right: 4px; color: var(--teal); }
 .workspace { padding-block: clamp(32px, 6vh, 68px) 48px; }
 .intro { margin-bottom: 26px; flex-wrap: wrap; }
-.intro h1 { font-size: 30px; line-height: 1.35; letter-spacing: -.7px; font-weight: 650; }
-.intro p { margin-top: 9px; font-size: 15px; line-height: 1.7; }
+.intro h1 { overflow-wrap: anywhere; font-size: 30px; line-height: 1.35; letter-spacing: -.7px; font-weight: 650; }
+.intro p { overflow-wrap: anywhere; margin-top: 9px; font-size: 15px; line-height: 1.7; }
 .agent-switch.ant-segmented {
   max-width: 100%;
   overflow-x: auto;
@@ -75,10 +75,17 @@ pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px
   background: #e5ecee;
 }
 .agent-switch .ant-segmented-item-label { padding-inline: 18px; font-weight: 550; font-size: 15px; }
-.workspace > .ant-alert, .auth-row { margin-bottom: 18px; }
-.auth-row { padding: 14px 20px; background: white; border: 1px solid var(--line); border-radius: 12px; justify-content: flex-start; }
-.auth-row .ant-input-affix-wrapper { width: min(390px, 50%); }
-.auth-row small { font-size: 13px; }
+.workspace > .ant-alert { margin-bottom: 18px; }
+
+.access { display: grid; gap: 16px; max-width: 440px; text-align: left; }
+.access h1 { margin: 0; }
+.access label { margin-bottom: -8px; }
+.extra-fields { color: var(--muted); font-size: 13px; margin-top: 16px; }
+.extra-fields summary { cursor: pointer; color: var(--teal); }
+.extra-fields label { display: block; margin: 10px 0 6px; }
+.extra-fields textarea { font-family: var(--mono); }
+.steps { list-style: none; margin-block: 16px 0; padding: 0; color: var(--muted); font-size: 13px; }
+.steps li { border-left: 2px solid #b1dbd1; padding: 4px 12px; }
 
 .panels { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 22px; }
 .panel {
@@ -175,8 +182,9 @@ kbd { border: 1px solid var(--line); padding: 2px 5px; border-radius: 5px; backg
   .intro { align-items: stretch; flex-direction: column; margin-bottom: 18px; gap: 16px; }
   .intro h1 { font-size: 25px; }
   .intro p { font-size: 14px; }
-  .agent-switch .ant-segmented-item { flex: 1; }
-  .agent-switch .ant-segmented-item-label { padding-inline: 6px; }
+  .agent-switch.ant-segmented .ant-segmented-group { flex-wrap: wrap; gap: 4px; }
+  .agent-switch.ant-segmented .ant-segmented-item { flex: 1 1 125px; min-width: 0; }
+  .agent-switch.ant-segmented .ant-segmented-item-label { font-size: 14px; padding-inline: 6px; }
   .workspace { padding-block: 24px; }
   .panels { grid-template-columns: minmax(0, 1fr); }
   .panel { min-height: 0; border-radius: 13px; }
@@ -186,8 +194,6 @@ kbd { border: 1px solid var(--line); padding: 2px 5px; border-radius: 5px; backg
   .editor textarea.ant-input { font-size: 16px; }
   .submit-row { min-height: 72px; }
   .output-body { min-height: 260px; }
-  .auth-row { flex-direction: column; align-items: flex-start; }
-  .auth-row .ant-input-affix-wrapper { width: 100%; }
 }
 @media (max-width: 500px) {
   .setup-guide code { display: block; }
@@ -202,6 +208,7 @@ kbd { border: 1px solid var(--line); padding: 2px 5px; border-radius: 5px; backg
   .endpoint code { font-size: 12px; }
 }
 @media (max-width: 360px) {
+  .nav { flex-wrap: wrap; padding-block: 10px; }
   .agent-switch .ant-segmented-item-icon { display: none; }
   .agent-switch .ant-segmented-item-icon + span { margin-inline-start: 0; }
   .mode-row, .endpoint { align-items: flex-start; flex-direction: column; }

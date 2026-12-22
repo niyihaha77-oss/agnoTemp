@@ -1,7 +1,7 @@
 import type { StreamEvent } from './protocol'
 
 // 对浏览器按任意字节切分的响应做 UTF-8 解码，再按 SSE 空行划分事件。
-export async function readAgui(
+export async function readEventStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: StreamEvent) => void,
 ): Promise<unknown> {
@@ -12,6 +12,7 @@ export async function readAgui(
   let started = false
   let finished = false
   let eof = false
+  const activeSteps = new Map<string, number>()
 
   function accept(frame: string) {
     const data = frame.split(/\r?\n/).filter((line) => line.startsWith('data:'))
@@ -37,10 +38,25 @@ export async function readAgui(
       if (typeof delta !== 'string') throw new Error('文本分片格式异常')
       output += delta
       onEvent({ type, delta })
+    } else if (type === 'STEP_STARTED' || type === 'STEP_FINISHED') {
+      if (!('stepName' in event) || typeof event.stepName !== 'string' || !event.stepName.trim()) {
+        throw new Error('步骤事件缺少名称')
+      }
+      const { stepName } = event
+      // 并行或循环中可能多次出现同名步骤，每次完成都要有对应的开始。
+      const count = activeSteps.get(stepName) ?? 0
+      if (type === 'STEP_STARTED') activeSteps.set(stepName, count + 1)
+      else if (!count) throw new Error('工作流步骤缺少开始事件')
+      else if (count === 1) activeSteps.delete(stepName)
+      else activeSteps.set(stepName, count - 1)
+      onEvent({ type, stepName })
     } else {
       onEvent({ type })
     }
-    if (type === 'RUN_FINISHED') finished = true
+    if (type === 'RUN_FINISHED') {
+      if (activeSteps.size) throw new Error('工作流步骤尚未完成')
+      finished = true
+    }
   }
 
   try {

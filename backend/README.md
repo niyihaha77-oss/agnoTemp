@@ -7,7 +7,7 @@ uv sync --locked
 uv run --locked python -m app.main
 ```
 
-打开 [健康检查](http://127.0.0.1:7777/api/health)、[已注册 Agent](http://127.0.0.1:7777/agents) 或 [接口文档](http://127.0.0.1:7777/docs)。需要热更新时，停止上面的进程并执行 `uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 7777 --no-access-log`。编辑提示词或 YAML 后重启进程。
+打开 [健康检查](http://127.0.0.1:7777/api/health)、[公开入口](http://127.0.0.1:7777/api/v1/catalog) 或 [接口文档](http://127.0.0.1:7777/docs)。需要热更新时，停止上面的进程并执行 `uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 7777 --no-access-log`。编辑提示词或 YAML 后重启进程。
 
 ## 请求路径
 
@@ -15,45 +15,51 @@ uv run --locked python -m app.main
 | --- | --- |
 | [app/main.py](app/main.py) | 读取配置，设置日志，启动 Uvicorn |
 | [app/application.py](app/application.py) | 组装 FastAPI、鉴权中间件、静态页面和按需启用的 AgentOS |
-| [app/api.py](app/api.py) | 健康检查、按请求类型生成 JSON 路由、转译 HTTP 错误 |
-| [app/agents/registry.py](app/agents/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
+| [app/api/routes.py](app/api/routes.py) | 健康检查、入口清单、按请求类型生成 JSON 路由、执行耗时和错误响应 |
+| [app/registry.py](app/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
 | [app/agents/factory.py](app/agents/factory.py) | 定义 `AgentSpec`，加载提示词并创建普通或流式实例 |
-| [app/agents/runner.py](app/agents/runner.py) | JSON 与原生表单的输出校验、原生流式事件、耗时和 Token 日志 |
-| [app/agents/streaming.py](app/agents/streaming.py) | AG-UI 保留分片，校验完成事件及最终输出，隐藏供应商异常 |
-| [app/models.py](app/models.py) | 离线模型基类、Azure OpenAI 和 OpenAI 兼容客户端、输出模式选择 |
+| [app/agents/runner.py](app/agents/runner.py) | 分别适配原生调用与 AG-UI 流式调用 |
+| [app/core/contracts.py](app/core/contracts.py) | 共享 `TextRequest`、入口清单、ID 与路由校验 |
+| [app/models/](app/models/) | 离线模型基类、Azure OpenAI 和 OpenAI 兼容客户端、输出模式选择 |
+| [app/teams/](app/teams/) | 团队工厂、成员和委派模式 |
+| [app/workflows/](app/workflows/) | 组合步骤、最终输出校验与[步骤流](app/api/events.py) |
+| [app/tools/](app/tools/)、[app/skills/](app/skills/) | 按组件绑定工具与只读技能 |
+| [app/harness/](app/harness/) | 运行时限、普通和流式结果校验、失败摘要 |
 | [app/config/](app/config/) | 服务配置样例与[模型文件模板](app/config/openai.example.yml)。本机私有文件不进入源码包或镜像 |
 | [app/core/](app/core/) | 环境选择、配置、服务令牌、关联 ID 和请求日志 |
 
-空项目由 FastAPI 提供 `/api/health`、`/health` 和 `/agents`，未开启鉴权时列表返回 `[]`。Agno 2.5.5 要求 AgentOS 至少有一个运行组件或数据库，注册后才创建 AgentOS。开发和测试环境提供 `/docs`、`/openapi.json`。如已有 `frontend/dist/index.html`，后端也能提供 `/home/`。镜像中页面由 Nginx 提供。
+空项目由 FastAPI 提供 `/api/health`、`/health`、`/api/v1/catalog` 和三类原生清单，未开启鉴权时列表返回 `[]`。Agno 2.5.5 要求 AgentOS 至少有一个运行组件或数据库，注册后才创建 AgentOS。开发和测试环境提供 `/docs`、`/openapi.json`。如已有 `frontend/dist/index.html`，后端也能提供 `/home/`。镜像中页面由 Nginx 提供。
 
 ### 接入业务包
 
-在 `app/agents/<id>/` 内维护独立业务。小型 Agent 可以仅包含 `__init__.py`、`agent.py` 和 `prompt.md`。输入输出、模型实现和规则变复杂时在同包拆分。共享配置从 [app/resources/](app/resources/) 读取。
+从[选型指南](../documents/需求分析与架构选型指南.md)选择最简单的合适结构。单文件即可实现一个入口。需要独立提示词或多个模块时再拆包。[注册表](app/registry.py)的 `ENTRIES` 只包含对外公开的定义，不对整个文件系统做自动发现。
 
-业务包使用 [factory.py](app/agents/factory.py) 中的 `build_structured_agent` 构建实例。用 `AgentSpec` 绑定工厂、本地模型和请求类型，将导出的常量加入 [registry.py](app/agents/registry.py) 的 `AGENTS`。注册表是装配入口，业务包不反向导入注册表。`build_model(settings, local_type)` 始终要求显式提供离线模型类型。完整代码见[操作手册](../documents/Agent开发操作手册.md)。
-
-| 调用方式 | 默认路径 | 输入 |
+| 定义 | 工厂输入与返回 | Agno 原生表单 |
 | --- | --- | --- |
-| 业务 JSON | `POST /api/<id>` | `text` 和可选 `biz_id` |
-| 原生表单 | `POST /agents/<id>/runs` | `message`、`stream` 等 Agno 表单字段 |
-| AG-UI | `POST /api/<id>/agui` | `messages`、`threadId`、`runId` 等，返回 SSE |
+| [AgentSpec](app/agents/factory.py) | `factory(model, *, streaming=False)` 返回 `build_structured_agent(...)` | `POST /agents/<id>/runs` |
+| [TeamSpec](app/teams/) | `factory(settings, *, streaming=False)` 返回 `build_structured_team(...)` | `POST /teams/<id>/runs` |
+| [WorkflowSpec](app/workflows/) | `factory(settings)` 返回 `ValidatedWorkflow(...)`，步骤可包含 Team | `POST /workflows/<id>/runs` |
 
-只有业务 JSON 使用 `TextRequest` 和 `run_structured`。执行器将 `request.to_agent_input()` 的返回值作为用户消息，默认是去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。
+原生表单显式指定 `message` 和 `stream`。响应保留运行标识、状态、结果和统计，过滤消息历史、工具结果、成员响应和中间产物。平台 JSON 默认使用 `POST /api/<id>`。Agent 与 Team 的 AG-UI 使用 `POST /api/<id>/agui`，输入 `messages`、`threadId` 和 `runId` 等。Workflow 使用 `POST /api/<id>/events`，接收与 JSON 接口相同的请求体。完整示例见[操作手册](../documents/Agent开发操作手册.md)。
 
-在业务包中继承 `TextRequest`，将子类传给 `AgentSpec.request`。如果新增字段仍使用默认映射，注册时会提示实现 `to_agent_input() -> str`。按[手册示例](../documents/Agent开发操作手册.md#扩展-json-请求字段)选择需要的字段，保持离线模型和云端提示词接受同一种输入。原生表单与 AG-UI 各自解析输入，共享限制需覆盖所有入口。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
+平台 JSON 与 Workflow 步骤流接收 `TextRequest`。`request.to_agent_input()` 默认返回去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。添加字段后需[显式映射](../documents/Agent开发操作手册.md#扩展-json-请求字段)，并把请求子类传入入口的 `request`。原生表单和 AG-UI 各自解析输入。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
+
+普通调用与 AG-UI 每次请求使用独立组件实例。模型客户端等资源可能被 SDK 复用，不在客户端对象或工具闭包中保存用户数据。
 
 ### 输出校验与失败处理
 
-注册表要求工厂返回由 `build_structured_agent` 装配的普通与流式实例。直接返回未接入校验的 `Agent` 会在启动时被拒绝。原生表单的额外参数不能替换注册的输出模型。
+注册时拒绝不带输出校验的组件、普通和流式实例的 ID 或契约不一致、路由冲突。公开入口的 Pydantic 输出必须是 JSON 对象。客户端需检查完成事件和实际内容。
 
 | 入口 | 成功条件 | 模型异常或输出不合规 |
 | --- | --- | --- |
-| 业务 JSON | 返回符合模型的对象 | HTTP 502，`detail.code` 为 `<id>_failed` |
-| 原生表单 `stream=false` | `status=COMPLETED`，`content` 为合规对象 | 同上 |
-| 原生表单 `stream=true` | 默认返回校验过的 `RunContent` 和最终的 `RunCompleted` | 返回 `RunError`，不发送 `RunCompleted` |
-| AG-UI | 拼接分片后核对完整结果及 `RUN_FINISHED` | 收到 `RUN_ERROR` 时丢弃已收分片 |
+| 平台 JSON | 返回符合模型的对象 | HTTP 502，`detail.code` 为 `<id>_failed` |
+| 原生表单 `stream=false` | `status=COMPLETED`，`content` 为合规对象 | Agent 和 Team 返回 502。Agno 的 Workflow 路由将运行异常转成 500 |
+| 原生流 | `RunCompleted`、`TeamRunCompleted` 或 `WorkflowCompleted` | `RunError`、`TeamRunError` 或 `WorkflowError` |
+| AG-UI 与步骤流 | 收到 `RUN_FINISHED` 后解析完整 JSON | 收到 `RUN_ERROR` 或流中断时丢弃片段 |
 
-原生表单默认开启流式模式。若显式设置 `stream_events=false`，只保留结果或错误事件。需要确认完成事件时保持默认设置。流式响应的 HTTP 200 仅表示已建立连接。
+Agent 和 Team 设置 `stream_events=false` 时只保留原生内容或错误事件。工作流步骤流通过 `STEP_STARTED` 和 `STEP_FINISHED` 携带步骤名，最终结果在 `TEXT_MESSAGE_CONTENT` 中发送。所有流的 HTTP 200 仅表示已建立连接。
+
+`AGENT_RUN_TIMEOUT_SECONDS` 是可选的 HTTP POST 执行总时限。开发和测试默认关闭，生产默认 90 秒，显式设为 `off` 可关闭。超时后尚未发响应头时返回 504，已建立的事件流发送对应错误事件。工具调用次数按组件限制。阻塞 I/O、外部写入和跨进程任务仍要自行设置终止与补偿策略。
 
 Azure 适配器保留严格对象结构，将长度、数值范围、正则等约束留给本地 Pydantic 校验。字段名、嵌套对象和引用保持不变。选择支持[结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs#unsupported-type-specific-keywords)的部署，按[生产验收步骤](../documents/Agent开发操作手册.md#生产配置与离线交付)实测模型。
 

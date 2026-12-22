@@ -14,6 +14,23 @@ def test_default_config_is_relative_to_code(tmp_path, monkeypatch, config_root):
     assert settings.model_provider == "local"
     assert settings.port == 7777
     assert settings.api_key is None
+    assert settings.run_timeout_seconds is None
+
+
+def test_production_run_timeout_can_be_overridden(config_root):
+    env = {
+        "SPRING_PROFILES_ACTIVE": "prod",
+        "AGENT_API_KEY": "x" * 32,
+        "AZURE_OPENAI_ENDPOINT": "https://example.invalid",
+        "AZURE_OPENAI_API_KEY": "example",
+        "AZURE_OPENAI_DEPLOYMENT_NAME": "model",
+        "AZURE_OPENAI_API_VERSION": "2024-10-21",
+    }
+    assert load_settings(config_root, env).run_timeout_seconds == 90
+    env["AGENT_RUN_TIMEOUT_SECONDS"] = "off"
+    assert load_settings(config_root, env).run_timeout_seconds is None
+    env["AGENT_RUN_TIMEOUT_SECONDS"] = "45.5"
+    assert load_settings(config_root, env).run_timeout_seconds == 45.5
 
 
 def test_selected_file_only_and_process_overrides(tmp_path):
@@ -33,7 +50,8 @@ def test_selected_file_only_and_process_overrides(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "profile", ["staging", "../prod", "test,prod", "", "development", "testing", "production"]
+    "profile",
+    ["staging", "../prod", "test,prod", "", "development", "testing", "production"],
 )
 def test_profile_must_be_allowlisted(profile):
     with pytest.raises(ValueError, match="dev、test、prod"):
@@ -70,6 +88,11 @@ def test_invalid_file_and_missing_file(tmp_path):
         ({"AGENT_PORT": "65536"}, "port"),
         ({"MODEL_MAX_RETRIES": "-1"}, "retries"),
         ({"MODEL_TIMEOUT_SECONDS": "0"}, "timeout"),
+        ({"AGENT_RUN_TIMEOUT_SECONDS": "0"}, "run_timeout"),
+        ({"AGENT_RUN_TIMEOUT_SECONDS": "inf"}, "run_timeout"),
+        ({"AGENT_API_KEY": "bad key"}, "AGENT_API_KEY"),
+        ({"AGENT_API_KEY": "bad\nkey"}, "AGENT_API_KEY"),
+        ({"AGENT_API_KEY": "令牌"}, "AGENT_API_KEY"),
         ({"MODEL_PROVIDER": "azure"}, "AZURE_OPENAI_ENDPOINT"),
         ({"SPRING_PROFILES_ACTIVE": "prod", "MODEL_PROVIDER": "local"}, "azure"),
         ({"SPRING_PROFILES_ACTIVE": "prod"}, "AGENT_API_KEY"),

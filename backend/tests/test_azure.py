@@ -8,9 +8,9 @@ from agno.utils.log import agent_logger
 from probe import ProbeModel, ProbeResult, probe_spec
 from pydantic import BaseModel, Field, ValidationError
 
-from app.agents.runner import RunError
 from app.application import create_app
 from app.core.config import load_settings
+from app.harness.outputs import RunError
 from app.models import build_model
 
 AZURE = {
@@ -113,7 +113,9 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
         requests.append(request)
         if len(requests) == 1:
             return httpx.Response(
-                429, json={"error": {"message": "retry"}}, headers={"retry-after-ms": "1"}
+                429,
+                json={"error": {"message": "retry"}},
+                headers={"retry-after-ms": "1"},
             )
         return completion(data)
 

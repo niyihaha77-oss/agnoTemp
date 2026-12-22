@@ -1,22 +1,21 @@
 """结构化 Agent 的公共装配逻辑。"""
 
-import json
-import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from agno.agent import Agent
 from agno.models.base import Model
+from agno.tools.function import Function
 from pydantic import BaseModel
 
 from app.core.config import APP_DIR
+from app.core.contracts import TextRequest, validate_agent_id
 from app.core.observability import configure_agno_logging
 from app.models import LocalModel
+from app.skills import load_skills
+from app.tools import bind_tools
 
-from .runner import TextRequest, ValidatedAgent
-from .streaming import ValidatedStreamAgent
-
-_RULES = json.loads((APP_DIR / "resources/agent_id.json").read_text(encoding="utf-8"))
+from .runner import ValidatedAgent, ValidatedStreamAgent
 
 
 @dataclass(frozen=True)
@@ -30,21 +29,6 @@ class AgentSpec:
     operation: str | None = None
 
 
-def validate_agent_id(agent_id: str | None) -> None:
-    if not isinstance(agent_id, str) or not re.fullmatch(_RULES["pattern"], agent_id):
-        raise ValueError(f"无效的 Agent ID · {agent_id!r}，请使用小写蛇形命名，如 data_review")
-    if agent_id in _RULES["reservedNames"] or any(
-        part in _RULES["reservedParts"] for part in agent_id.split("_")
-    ):
-        raise ValueError(f"无效的 Agent ID · {agent_id} 使用了保留名称或测试标记")
-
-
-def validate_agent_route(path: str) -> None:
-    # 两端只注册同源固定路径。页面目录和公开健康检查不接收业务请求。
-    if not isinstance(path, str) or not re.fullmatch(_RULES["routePattern"], path):
-        raise ValueError("无效的 Agent 路由，请使用独立的同源绝对路径，如 /api/data_review")
-
-
 def build_structured_agent(
     model: Model,
     *,
@@ -53,6 +37,9 @@ def build_structured_agent(
     output_schema: type[BaseModel],
     streaming: bool = False,
     instructions: str | None = None,
+    tools: Sequence[Callable | Function] = (),
+    skill_names: Sequence[str] = (),
+    tool_call_limit: int = 8,
 ) -> Agent:
     configure_agno_logging()
     validate_agent_id(agent_id)
@@ -66,6 +53,9 @@ def build_structured_agent(
         name=name,
         model=model,
         instructions=instructions,
+        tools=bind_tools(tools, tool_call_limit),
+        skills=load_skills(skill_names),
+        tool_call_limit=tool_call_limit,
         output_schema=output_schema,
         parse_response=not streaming,
         telemetry=False,

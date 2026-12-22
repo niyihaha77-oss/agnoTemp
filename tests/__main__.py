@@ -10,6 +10,7 @@ from urllib.error import HTTPError, URLError
 
 from scripts.check_boundaries import ROOT, authorize, scan
 
+from .evals.evaluation import evaluate
 from .integration.smoke import check
 
 
@@ -18,8 +19,11 @@ def main() -> int:
     commands = parser.add_subparsers(dest="action", required=True)
     selected = commands.add_parser("check", help="运行具名的根目录测试模块或用例")
     selected.add_argument("names", metavar="tests.包.模块", nargs="+")
+    evaluation = commands.add_parser("eval", help="评测指定入口的离线用例")
+    evaluation.add_argument("entry_id", help="注册表中的入口 ID")
+    evaluation.add_argument("--port", type=int, default=7777, help="本机端口")
     for mode, help_text in (
-        ("smoke", "核对全部已注册 Agent 的验收样例和真实接口"),
+        ("smoke", "核对全部已注册入口的验收样例和真实接口"),
         ("platform", "验证真实接口并用 React 组件联调当前服务"),
     ):
         command = commands.add_parser(mode, help=help_text)
@@ -44,6 +48,9 @@ def main() -> int:
     if not 1 <= args.port <= 65535:
         parser.error("端口应在 1 至 65535 之间")
     try:
+        if args.action == "eval":
+            evaluate(args.port, args.entry_id)
+            return 0
         check(args.port, check_page=args.check_page)
     except HTTPError as exc:
         raise SystemExit(f"接口返回 HTTP {exc.code}，请检查服务日志和端口。") from None

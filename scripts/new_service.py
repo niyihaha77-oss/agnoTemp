@@ -63,6 +63,7 @@ FILES = (
     "tests/README.md",
     "documents/README.md",
     "documents/Agent开发操作手册.md",
+    "documents/需求分析与架构选型指南.md",
     "documents/Docker打包准则.md",
     "scripts/new_service.py",
     "scripts/check_env.py",
@@ -132,9 +133,17 @@ def sources(root: Path) -> list[Path]:
                 if (folder / d).relative_to(root).as_posix() not in TREES
                 and not any(fnmatchcase(d, pattern) for pattern in filters)
             ]
+            if folder.parent == root / "backend/app/skills":
+                dirs.clear()
+                if "SKILL.md" in filenames:
+                    candidates.add(folder / "SKILL.md")
+                continue
             for name in filenames:
                 path = folder / name
-                prompt = name == "prompt.md" and folder.parent == root / "backend/app/agents"
+                prompt = name == "prompt.md" and folder.parent in (
+                    root / "backend/app/agents",
+                    root / "backend/app/teams",
+                )
                 if (prompt or path.suffix in allowed) and not any(
                     fnmatchcase(name, p) for p in filters
                 ):

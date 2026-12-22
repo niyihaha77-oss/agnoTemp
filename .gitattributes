@@ -23,6 +23,8 @@ Dockerfile text eol=lf
 *.env.example text eol=lf
 backend/app/config/*.local.* export-ignore
 *.md text eol=lf
+backend/app/skills/*/** export-ignore
+backend/app/skills/*/SKILL.md -export-ignore
 uv.lock text eol=lf
 requirements.txt text eol=lf
 

@@ -1,9 +1,14 @@
 // 首条覆盖调试台的默认示例。预期字段和页面文案独立于业务代码，按可见的完整行比对。
-export interface PreviewCase {
-  text: string
+interface ExpectedPreview {
   expected: Record<string, unknown>
   visible: [string, ...string[]]
   absent?: string[]
+}
+
+export interface PreviewCase extends ExpectedPreview {
+  text: string
+  fields?: Record<string, unknown>
+  stream?: ExpectedPreview
 }
 
 export const previewCases = new Map<string, [PreviewCase, ...PreviewCase[]]>()

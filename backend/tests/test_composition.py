@@ -1,0 +1,308 @@
+"""真实 Agno 装配，所有模型和输入都在测试进程中离线构造。"""
+
+import asyncio
+import json
+from dataclasses import replace
+
+import httpx
+import pytest
+from agno.agent import Agent
+from agno.models.response import ModelResponse
+from agno.team import Team
+from agno.team.mode import TeamMode
+from agno.workflow import Step, StepInput, StepOutput
+from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
+
+from app import registry
+from app.application import create_app
+from app.teams import TeamSpec, build_structured_team
+from app.workflows import ValidatedWorkflow, WorkflowSpec
+
+
+def make_group(settings, *, streaming=False):
+    members = [Agent(id="internal", model=ProbeModel(), telemetry=False)]
+    return build_structured_team(
+        ProbeModel(),
+        team_id="group",
+        name="协作探针",
+        members=members,
+        output_schema=ProbeResult,
+        streaming=streaming,
+    )
+
+
+GROUP = TeamSpec(make_group, ProbeRequest, "验证团队")
+
+
+def connect(settings, monkeypatch, *entries):
+    monkeypatch.setattr(registry, "ENTRIES", entries)
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    )
+
+
+def events(response):
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(row[5:]) for row in response.text.splitlines() if row.startswith("data:")]
+
+
+def agui(text):
+    return {
+        "threadId": "thread",
+        "runId": "run",
+        "messages": [{"id": "m", "role": "user", "content": text}],
+        "state": {},
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
+    }
+
+
+@pytest.mark.parametrize(
+    ("spec", "kind", "key"), [(probe_spec(), Agent, "probe"), (GROUP, Team, "group")]
+)
+async def test_agui_isolates_simultaneous_runs(settings, monkeypatch, spec, kind, key):
+    instances = []
+    original = kind.arun
+
+    def track(instance, *args, **kwargs):
+        instances.append(instance)
+        return original(instance, *args, **kwargs)
+
+    monkeypatch.setattr(kind, "arun", track)
+    async with connect(settings, monkeypatch, spec) as client:
+
+        async def submit(text):
+            body = {**agui(text), "runId": text, "threadId": text}
+            stream = events(await client.post(f"/api/{key}/agui", json=body))
+            assert stream[-1]["type"] == "RUN_FINISHED"
+            assert stream[-1]["runId"] == text
+            assert json.loads("".join(item.get("delta", "") for item in stream)) == {"value": text}
+
+        await asyncio.gather(submit("one"), submit("two"))
+        assert len(instances) == 2 and instances[0] is not instances[1]
+
+
+async def test_team_only_and_no_member_route(settings, monkeypatch):
+    async with connect(settings, monkeypatch, GROUP) as client:
+        assert (await client.get("/agents")).json() == []
+        assert (await client.get("/workflows")).json() == []
+        assert [x["id"] for x in (await client.get("/teams")).json()] == ["group"]
+        assert (await client.get("/api/v1/catalog")).json() == [
+            {
+                "id": "group",
+                "kind": "team",
+                "name": "协作探针",
+                "description": "验证团队",
+                "json_path": "/api/group",
+                "stream_path": "/api/group/agui",
+                "protocol": "agui",
+            }
+        ]
+        form = {"message": "协作", "stream": "false"}
+        assert (await client.post("/agents/internal/runs", data=form)).status_code == 404
+        assert (await client.post("/api/group", json={"text": ""})).status_code == 422
+        expected = {"value": "协作"}
+        assert (await client.post("/api/group", json={"text": "协作"})).json() == expected
+        native = await client.post("/teams/group/runs", data=form)
+        assert native.json()["content"] == expected
+        assert not native.json().get("messages") and not native.json().get("member_responses")
+        chunks = events(await client.post("/teams/group/runs", data={**form, "stream": "true"}))
+        assert chunks[-1]["event"] == "TeamRunCompleted"
+        assert chunks[-1]["content"] == expected
+        stream = events(await client.post("/api/group/agui", json=agui("协作")))
+        assert [stream[0]["type"], stream[-1]["type"]] == [
+            "RUN_STARTED",
+            "RUN_FINISHED",
+        ]
+        assert json.loads("".join(item.get("delta", "") for item in stream)) == expected
+
+
+async def test_team_bad_result_never_succeeds(settings, monkeypatch):
+    async def invalid(*args, **kwargs):
+        return ModelResponse(role="assistant", content='{"unexpected":"private-output"}')
+
+    async def broken(*args, **kwargs):
+        yield await invalid()
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", invalid)
+    monkeypatch.setattr(ProbeModel, "ainvoke_stream", broken)
+    async with connect(settings, monkeypatch, GROUP) as client:
+        reply = await client.post("/api/group", json={"text": "协作"})
+        assert reply.status_code == 502
+        assert "private-output" not in reply.text
+        native = events(await client.post("/teams/group/runs", data={"message": "正文"}))
+        assert native[-1]["event"] == "TeamRunError"
+        assert "private-output" not in json.dumps(native)
+        stream = events(await client.post("/api/group/agui", json=agui("正文")))
+        assert stream[-1]["type"] == "RUN_ERROR"
+        assert not any(e["type"] == "RUN_FINISHED" for e in stream)
+
+
+def test_combined_registry_rejects_ambiguous_names_and_routes(settings, monkeypatch):
+    for entry in (
+        probe_spec("group"),
+        replace(probe_spec(), json_path="/api/group/agui"),
+    ):
+        monkeypatch.setattr(registry, "ENTRIES", (GROUP, entry))
+        with pytest.raises(ValueError, match="重复"):
+            create_app(settings)
+
+
+def finish(step_input: StepInput) -> StepOutput:
+    return StepOutput(content=ProbeResult(value=str(step_input.input)))
+
+
+def workflow(*steps):
+    def make(settings):
+        return ValidatedWorkflow(
+            id="pipe", name="流程探针", output_schema=ProbeResult, steps=list(steps)
+        )
+
+    return WorkflowSpec(make, ProbeRequest, "验证工作流")
+
+
+async def test_workflow_native_json_and_steps(settings, monkeypatch):
+    entry = workflow(Step(name="prepare", executor=finish))
+    async with connect(settings, monkeypatch, entry) as client:
+        assert (await client.get("/agents")).json() == []
+        assert (await client.get("/teams")).json() == []
+        assert [x["id"] for x in (await client.get("/workflows")).json()] == ["pipe"]
+        assert (await client.get("/api/v1/catalog")).json() == [
+            {
+                "id": "pipe",
+                "kind": "workflow",
+                "name": "流程探针",
+                "description": "验证工作流",
+                "json_path": "/api/pipe",
+                "stream_path": "/api/pipe/events",
+                "protocol": "events",
+            }
+        ]
+        paths = (await client.get("/openapi.json")).json()["paths"]
+        response = paths["/api/pipe/events"]["post"]["responses"]["200"]
+        assert set(response["content"]) == {"text/event-stream"}
+        for path in ("/api/pipe", "/api/pipe/events"):
+            assert (await client.post(path, json={"text": ""})).status_code == 422
+        assert (await client.post("/api/pipe/agui", json=agui("内容"))).status_code == 404
+        expected = {"value": "内容"}
+        assert (await client.post("/api/pipe", json={"text": "内容"})).json() == expected
+        url = "/workflows/pipe/runs"
+        native = await client.post(url, data={"message": "内容", "stream": "false"})
+        assert native.json()["content"] == expected
+        chunks = events(await client.post(url, data={"message": "内容", "stream": "true"}))
+        assert chunks[-1]["event"] == "WorkflowCompleted"
+        assert chunks[-1]["content"] == expected
+        data = events(await client.post("/api/pipe/events", json={"text": "内容"}))
+        assert [item["type"] for item in data] == [
+            "RUN_STARTED",
+            "STEP_STARTED",
+            "STEP_FINISHED",
+            "TEXT_MESSAGE_CONTENT",
+            "RUN_FINISHED",
+        ]
+        assert data[1]["stepName"] == data[2]["stepName"] == "prepare"
+        assert json.loads(data[3]["delta"]) == expected
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+async def test_invalid_workflow_result_is_not_published(settings, monkeypatch, succeeds):
+    def broken(step_input: StepInput) -> StepOutput:
+        return StepOutput(content={"wrong": "private-output"}, success=succeeds)
+
+    entry = workflow(Step(name="transform", executor=broken))
+    async with connect(settings, monkeypatch, entry) as client:
+        result = await client.post("/api/pipe", json={"text": "输入"})
+        assert result.status_code == 502
+        assert "private-output" not in result.text
+        stream = events(await client.post("/api/pipe/events", json={"text": "输入"}))
+        assert stream[-1]["type"] == "RUN_ERROR"
+        assert not any(e["type"] == "RUN_FINISHED" for e in stream)
+        native = events(
+            await client.post("/workflows/pipe/runs", data={"message": "输入", "stream": "true"})
+        )
+        assert native[-1]["event"] == "WorkflowError"
+        assert "private-output" not in json.dumps([stream, native])
+
+
+async def test_hybrid_delegates_to_two_members_then_runs_code(settings, monkeypatch):
+    calls = []
+
+    class Worker(ProbeModel):
+        async def ainvoke(self, **kwargs):
+            calls.append(self.id)
+            return ModelResponse(role="assistant", content="private-member")
+
+    class Dispatcher(ProbeModel):
+        async def ainvoke(self, **kwargs):
+            if any(msg.role == "tool" for msg in kwargs["messages"]):
+                calls.append("join")
+                return ModelResponse(role="assistant", content="private-intermediate")
+            calls.append("dispatch")
+            return ModelResponse(
+                role="assistant",
+                tool_calls=[
+                    {
+                        "id": "r1",
+                        "type": "function",
+                        "function": {
+                            "name": "delegate_task_to_members",
+                            "arguments": '{"task":"ok"}',
+                        },
+                    }
+                ],
+            )
+
+    def merge(step_input: StepInput) -> StepOutput:
+        assert step_input.previous_step_content == "private-intermediate"
+        calls.append("finish")
+        return StepOutput(content=ProbeResult(value="done"))
+
+    group = Team(
+        id="inside",
+        name="inside",
+        members=[
+            Agent(id=key, name=key, model=Worker(id=key), telemetry=False)
+            for key in ("worker_a", "worker_b")
+        ],
+        mode=TeamMode.broadcast,
+        model=Dispatcher(),
+        tool_call_limit=2,
+        telemetry=False,
+    )
+    entry = workflow(Step(name="group", team=group), Step(name="merge", executor=merge))
+    async with connect(settings, monkeypatch, entry) as client:
+        assert (await client.get("/teams")).json() == []
+        assert (await client.get("/agents")).json() == []
+        result = await client.post("/api/pipe", json={"text": "合并"})
+        assert result.json() == {"value": "done"}
+        assert calls[0] == "dispatch"
+        assert sorted(calls[1:3]) == ["worker_a", "worker_b"]
+        assert calls[3:] == ["join", "finish"]
+        native = await client.post(
+            "/workflows/pipe/runs", data={"message": "合并", "stream": "false"}
+        )
+        assert native.json()["content"] == {"value": "done"}
+        assert "private-intermediate" not in native.text
+        assert "private-member" not in native.text
+        assert not native.json().get("step_executor_runs")
+
+
+async def test_combined_catalog_and_nested_structured_stream(settings, monkeypatch):
+    entry = workflow(
+        Step(name="first", agent=probe_spec("inner").factory(ProbeModel())),
+        Step(name="second", team=make_group(settings)),
+        Step(name="last", executor=finish),
+    )
+    async with connect(settings, monkeypatch, probe_spec(), GROUP, entry) as client:
+        rows = (await client.get("/api/v1/catalog")).json()
+        assert [row["kind"] for row in rows] == ["agent", "team", "workflow"]
+        stream = events(await client.post("/api/pipe/events", json={"text": "abc"}))
+        assert [e["stepName"] for e in stream if e["type"] == "STEP_FINISHED"] == [
+            "first",
+            "second",
+            "last",
+        ]
+        assert stream[-1]["type"] == "RUN_FINISHED"
+        assert [json.loads(e["delta"]) for e in stream if "delta" in e] == [{"value": "abc"}]

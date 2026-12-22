@@ -24,11 +24,21 @@ function agui() {
 }
 
 const request = vi.fn<typeof fetch>()
+const catalogRequest = vi.fn<typeof fetch>()
+const flow = {
+  id: 'pipe', name: '流程', description: '工作流探针', kind: 'workflow', protocol: 'events',
+  json_path: '/api/pipe', stream_path: '/api/pipe/events',
+}
 
 beforeEach(() => {
   agents.splice(0, agents.length, probe('alpha'), probe('beta'))
   request.mockReset()
-  vi.stubGlobal('fetch', request)
+  catalogRequest.mockReset().mockImplementation(async () => Response.json(agents.map((item) => ({
+    id: item.id, name: item.name, description: item.description,
+    kind: 'agent', protocol: 'agui', json_path: item.endpoints.json, stream_path: item.endpoints.stream,
+  }))))
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+    input === '/api/v1/catalog' ? catalogRequest(input, init) : request(input, init))
   installLayoutMocks()
 })
 afterEach(cleanup)
@@ -48,13 +58,14 @@ describe('Agent 调试台', () => {
     expect(request).toHaveBeenCalledTimes(1)
   })
 
-  it('空项目只检查服务状态并提示接入，不发起运行请求', async () => {
+  it('空项目检查服务状态和入口清单并提示接入，不发起运行请求', async () => {
     agents.length = 0
     request.mockResolvedValueOnce(Response.json(health))
     await setup()
     expect(screen.getByRole('heading', { name: '尚未接入 Agent' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /运行 Agent/ })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
+    expect(catalogRequest.mock.calls.map(([url]) => url)).toEqual(['/api/v1/catalog'])
     expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/health'])
   })
 
@@ -143,11 +154,15 @@ describe('Agent 调试台', () => {
     request.mockResolvedValueOnce(Response.json({ ...health, auth_required: true }))
       .mockResolvedValueOnce(new Response('provider-secret', { status: 401 }))
     const user = await setup()
-    const button = screen.getByRole('button', { name: /运行 Agent/ }) as HTMLButtonElement
+    const button = screen.getByRole('button', { name: /加载入口/ }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
+    expect(catalogRequest).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('服务令牌'), { target: { value: 'test-token' } })
     await user.click(button)
+    expect(new Headers(catalogRequest.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer test-token')
+    await user.click(await screen.findByRole('button', { name: /运行 Agent/ }))
     await screen.findByText(/访问令牌无效/)
+    expect(screen.getByLabelText('服务令牌')).toHaveProperty('value', '')
     const options = request.mock.calls[1]?.[1]
     expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer test-token')
     expect(String(options?.body)).not.toContain('test-token')
@@ -208,5 +223,66 @@ describe('Agent 调试台', () => {
     await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
     await screen.findByText(/响应字段不符合约定/)
     expect(screen.queryByText('已完成')).toBeNull()
+  })
+  it('没有前端组件时也能运行 Workflow，显示步骤并发送自定义字段', async () => {
+    const events = [
+      { type: 'RUN_STARTED' },
+      { type: 'STEP_STARTED', stepName: '准备' },
+      { type: 'STEP_FINISHED', stepName: '准备' },
+      { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) },
+      { type: 'RUN_FINISHED' },
+    ]
+    catalogRequest.mockResolvedValueOnce(Response.json([flow]))
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
+      new Response(events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    )
+    const user = await setup()
+    expect(screen.getByText('步骤流 SSE')).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('输入正文'), { target: { value: '流程输入' } })
+    await user.click(screen.getByText('附加参数'))
+    const fields = screen.getByLabelText('JSON 字段')
+    fireEvent.change(fields, { target: { value: '{"text":"替换"}' } })
+    const button = screen.getByRole('button', { name: /运行 Workflow/ })
+    expect(button).toHaveProperty('disabled', true)
+    fireEvent.change(fields, { target: { value: '{"choice":"first"}' } })
+    await user.click(button)
+    await screen.findByText('已完成')
+    expect(request.mock.calls[1]?.[0]).toBe('/api/pipe/events')
+    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body))).toEqual({
+      text: '流程输入', choice: 'first',
+    })
+    expect(screen.getByText(/返回内容/)).toBeTruthy()
+    await user.click(screen.getByRole('tab', { name: '事件流' }))
+    expect(screen.getAllByText('准备')).toHaveLength(2)
+  })
+
+  it('刷新入口后按最新清单显示，拒绝无效服务目录', async () => {
+    catalogRequest.mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json([{ ...flow, stream_path: '//elsewhere' }]))
+    request.mockImplementation(async () => Response.json(health))
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /刷新入口/ }))
+    await screen.findByText(/入口清单/)
+    expect(screen.queryByRole('button', { name: /运行/ })).toBeNull()
+    await user.click(screen.getByRole('button', { name: /重新连接/ }))
+    expect(await screen.findByLabelText('alpha 输入')).toBeTruthy()
+  })
+
+  it('失败的流式输出不能留在预览、JSON 和事件日志里', async () => {
+    const body = ['{"type":"RUN_STARTED"}', '{"type":"TEXT_MESSAGE_CONTENT","delta":"private-partial"}',
+      '{"type":"RUN_ERROR","message":"secret"}'].map((row) => 'data: ' + row + '\n\n').join('')
+    request.mockResolvedValueOnce(Response.json(health))
+      .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByText(/运行失败/)
+    for (const name of ['结果预览', 'JSON', '事件流']) {
+      await user.click(screen.getByRole('tab', { name }))
+      expect(document.body.textContent).not.toContain('private-partial')
+    }
+    expect(screen.getByRole('button', { name: '复制 JSON' })).toHaveProperty('disabled', true)
+    expect(screen.getByText('RUN_ERROR')).toBeTruthy()
   })
 })

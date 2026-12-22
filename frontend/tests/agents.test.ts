@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
+import { resolveCatalog } from '../src/features/catalog'
 import { probe } from './probe'
 import { agents, discoverAgents } from '../src/features/agents'
 import viteConfig from '../vite.config'
 import { casesFor, previewCases } from './previewCases'
-
 
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
   const feature = probe('probe')
@@ -16,7 +16,7 @@ it('自定义地址使用同源接口路径，避开调试台和健康检查', (
   for (const path of [
     '', 'relative', '//other.example', 'https://other.example/review', '/\\other.example',
     '/home', '/home/review', '/health', '/api/health', '/api/../home', '/api/%2e%2e/home',
-    '/api//review', '/api/review/', '/api/review?source=app', '/api/review#preview',
+    '/teams/alpha/runs', '/agents', '/workflows', '/api/v1/catalog', '/docs', '/api//review', '/api/review/', '/api/review?source=app', '/api/review#preview',
   ]) {
     for (const mode of ['json', 'stream'] as const) {
       expect(() => probe('probe', { ...endpoints, [mode]: path }), path).toThrow(/Agent 路由/)
@@ -36,6 +36,8 @@ it('注册只接收已定义的 Agent，并检查目录、接口冲突和空清�
   expect(() => discoverAgents({ './notes/index.tsx': feature })).toThrow(/目录/)
   expect(() => discoverAgents({ './probe/extra/index.tsx': feature })).toThrow(/目录/)
   expect(discoverAgents({})).toEqual([])
+  expect(discoverAgents({ './probe.feature.tsx': feature })).toEqual([feature])
+  expect(() => discoverAgents({ [entry]: feature, './probe.feature.tsx': feature })).toThrow(/重复/)
   const conflict = probe('notes', { json: feature.endpoints.stream, stream: '/api/notes/agui' })
   expect(() => discoverAgents({ [entry]: feature, './notes/index.tsx': conflict })).toThrow(/重复.*地址/)
 })
@@ -53,8 +55,9 @@ it('Agent ID 必须可用作后端模块名和前端业务目录名', () => {
 })
 
 it('按顺序和 ID 排序，收录每一个业务目录', () => {
-  const modules = import.meta.glob('../src/features/*/index.tsx')
-  const folders = Object.keys(modules).map((path) => path.split('/').at(-2))
+  const modules = import.meta.glob(['../src/features/*/index.tsx', '../src/features/*.feature.tsx'])
+  const folders = Object.keys(modules).map((path) =>
+    path.endsWith('/index.tsx') ? path.split('/').at(-2) : path.split('/').at(-1)?.split('.')[0])
   expect(agents.map((item) => item.id).sort()).toEqual(folders.sort())
   const sorted = discoverAgents({
     './beta/index.tsx': probe('beta'),
@@ -65,18 +68,22 @@ it('按顺序和 ID 排序，收录每一个业务目录', () => {
   expect(sorted[0]?.endpoints).toEqual({ json: '/api/gamma', stream: '/api/gamma/agui' })
 })
 
-it('每个 Agent 都有独立的页面预期，第一条使用默认示例', () => {
-  expect([...previewCases.keys()].sort()).toEqual(agents.map(({ id }) => id).sort())
+it('每个定制组件都有独立的页面预期，第一条使用默认示例', () => {
+  for (const { id } of agents) expect(previewCases.has(id), id).toBe(true)
   for (const agent of agents) {
-    const cases = casesFor(agent.id)
-    expect(cases[0].text, agent.id).toBe(agent.example)
-    for (const { text, expected, visible, absent = [] } of cases) {
-      expect(text.trim(), agent.id).not.toBe('')
-      expect(Object.keys(expected).length, agent.id).toBeGreaterThan(0)
-      expect(visible.length, agent.id).toBeGreaterThan(0)
-      for (const label of visible) {
-        expect(label.trim(), agent.id).not.toBe('')
-        expect(absent, agent.id).not.toContain(label)
+    expect(casesFor(agent.id)[0].text, agent.id).toBe(agent.example)
+  }
+  for (const [id, cases] of previewCases) {
+    for (const sample of cases) {
+      expect(sample.text.trim(), id).not.toBe('')
+      const views = sample.stream ? [sample, sample.stream] : [sample]
+      for (const { expected, visible, absent = [] } of views) {
+        expect(Object.keys(expected).length, id).toBeGreaterThan(0)
+        expect(visible.length, id).toBeGreaterThan(0)
+        for (const label of visible) {
+          expect(label.trim(), id).not.toBe('')
+          expect(absent, id).not.toContain(label)
+        }
       }
     }
   }
@@ -93,7 +100,7 @@ it('Vite 开发和预览代理覆盖所有 Agent 接口，按路径段匹配', (
         expect(matches(path), `${key} 未代理 ${id} 的 ${path}，请检查 vite.config.ts`).not.toHaveLength(0)
       }
     }
-    for (const path of ['/api/health', '/agents', '/docs', '/openapi.json?version=1']) {
+    for (const path of ['/api/health', '/api/v1/catalog', '/agents', '/teams', '/workflows', '/docs', '/openapi.json?version=1']) {
       expect(matches(path), path).not.toHaveLength(0)
     }
     expect(matches('/home/index.html')).toEqual([])
@@ -102,4 +109,36 @@ it('Vite 开发和预览代理覆盖所有 Agent 接口，按路径段匹配', (
       for (const rule of matches(path)) expect(matches(similar), similar).not.toContain(rule)
     }
   }
+})
+
+const group = {
+  id: 'group', name: '协作', description: '团队协作', kind: 'team', protocol: 'agui',
+  json_path: '/api/group', stream_path: '/api/group/agui',
+}
+const flow = {
+  id: 'flow', name: '执行', description: '流程', kind: 'workflow', protocol: 'events',
+  json_path: '/api/flow', stream_path: '/api/flow/events',
+}
+
+it('仅显示后端发布的入口，无业务组件时回退到结构化 JSON', () => {
+  const local = probe('group')
+  const entries = resolveCatalog([group, flow], [local, probe('offline')])
+  expect(entries.map((x) => x.id)).toEqual(['group', 'flow'])
+  expect(entries[0]?.inputLabel).toBe('group 输入')
+  expect(entries[0]?.kind).toBe('team')
+  expect(entries[1]?.protocol).toBe('events')
+  expect(entries[1]?.endpoints.stream).toBe('/api/flow/events')
+  expect(JSON.parse(entries[1]!.decode({ nested: ['ok'] }).json)).toEqual({ nested: ['ok'] })
+  expect(() => entries[1]?.decode('未校验')).toThrow()
+  expect(() => entries[0]?.decode({ malformed: true })).toThrow()
+  expect(resolveCatalog([], [probe('offline')])).toEqual([])
+})
+
+it('拒绝清单中的非法 ID、冲突、跨域地址与不匹配的流式协议', () => {
+  for (const bad of [
+    { ...flow, id: group.id }, { ...flow, json_path: group.stream_path },
+    { ...flow, id: 'bad_name_test' }, { ...flow, stream_path: '//elsewhere' },
+    { ...flow, kind: 'hybrid' }, { ...flow, protocol: 'agui' },
+    { ...flow, json_path: '/agents/alpha/runs' }, { ...flow, name: '' },
+  ]) expect(() => resolveCatalog([group, bad], [])).toThrow()
 })

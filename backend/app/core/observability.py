@@ -9,7 +9,7 @@ from hmac import compare_digest
 from time import perf_counter
 from uuid import uuid4
 
-from agno.utils.log import agent_logger
+from agno.utils.log import agent_logger, team_logger, workflow_logger
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -33,7 +33,8 @@ def _redact_agno(record: logging.LogRecord) -> bool:
 
 def configure_agno_logging() -> None:
     # 在创建 Agent 时安装，直接调用和 HTTP 服务均受保护。重复注册同一过滤器只生效一次。
-    agent_logger.addFilter(_redact_agno)
+    for agno_logger in (agent_logger, team_logger, workflow_logger):
+        agno_logger.addFilter(_redact_agno)
     # OpenAI SDK 的 DEBUG 日志包含完整 messages 和供应商错误详情。
     sdk_logger = logging.getLogger("openai")
     sdk_logger.setLevel(max(logging.INFO, sdk_logger.getEffectiveLevel()))

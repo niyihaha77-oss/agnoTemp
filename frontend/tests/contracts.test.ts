@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { healthSchema, requestBody } from '../src/api/protocol'
+import { healthSchema, requestBody, parseFields } from '../src/api/protocol'
 import { probe } from './probe'
 
 describe('前后端约定', () => {
@@ -27,4 +27,15 @@ describe('前后端约定', () => {
       expect(() => feature.decode(raw)).toThrow(/响应字段不符合约定/)
     }
   })
+})
+
+it('Workflow 两种调用都发送校验字段，AG-UI 只发送正文', () => {
+  const fields = parseFields('{"choice": "first"}')
+  for (const mode of ['stream', 'json'] as const) {
+    expect(requestBody(mode, '内容', '001', 'events', fields)).toEqual({ text: '内容', choice: 'first' })
+  }
+  expect(requestBody('stream', '内容', '001', 'agui', fields)).not.toHaveProperty('choice')
+  for (const invalid of ['null', '[]', '1', '{"text":"覆盖"}', '{"__proto__":{}}', '{']) {
+    expect(() => parseFields(invalid)).toThrow()
+  }
 })

@@ -7,6 +7,9 @@
 !backend/requirements.txt
 !backend/app/**/*.py
 !backend/app/agents/*/prompt.md
+!backend/app/teams/*/prompt.md
+backend/app/skills/*/**
+!backend/app/skills/*/SKILL.md
 !backend/app/resources/**/*.json
 !backend/app/resources/**/*.yaml
 !backend/app/resources/**/*.yml

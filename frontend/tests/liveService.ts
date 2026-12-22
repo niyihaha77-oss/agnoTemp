@@ -2,6 +2,8 @@ import { expect } from 'vitest'
 import { z } from 'zod'
 import { healthSchema } from '../src/api/protocol'
 import { agents } from '../src/features/agents'
+import { resolveCatalog } from '../src/features/catalog'
+import { previewCases } from './previewCases'
 
 // 两种联调都先确认本机端口、免令牌 local 服务、注册表和路由，再发送示例。
 export async function localService(port: string | undefined) {
@@ -14,16 +16,18 @@ export async function localService(port: string | undefined) {
   const health = healthSchema.parse(await probe.json())
   expect(health.provider).toBe('local')
   expect(health.auth_required).toBe(false)
-  const catalog = await fetch(base + '/agents', { redirect: 'error' })
+  const catalog = await fetch(base + '/api/v1/catalog', { redirect: 'error' })
   expect(catalog.ok).toBe(true)
-  const online = z.array(z.object({ id: z.string() })).parse(await catalog.json())
-  expect(agents.map(({ id }) => id).sort()).toEqual(online.map(({ id }) => id).sort())
+  const entries = resolveCatalog(await catalog.json(), agents)
+  const ids = entries.map(({ id }) => id).sort()
+  expect([...previewCases.keys()].sort()).toEqual(ids)
+  for (const { id } of agents) expect(ids).toContain(id)
   const schema = await fetch(base + '/openapi.json', { redirect: 'error' })
   expect(schema.ok).toBe(true)
   const { paths } = z.object({ paths: z.record(z.string(), z.unknown()) }).parse(await schema.json())
-  for (const { endpoints } of agents) {
+  for (const { endpoints } of entries) {
     expect(paths[endpoints.json]).toHaveProperty('post')
     expect(paths[endpoints.stream]).toHaveProperty('post')
   }
-  return base
+  return { base, entries }
 }

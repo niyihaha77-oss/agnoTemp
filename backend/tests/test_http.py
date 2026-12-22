@@ -9,14 +9,14 @@ from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunErrorEvent
 from agno.utils.log import agent_logger
 from probe import ProbeModel, probe_spec
 
-from app.agents import registry
+from app import registry
 from app.application import create_app
 from app.core.config import load_settings
 
 
 @pytest.fixture
 async def registered_client(settings, monkeypatch):
-    monkeypatch.setattr(registry, "AGENTS", (probe_spec(),))
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
     app = create_app(settings)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -25,7 +25,7 @@ async def registered_client(settings, monkeypatch):
 
 
 async def test_empty_registry_serves_health_and_catalog(settings, monkeypatch):
-    monkeypatch.setattr(registry, "AGENTS", ())
+    monkeypatch.setattr(registry, "ENTRIES", ())
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
@@ -44,7 +44,12 @@ async def test_empty_registry_serves_health_and_catalog(settings, monkeypatch):
         response = await client.get("/agents")
         assert response.status_code == 200
         assert response.json() == []
+        for url in ("/teams", "/workflows", "/api/v1/catalog"):
+            assert (await client.get(url)).json() == []
         assert set((await client.get("/openapi.json")).json()["paths"]) == {
+            "/teams",
+            "/workflows",
+            "/api/v1/catalog",
             "/agents",
             "/api/health",
             "/health",
@@ -52,7 +57,7 @@ async def test_empty_registry_serves_health_and_catalog(settings, monkeypatch):
 
 
 async def test_empty_registry_protects_catalog(config_root, monkeypatch):
-    monkeypatch.setattr(registry, "AGENTS", ())
+    monkeypatch.setattr(registry, "ENTRIES", ())
     settings = load_settings(
         config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
     )
@@ -63,6 +68,9 @@ async def test_empty_registry_protects_catalog(config_root, monkeypatch):
         assert (await client.get("/agents")).status_code == 401
         auth = {"Authorization": "Bearer test-only"}
         assert (await client.get("/agents", headers=auth)).json() == []
+        for url in ("/teams", "/workflows", "/api/v1/catalog"):
+            assert (await client.get(url)).status_code == 401
+            assert (await client.get(url, headers=auth)).json() == []
 
 
 async def test_api_logs_correlation_and_no_payload(registered_client, caplog):
@@ -83,7 +91,11 @@ async def test_api_logs_correlation_and_no_payload(registered_client, caplog):
 
 
 async def test_http_validation_and_generic_failure(registered_client, monkeypatch):
-    for body in [{"text": " "}, {"text": "hi", "biz_id": "a\nb"}, {"text": "hi", "extra": 1}]:
+    for body in [
+        {"text": " "},
+        {"text": "hi", "biz_id": "a\nb"},
+        {"text": "hi", "extra": 1},
+    ]:
         assert (await registered_client.post("/api/probe", json=body)).status_code == 422
 
     async def unavailable(*args, **kwargs):
@@ -97,7 +109,7 @@ async def test_http_validation_and_generic_failure(registered_client, monkeypatc
 
 
 async def test_bearer_covers_custom_and_native_routes(config_root, monkeypatch):
-    monkeypatch.setattr(registry, "AGENTS", (probe_spec(),))
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
     cfg = load_settings(
         config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
     )
@@ -259,7 +271,12 @@ async def test_agno_warnings_never_log_model_data(registered_client, invalid_mod
         agent_logger.removeHandler(caplog.handler)
     out, err = capsys.readouterr()
     logs = caplog.text + out + err
-    for marker in ("private-input", "private-output", "private-argument", "private-trace"):
+    for marker in (
+        "private-input",
+        "private-output",
+        "private-argument",
+        "private-trace",
+    ):
         assert marker not in logs
     assert any(record.name == agent_logger.name for record in caplog.records)
     assert reply.headers["x-correlation-id"] in logs

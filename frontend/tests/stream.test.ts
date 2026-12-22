@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StreamEvent } from '../src/api/protocol'
-import { readAgui } from '../src/api/stream'
+import { readEventStream } from '../src/api/stream'
 
 function stream(source: string | Uint8Array) {
   const bytes = typeof source === 'string' ? new TextEncoder().encode(source) : source
@@ -23,7 +23,7 @@ describe('AG-UI 事件解码', () => {
   it('还原中文分片，忽略心跳并保留事件顺序', async () => {
     const events: StreamEvent[] = []
     const input = ': ping\n\n' + start + message('{"内容":"验') + message('证码"}') + end
-    const output = await readAgui(stream(input), (event) => events.push(event))
+    const output = await readEventStream(stream(input), (event) => events.push(event))
     expect(output).toEqual({ 内容: '验证码' })
     expect(events.map((event) => event.type)).toEqual([
       'RUN_STARTED', 'TEXT_MESSAGE_CONTENT', 'TEXT_MESSAGE_CONTENT', 'RUN_FINISHED',
@@ -32,15 +32,15 @@ describe('AG-UI 事件解码', () => {
 
   it('支持多行 data 和末尾无空行的事件', async () => {
     const data = start + 'data: {"type":"TEXT_MESSAGE_CONTENT",\ndata: "delta":"{}"}\n\n' + end.trim()
-    expect(await readAgui(stream(data), () => {})).toEqual({})
+    expect(await readEventStream(stream(data), () => {})).toEqual({})
   })
 
   it('拒绝 JSON 字符串中损坏的 UTF-8 字节，保留合法的替换字符', async () => {
     const text = start + message('{"title":"\uFFFD"}') + end
-    expect(await readAgui(stream(text), () => {})).toEqual({ title: '\uFFFD' })
+    expect(await readEventStream(stream(text), () => {})).toEqual({ title: '\uFFFD' })
     const bytes = new TextEncoder().encode(text)
     bytes[bytes.indexOf(0xef)] = 0xff
-    await expect(readAgui(stream(bytes), () => {})).rejects.toThrow(/UTF-8/)
+    await expect(readEventStream(stream(bytes), () => {})).rejects.toThrow(/UTF-8/)
   })
 
   it.each([
@@ -50,6 +50,30 @@ describe('AG-UI 事件解码', () => {
     [start + start + end, '重复'],
     [start + 'data: {"type":"TEXT_MESSAGE_CONTENT"}\n\n', '分片格式异常'],
   ])('拒绝不完整或错误的响应 %#', async (input, messageText) => {
-    await expect(readAgui(stream(input), () => {})).rejects.toThrow(messageText)
+    await expect(readEventStream(stream(input), () => {})).rejects.toThrow(messageText)
   })
+})
+
+it('保留工作流步骤名称，拒绝步骤字段缺失', async () => {
+  const events: StreamEvent[] = []
+  const step = 'data: {"type":"STEP_STARTED","stepName":"准备"}\n\n'
+  const finish = 'data: {"type":"STEP_FINISHED","stepName":"准备"}\n\n'
+  await readEventStream(stream(start + step + finish + message('{}') + end), (e) => events.push(e))
+  expect(events[1]).toEqual({ type: 'STEP_STARTED', stepName: '准备' })
+  expect(events[2]).toEqual({ type: 'STEP_FINISHED', stepName: '准备' })
+  await expect(readEventStream(stream(start + step.replace('stepName', 'other') + message('{}') + end),
+    () => {})).rejects.toThrow(/步骤/)
+})
+
+it('并行步骤可交错完成，拒绝无匹配或未闭合的步骤', async () => {
+  const a = 'data: {"type":"STEP_STARTED","stepName":"A"}\n\n'
+  const b = 'data: {"type":"STEP_STARTED","stepName":"B"}\n\n'
+  const closeA = a.replace('STARTED', 'FINISHED')
+  const closeB = b.replace('STARTED', 'FINISHED')
+  const read = (steps: string) => readEventStream(stream(start + steps + message('{}') + end), () => {})
+  expect(await read(a + b + closeA + closeB)).toEqual({})
+  expect(await read(a + a + closeA + closeA)).toEqual({})
+  for (const bad of [a, closeA + a, a + closeB, a + a + closeA]) {
+    await expect(read(bad)).rejects.toThrow(/步骤/)
+  }
 })

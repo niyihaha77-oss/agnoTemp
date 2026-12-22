@@ -2,10 +2,11 @@
 
 import json
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from urllib.request import ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
 
@@ -16,6 +17,9 @@ class Sample:
     json_path: str | None = None
     stream_path: str | None = None
     label: str = ""
+    fields: dict | None = None
+    steps: tuple[str, ...] = ()
+    stream_expected: dict | None = None
 
 
 # 首次安装清单为空。每次注册都要补充独立的验收预期。
@@ -27,11 +31,18 @@ def same_json(actual: object, expected: object) -> bool:
     return json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
-def check(port: int, *, check_page: bool = False) -> None:
+class LocalOnly(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def local_service(port: int):
     base = f"http://127.0.0.1:{port}"
-    client = build_opener(ProxyHandler({}))
+    client = build_opener(ProxyHandler({}), LocalOnly())
 
     def request(path: str, data: dict | None = None):
+        if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
+            raise RuntimeError("仅允许本机固定路径")
         body = json.dumps(data).encode() if data is not None else None
         return client.open(
             Request(base + path, data=body, headers={"Content-Type": "application/json"}),
@@ -44,67 +55,124 @@ def check(port: int, *, check_page: bool = False) -> None:
         raise RuntimeError("服务未就绪")
     if health.get("provider") != "local" or health.get("auth_required") is not False:
         raise RuntimeError("此检查只适用于未设置访问令牌的 local 服务，已跳过模型调用")
-    with request("/agents") as response:
+    with request("/api/v1/catalog") as response:
         registered = json.load(response)
     if not isinstance(registered, list):
         raise RuntimeError("服务未返回有效的 Agent 列表")
-    agents = set()
+    agents = {}
     for item in registered:
         agent_id = item.get("id") if isinstance(item, dict) else None
         if not isinstance(agent_id, str) or not agent_id.strip():
             raise RuntimeError("服务返回了无效的 Agent ID")
         if agent_id in agents:
             raise RuntimeError(f"重复的 Agent ID · {agent_id}")
-        agents.add(agent_id)
-    if uncovered := agents - SAMPLES.keys():
-        raise RuntimeError("未配置验收样例的 Agent · " + ", ".join(sorted(uncovered)))
-    if missing := SAMPLES.keys() - agents:
-        raise RuntimeError("未找到以下 Agent · " + ", ".join(sorted(missing)))
+        kind = item.get("kind")
+        if kind not in ("agent", "team", "workflow"):
+            raise RuntimeError(f"{agent_id} 的入口类型无效")
+        protocol = "events" if kind == "workflow" else "agui"
+        if item.get("protocol") != protocol:
+            raise RuntimeError(f"{agent_id} 的流式协议不正确")
+        agents[agent_id] = item
+    return request, agents
 
-    def compare_stream(path: str, text: str, result: dict) -> int:
-        payload = {
+
+def compare_stream(request, path: str, sample: Sample, result: dict, workflow: bool) -> int:
+    payload = (
+        {**(sample.fields or {}), "text": sample.text}
+        if workflow
+        else {
             "threadId": uuid4().hex,
             "runId": uuid4().hex,
-            "messages": [{"id": "m1", "role": "user", "content": text}],
+            "messages": [{"id": "m1", "role": "user", "content": sample.text}],
             "state": {},
             "tools": [],
             "context": [],
             "forwardedProps": {},
         }
-        with request(path, payload) as response:
-            if response.headers.get_content_type() != "text/event-stream":
-                raise RuntimeError("AG-UI 未返回事件流")
-            try:
-                events = [json.loads(line[5:]) for line in response if line.startswith(b"data:")]
-            except (UnicodeError, json.JSONDecodeError):
-                raise RuntimeError("AG-UI 事件不是有效的 JSON") from None
-        if not all(isinstance(event, dict) for event in events):
-            raise RuntimeError("AG-UI 事件格式异常")
-        types = [event.get("type") for event in events]
-        if "RUN_ERROR" in types:
-            raise RuntimeError("AG-UI 返回 RUN_ERROR，请查看服务端请求日志")
-        if not events or types[0] != "RUN_STARTED" or types[-1] != "RUN_FINISHED":
-            raise RuntimeError("事件流缺少开始或完成标志")
-        if types.count("RUN_STARTED") != 1 or types.count("RUN_FINISHED") != 1:
-            raise RuntimeError("事件流包含重复的开始或完成标志")
-        if events[-1].get("runId") != payload["runId"]:
-            raise RuntimeError("流式响应 runId 不匹配")
-        deltas = [e.get("delta") for e in events if e.get("type") == "TEXT_MESSAGE_CONTENT"]
-        if not deltas or not all(isinstance(part, str) for part in deltas):
-            raise RuntimeError("流式内容缺失或分片格式异常")
+    )
+    with request(path, payload) as response:
+        if response.headers.get_content_type() != "text/event-stream":
+            raise RuntimeError("未返回事件流")
         try:
-            streamed = json.loads("".join(deltas))
-        except json.JSONDecodeError:
-            raise RuntimeError("流式内容不完整，无法解析 JSON") from None
-        if not same_json(streamed, result):
-            raise RuntimeError("流式内容不完整或与 HTTP JSON 结果不一致")
-        return len(deltas)
+            events = [json.loads(line[5:]) for line in response if line.startswith(b"data:")]
+        except (UnicodeError, json.JSONDecodeError):
+            raise RuntimeError("流式事件不是有效的 JSON") from None
+    if not all(isinstance(event, dict) for event in events):
+        raise RuntimeError("流式事件格式异常")
+    types = [event.get("type") for event in events]
+    if "RUN_ERROR" in types:
+        raise RuntimeError("流式接口返回 RUN_ERROR，请查看服务端请求日志")
+    if not events or types[0] != "RUN_STARTED" or types[-1] != "RUN_FINISHED":
+        raise RuntimeError("事件流缺少开始或完成标志")
+    if types.count("RUN_STARTED") != 1 or types.count("RUN_FINISHED") != 1:
+        raise RuntimeError("事件流包含重复的开始或完成标志")
+    if workflow:
+        active = Counter()
+        ends = []
+        for event in events:
+            if event.get("type") not in ("STEP_STARTED", "STEP_FINISHED"):
+                continue
+            name = event.get("stepName")
+            if not isinstance(name, str) or not name.strip():
+                raise RuntimeError("工作流步骤缺少名称")
+            if event["type"] == "STEP_STARTED":
+                active[name] += 1
+            elif active[name]:
+                active[name] -= 1
+                ends.append(name)
+            else:
+                raise RuntimeError("工作流步骤缺少开始事件")
+        if any(active.values()):
+            raise RuntimeError("工作流步骤事件不完整")
+        if sample.steps and tuple(ends) != sample.steps:
+            raise RuntimeError("步骤顺序与验收样例不符")
+    elif events[-1].get("runId") != payload["runId"]:
+        raise RuntimeError("流式响应 runId 不匹配")
+    deltas = [e.get("delta") for e in events if e.get("type") == "TEXT_MESSAGE_CONTENT"]
+    if not deltas or not all(isinstance(part, str) for part in deltas):
+        raise RuntimeError("流式内容缺失或分片格式异常")
+    try:
+        streamed = json.loads("".join(deltas))
+    except json.JSONDecodeError:
+        raise RuntimeError("流式内容不完整，无法解析 JSON") from None
+    target = result if sample.stream_expected is None else sample.stream_expected
+    if not same_json(streamed, target):
+        raise RuntimeError("流式内容不完整或与预期结果不一致")
+    return len(deltas)
+
+
+def check(port: int, *, check_page: bool = False) -> None:
+    base = f"http://127.0.0.1:{port}"
+    request, agents = local_service(port)
+    if uncovered := agents.keys() - SAMPLES.keys():
+        raise RuntimeError("未配置验收样例的 Agent · " + ", ".join(sorted(uncovered)))
+    if missing := SAMPLES.keys() - agents.keys():
+        raise RuntimeError("未找到以下 Agent · " + ", ".join(sorted(missing)))
+
+    for kind in ("agent", "team", "workflow"):
+        with request(f"/{kind}s") as response:
+            native = json.load(response)
+        expected = sorted(key for key, row in agents.items() if row["kind"] == kind)
+        if (
+            not isinstance(native, list)
+            or not all(isinstance(row, dict) and isinstance(row.get("id"), str) for row in native)
+            or sorted(row["id"] for row in native) != expected
+        ):
+            raise RuntimeError(f"{kind} 原生清单与公开入口不一致")
 
     if not agents:
         print(f"通过 · {base} · 服务健康，0 个 Agent，未发起模型调用")
     for agent_id, sample in SAMPLES.items():
         default = f"/api/{agent_id}"
-        with request(sample.json_path or default, {"text": sample.text}) as response:
+        entry = agents[agent_id]
+        workflow = entry["kind"] == "workflow"
+        json_path = sample.json_path or default
+        stream_path = sample.stream_path or (
+            json_path + "/events" if workflow else default + "/agui"
+        )
+        if entry.get("json_path") != json_path or entry.get("stream_path") != stream_path:
+            raise RuntimeError(f"{agent_id} 注册路径与验收样例不一致")
+        with request(json_path, {**(sample.fields or {}), "text": sample.text}) as response:
             if not response.headers.get("X-Correlation-ID"):
                 raise RuntimeError("缺少 X-Correlation-ID")
             result = json.load(response)
@@ -114,9 +182,11 @@ def check(port: int, *, check_page: bool = False) -> None:
             sample.expected(result)
         elif not same_json(result, sample.expected):
             raise RuntimeError(f"{agent_id} 内容与验收样例不符")
-        count = compare_stream(sample.stream_path or default + "/agui", sample.text, result)
+        count = compare_stream(request, stream_path, sample, result, workflow)
         detail = f" · {sample.label}" if sample.label else ""
-        print(f"通过 · {base} · {agent_id}{detail} · HTTP JSON 与 AG-UI 的 {count} 个分片一致")
+        print(
+            f"通过 · {base} · {agent_id}{detail} · HTTP JSON 与 {entry['protocol']} 的 {count} 个分片验收通过"
+        )
 
     if check_page:
         check_assets(request)

@@ -1,6 +1,8 @@
 # 中航 Agent 开发包
 
-基于 Agno、FastAPI 和 React 的开发脚手架。默认使用 `dev` 环境和本地模型适配器，不预装业务 Agent。首次启动无需模型密钥或数据库。
+使用 Agno 开发单 Agent、Team、Workflow 和组合应用。调试台根据后端注册表展示可运行入口。默认 `dev + local`，空项目无需模型密钥或数据库。
+
+拿到 PRD 后，先按[选型指南](documents/需求分析与架构选型指南.md)确定执行方式、权限与验收标准，确认后再开发。
 
 [开发操作手册](documents/Agent开发操作手册.md) · [项目文件树](#项目文件树) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
 
@@ -48,7 +50,7 @@ docker compose up --build --wait --wait-timeout 100
 docker compose ps
 ```
 
-打开[调试台](http://127.0.0.1:7777/home/index.html)。首次启动显示「尚未接入 Agent」，[健康检查](http://127.0.0.1:7777/api/health)返回 `status=ok`，未开启鉴权时 [Agent 列表](http://127.0.0.1:7777/agents)返回 `[]`。这是可用的空项目。
+打开[调试台](http://127.0.0.1:7777/home/index.html)。首次启动显示「尚未接入 Agent」，[健康检查](http://127.0.0.1:7777/api/health)返回 `status=ok`，未开启鉴权时 [入口清单](http://127.0.0.1:7777/api/v1/catalog)返回 `[]`。这是可用的空项目。
 
 执行 `docker compose down` 停止服务。若要同时运行本机后端，先设置 `AGENT_HTTP_PORT` 更改容器映射端口。
 
@@ -86,7 +88,7 @@ npm run dev
 | 模块 | 技术与约束 | 入口 |
 | --- | --- | --- |
 | 服务 | Python 3.13、Agno 2.5.5、AgentOS、FastAPI、Pydantic 2、uv | [backend/app/main.py](backend/app/main.py) |
-| Agent | 公共工厂与独立业务入口、Markdown 提示词、结构化输出、本地模型、Azure OpenAI 和 OpenAI 兼容接口 | [后端注册表](backend/app/agents/registry.py) · [前端业务包发现](frontend/src/features/agents.ts) |
+| 平台 | 显式注册、结构化校验、执行时限、按需绑定工具与技能 | [后端注册表](backend/app/registry.py) · [调试台清单](frontend/src/features/catalog.tsx) |
 | 页面 | React 19、TypeScript 5.9 严格模式、Ant Design 6、Vite 7、Zod 4 | [frontend/src/main.tsx](frontend/src/main.tsx) |
 | Node.js | `^22.22.2` 或 `^24.15.0`，使用 npm 和 `package-lock.json` 锁定依赖 | [frontend/package.json](frontend/package.json) |
 | 测试 | 平台使用 unittest，后端使用 pytest，前端使用 Vitest、jsdom 和 Playwright | [平台测试](tests/README.md) · [后端规范](backend/AGENTS.md) · [前端规范](frontend/AGENTS.md) |
@@ -97,15 +99,36 @@ npm run dev
 ```text
 agnoTemp/
 ├── backend/            Python 与 Agno AgentOS
-│   ├── app/            Agent 工厂与注册、接口、模型适配、环境配置
+│   ├── app/
+│   │   ├── main.py      启动入口
+│   │   ├── application.py  FastAPI 与 AgentOS 装配
+│   │   ├── registry.py  公开入口清单
+│   │   ├── agents/      单 Agent 工厂与执行
+│   │   ├── teams/       多 Agent 协作
+│   │   ├── workflows/   步骤与组合编排
+│   │   ├── tools/       显式绑定的工具
+│   │   ├── skills/      只读技能
+│   │   ├── harness/     执行时限和输出校验
+│   │   ├── api/         HTTP 与步骤事件
+│   │   ├── models/      本地、Azure、OpenAI 兼容适配
+│   │   ├── core/        请求契约、配置读取、鉴权与日志
+│   │   ├── config/      各环境与模型的配置样例
+│   │   └── resources/   环境默认值与前后端共用的命名规则
 │   └── tests/          后端测试、pytest 与覆盖率配置
 ├── frontend/           React、TypeScript 与 Ant Design 6
-│   ├── src/            调试台、Agent 发现与 API 客户端
+│   ├── src/
+│   │   ├── app/         应用入口、主题和语言
+│   │   ├── api/         HTTP、AG-UI 与步骤流
+│   │   ├── features/    入口清单与可选展示组件
+│   │   ├── pages/       调试台
+│   │   ├── components/  共用界面组件
+│   │   ├── hooks/       连接和运行状态
+│   │   └── styles/      页面样式
 │   └── tests/          前端测试
-├── tests/              跨端联调、打包、脚手架与测试隔离检查
+├── tests/              联调、离线评测、打包、脚手架与边界检查
 ├── deploy/             Nginx、容器启动入口和可选的模型配置挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
-├── documents/          开发操作手册与 Docker 打包准则
+├── documents/          选型指南、开发手册与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
 ├── .github/workflows/  测试边界、开发包命名、启动、注册和手册示例回归
@@ -163,22 +186,24 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 | `openai` · OpenAI 兼容 Chat Completions | 将[配置样例](backend/app/config/openai.example.yml)复制为同目录的 `dev.openai.local.yml`，核对 `base_url`、`model`，填写 `api_key`，重启后端。无需设置模型环境变量。参见[百炼接入与容器挂载](documents/Agent开发操作手册.md#接入-openai-兼容接口) |
 | `azure` · Azure OpenAI | 在对应环境的 `.env` 中设置 `MODEL_PROVIDER=azure`、`AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_OPENAI_API_VERSION`、`AZURE_OPENAI_API_KEY` |
 
-模型密钥仅由后端读取。服务令牌 `AGENT_API_KEY` 单独设置，生产要求至少 32 个字符。部署细节见[操作手册](documents/Agent开发操作手册.md#生产配置与离线交付)。
+模型密钥仅由后端读取。服务令牌 `AGENT_API_KEY` 单独设置，仅允许无空格的可打印 ASCII 字符，生产至少 32 位。`AGENT_RUN_TIMEOUT_SECONDS` 控制整个 HTTP POST 执行的时限，开发和测试默认关闭，生产默认 90 秒。可设置大于 0 且不超过 110 的秒数，或使用 `off` 关闭。模型单次请求仍受 `MODEL_TIMEOUT_SECONDS` 限制。部署细节见[操作手册](documents/Agent开发操作手册.md#生产配置与离线交付)。
 
 ## 4. 接口契约
 
 | 可用时机 | 接口 | 用途 |
 | --- | --- | --- |
 | 启动后 | `GET /api/health` | 状态、环境、模型提供方、是否需要令牌 |
-| 启动后 | `GET /health`、`GET /agents` | 存活检查和 Agent 列表 |
+| 启动后 | `GET /health`、`GET /api/v1/catalog` | 存活检查、调试台公开入口清单 |
+| 启动后 | `GET /agents`、`GET /teams`、`GET /workflows` | 各类顶层组件的原生清单 |
 | 非生产环境 | `GET /docs`、`GET /openapi.json` | 当前实例的接口文档与契约 |
-| 注册后 | `POST /api/<id>` | JSON 请求，返回通过输出模型校验的对象 |
-| 注册后 | `POST /api/<id>/agui` | AG-UI 消息与 SSE 事件流 |
-| 注册后 | `POST /agents/<id>/runs` | Agno 原生表单接口 |
+| 注册后 | `POST /api/<id>` | JSON 请求，返回通过输出校验的对象 |
+| Agent 或 Team | `POST /api/<id>/agui` | AG-UI 消息与 SSE 事件流 |
+| Workflow | `POST /api/<id>/events` | 与 JSON 接口相同的请求体，返回步骤进度与最终结果 |
+| 注册后 | `POST /agents/<id>/runs`、`/teams/<id>/runs`、`/workflows/<id>/runs` | Agno 原生表单接口 |
 
-空注册表只装配 FastAPI 和平台接口。注册首个 Agent 后重启后端，AgentOS 会提供原生调用与 AG-UI。业务 JSON 入口默认接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。扩展字段需在业务请求类中[实现输入映射](documents/Agent开发操作手册.md#扩展-json-请求字段)。另外两种协议有各自的输入结构。共享业务限制需在三条路径分别验证。
+空注册表只装配 FastAPI 和平台接口。注册后重启后端即可启用 AgentOS。JSON 请求接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。扩展字段需在请求类中[实现输入映射](documents/Agent开发操作手册.md#扩展-json-请求字段)。原生表单和 AG-UI 各有独立的请求结构。
 
-模型输出校验失败时，业务 JSON 和非流式原生表单返回 HTTP 502。原生流式调用以 `RunError` 报错，AG-UI 以 `RUN_ERROR` 报错。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
+输出不合规时，平台 JSON 返回 502。请求超时且尚未发送响应头时返回 504。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
 
 配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。使用 `X-Correlation-ID` 关联日志。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
 
@@ -188,8 +213,10 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 ID 以小写字母开头，单词由小写字母或数字组成，用单个下划线分隔。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。
 
-1. 在 `backend/app/agents/<id>/` 实现 Agent 和离线模型，提示词放在同包 `prompt.md`。将 `AgentSpec` 加入[注册表](backend/app/agents/registry.py)。
-2. 在 `frontend/src/features/<id>/index.tsx` 默认导出 `defineAgent(...)`，调试台自动发现。自定义同源路径时同步[代理配置](frontend/README.md#自定义接口代理)。
+`<id>` 表示公开入口标识。一个项目可以只发布一个入口，内部复用多个成员、函数和技能。
+
+1. 选择 `agents/`、`teams/` 或 `workflows/` 中的单文件或业务包，把定义加入[注册表](backend/app/registry.py)的 `ENTRIES`。
+2. 重启后端，在调试台刷新入口。需要专用展示时才添加 `frontend/src/features/<id>.feature.tsx` 或 `<id>/index.tsx`。自定义同源路径时同步[代理配置](frontend/README.md#自定义接口代理)。
 3. 补齐[接口验收](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。完整开发、调试和部署流程见[操作手册](documents/Agent开发操作手册.md)。
 
 ### 资源交付范围
@@ -198,7 +225,8 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 
 | 位置 | 用途 | Docker 交付方式 |
 | --- | --- | --- |
-| `backend/app/agents/<id>/prompt.md` | Agent 指令 | 与业务包同路径复制到镜像 |
+| `backend/app/agents/<id>/prompt.md`、`backend/app/teams/<id>/prompt.md` | 项目指令 | 与业务包同路径复制到镜像 |
+| `backend/app/skills/<技能名>/SKILL.md` | 只读技能 | 仅交付技能说明 |
 | [backend/app/resources/](backend/README.md) | 非敏感 JSON、YAML 规则和字典 | 保留在 `/app/app/resources/` |
 | [openai.example.yml](backend/app/config/openai.example.yml) | 只随源码提供空密钥样例 | 私有模型配置通过[可选编排](deploy/compose.openai.yaml)只读挂载，镜像内不含配置文件 |
 | [frontend/src/](frontend/README.md#业务资源) | 业务代码导入的 JSON、图片和字体 | 由 Vite 打入页面或生成资源文件 |
@@ -219,6 +247,9 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | --- | --- | --- |
 | 健康检查、空注册表、鉴权 | `backend` | `uv run --locked pytest -q tests/test_http.py` |
 | 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
+| Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
+| 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
+| 离线质量评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run --python 3.13 python -m tests eval <id>` |
 | 修改调试台入口 | `frontend` | `npm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
 | 修改前端契约和交互 | `frontend` | `npm test -- tests/contracts.test.ts tests/Workbench.test.tsx` |
 | 修改分片处理 | `frontend` | `npm test -- tests/stream.test.ts` |
@@ -228,7 +259,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 测试边界检查 | 根目录 | `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog` |
 | 冒烟判定回归 | 根目录 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke` |
 | 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run --python 3.13 python -m tests smoke --check-page` |
-| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page`，验证空页面或已接入的每个 Agent |
+| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page`，验证空页面或已接入的每个入口 |
 | 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
 离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。

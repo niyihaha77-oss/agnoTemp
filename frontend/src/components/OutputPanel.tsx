@@ -17,7 +17,7 @@ function EmptyResult() {
         <path d="M100 18v10m-5-5h10M15 45v6m-3-3h6" stroke="#91b9ae" strokeWidth="2" strokeLinecap="round" />
       </svg>
       <strong>等待运行</strong>
-      <p>点击「运行 Agent」后，在这里查看结果</p>
+      <p>提交输入后，在这里查看结果</p>
     </div>
   )
 }
@@ -66,14 +66,20 @@ export function OutputPanel({ run, mode, tab, onTab }: Props) {
             {run.status === 'cancelled' &&
               <Alert showIcon type="info" title="已停止接收响应，可修改输入后重新运行" />}
             {tab === 'events' ? (
-              <ol className="event-log" aria-label="AG-UI 事件">
+              <ol className="event-log" aria-label="运行事件">
                 {run.events.map((event, index) => (
-                  <li key={index}><code>{event.type}</code>{event.delta && <span>{event.delta}</span>}</li>
+                  <li key={index}><code>{event.type}</code>{event.stepName && <span>{event.stepName}</span>}</li>
                 ))}
               </ol>
             ) : tab === 'preview' && result ? result.preview : (
-              (result || run.partial) && <pre>{result?.json ?? run.partial}</pre>
+              result && <pre>{result.json}</pre>
             )}
+            {tab === 'preview' && mode === 'stream' && run.events.some((e) => e.stepName) &&
+              <ol className="steps" aria-label="工作流步骤">
+                {run.events.filter((e) => e.stepName).map((e, i) => (
+                  <li key={i}>{e.stepName} · {e.type === 'STEP_STARTED' ? '开始' : '完成'}</li>
+                ))}
+              </ol>}
             {running && <div className="processing" role="status"><Spin size="small" /> 正在生成…</div>}
           </>
         )}

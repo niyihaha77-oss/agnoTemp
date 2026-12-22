@@ -9,7 +9,7 @@ const idPattern = new RegExp(pattern)
 const apiPath = new RegExp(routePattern)
 const definitions = new WeakSet<object>()
 
-function validateAgentId(id: string) {
+export function validateAgentId(id: string) {
   if (typeof id !== 'string' || !idPattern.test(id)) {
     throw new Error(`无效的 Agent ID · ${id}，请使用小写蛇形命名，如 data_review`)
   }
@@ -37,11 +37,10 @@ export function defineAgent<T>({ schema, Result, endpoints, order = 100, ...meta
   validateAgentId(meta.id)
   const json = '/api/' + meta.id
   const routes = endpoints ? { ...endpoints } : { json, stream: json + '/agui' }
-  if (!apiPath.test(routes.json) || !apiPath.test(routes.stream)) {
-    throw new Error('无效的 Agent 路由，请使用独立的同源绝对路径，如 /api/data_review')
-  }
+  validateRoutes(routes)
   const feature = Object.freeze({
     ...meta,
+    customRoutes: endpoints !== undefined,
     order,
     endpoints: Object.freeze(routes),
     decode(raw: unknown) {
@@ -52,6 +51,12 @@ export function defineAgent<T>({ schema, Result, endpoints, order = 100, ...meta
   })
   definitions.add(feature)
   return feature
+}
+
+export function validateRoutes(routes: Endpoints) {
+  if (!apiPath.test(routes.json) || !apiPath.test(routes.stream)) {
+    throw new Error('无效的 Agent 路由，请使用独立的同源绝对路径，如 /api/data_review')
+  }
 }
 
 export type AgentFeature = ReturnType<typeof defineAgent>

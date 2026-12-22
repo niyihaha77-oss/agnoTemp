@@ -47,7 +47,7 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           package-manager-cache: false
-      - name: Start the empty app and verify Agent registration
-        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream
-      - name: Test and build the example from the handbook
+      - name: Verify public entries, composition, tools and execution limits
+        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py
+      - name: Test and build the handbook examples
         run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

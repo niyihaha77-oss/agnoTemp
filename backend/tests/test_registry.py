@@ -6,28 +6,47 @@ import httpx
 import pytest
 from agno.agent import Agent
 from probe import probe_spec
+from pydantic import RootModel
+from tests.integration.smoke import SAMPLES
 
-from app.agents import registry
-from app.agents.runner import TextRequest
+from app import registry
 from app.application import create_app
+from app.core.contracts import TextRequest
 
 
 @pytest.fixture
 def registration(monkeypatch):
-    monkeypatch.setattr(registry, "AGENTS", (probe_spec("other"),))
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec("other"),))
     return "probe", probe_spec()
 
 
 async def test_one_definition_registers_json_native_and_stream(settings, monkeypatch, registration):
     agent_id, extra = registration
     path = f"/api/{agent_id}"
-    monkeypatch.setattr(registry, "AGENTS", (*registry.AGENTS, extra))
+    monkeypatch.setattr(registry, "ENTRIES", (*registry.ENTRIES, extra))
     app = create_app(settings)
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
+        catalog = (await client.get("/api/v1/catalog")).json()
+        assert [item["id"] for item in catalog] == ["other", agent_id]
+        assert catalog[1] == {
+            "id": agent_id,
+            "kind": "agent",
+            "name": "协议探针",
+            "description": "验证调用协议",
+            "json_path": path,
+            "stream_path": path + "/agui",
+            "protocol": "agui",
+        }
         assert agent_id in {item["id"] for item in (await client.get("/agents")).json()}
-        paths = (await client.get("/openapi.json")).json()["paths"]
+        document = (await client.get("/openapi.json")).json()
+        paths = document["paths"]
+        catalog_api = paths["/api/v1/catalog"]["get"]["responses"]["200"]["content"]
+        item = catalog_api["application/json"]["schema"]["items"]["$ref"].split("/")[-1]
+        fields = document["components"]["schemas"][item]["properties"]
+        assert set(fields) == set(catalog[1])
+        assert fields["kind"]["enum"] == ["agent", "team", "workflow"]
         operation = paths[path]["post"]
         assert operation["description"] == "验证调用协议"
         request = operation["requestBody"]["content"]["application/json"]["schema"]
@@ -72,7 +91,7 @@ async def test_custom_json_maps_validated_fields_to_agent_input(
             return self.model_dump_json(include={"part", "text"})
 
     _, spec = registration
-    monkeypatch.setattr(registry, "AGENTS", (replace(spec, request=ChoiceRequest),))
+    monkeypatch.setattr(registry, "ENTRIES", (replace(spec, request=ChoiceRequest),))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
     ) as client:
@@ -87,12 +106,25 @@ async def test_custom_json_maps_validated_fields_to_agent_input(
         assert native.json()["content"] == {"value": "甲"}
 
 
+def test_rejects_non_object_output_at_registration(settings, monkeypatch, registration):
+    _, spec = registration
+
+    def build(model, *, streaming=False):
+        component = spec.factory(model, streaming=streaming)
+        component.output_schema = RootModel[list[str]]
+        return component
+
+    monkeypatch.setattr(registry, "ENTRIES", (replace(spec, factory=build),))
+    with pytest.raises(ValueError, match="probe.*JSON 对象"):
+        create_app(settings)
+
+
 def test_registration_rejects_unmapped_fields(settings, monkeypatch, registration):
     class UnmappedRequest(TextRequest):
         part: str
 
     _, spec = registration
-    monkeypatch.setattr(registry, "AGENTS", (replace(spec, request=UnmappedRequest),))
+    monkeypatch.setattr(registry, "ENTRIES", (replace(spec, request=UnmappedRequest),))
     with pytest.raises(ValueError, match="probe.*to_agent_input"):
         create_app(settings)
 
@@ -110,7 +142,7 @@ def test_ambiguous_registrations_fail_at_startup(
 ):
     _, spec = registration
     extra = replace(spec, **changes)
-    monkeypatch.setattr(registry, "AGENTS", (*registry.AGENTS, extra))
+    monkeypatch.setattr(registry, "ENTRIES", (*registry.ENTRIES, extra))
     with pytest.raises(ValueError, match=reason):
         create_app(settings)
 
@@ -122,6 +154,11 @@ def test_ambiguous_registrations_fail_at_startup(
         {"json_path": "/home"},
         {"json_path": "/home/review"},
         {"json_path": "/health"},
+        {"json_path": "/api/v1/catalog"},
+        {"json_path": "/agents/other/runs"},
+        {"json_path": "/workflows"},
+        {"json_path": "/openapi.json"},
+        {"agui_prefix": "/teams/other"},
         {"json_path": "/api/health"},
         {"json_path": "/api/../home/review"},
         {"json_path": "/business/review?source=app"},
@@ -133,7 +170,7 @@ def test_ambiguous_registrations_fail_at_startup(
 )
 def test_unusable_routes_are_rejected(settings, monkeypatch, registration, changes):
     _, spec = registration
-    monkeypatch.setattr(registry, "AGENTS", (replace(spec, **changes),))
+    monkeypatch.setattr(registry, "ENTRIES", (replace(spec, **changes),))
     with pytest.raises(ValueError, match="Agent 路由"):
         registry.build_registry(settings)
 
@@ -141,7 +178,7 @@ def test_unusable_routes_are_rejected(settings, monkeypatch, registration, chang
 def test_custom_routes_allow_distinct_prefixes(settings, monkeypatch, registration):
     _, spec = registration
     custom = replace(spec, json_path="/homework/review", agui_prefix="/business/v1.1")
-    monkeypatch.setattr(registry, "AGENTS", (custom,))
+    monkeypatch.setattr(registry, "ENTRIES", (custom,))
     paths = create_app(settings).openapi()["paths"]
     assert "post" in paths["/homework/review"]
     assert "post" in paths["/business/v1.1/agui"]
@@ -156,7 +193,7 @@ def test_inconsistent_stream_id_is_rejected(settings, monkeypatch, registration)
         return spec.factory(model)
 
     extra = replace(spec, factory=inconsistent)
-    monkeypatch.setattr(registry, "AGENTS", (*registry.AGENTS, extra))
+    monkeypatch.setattr(registry, "ENTRIES", (*registry.ENTRIES, extra))
     with pytest.raises(ValueError, match=f"{agent_id}.*流式"):
         create_app(settings)
 
@@ -171,10 +208,24 @@ def test_registration_rejects_an_unguarded_entry(
         agent = spec.factory(model, streaming=streaming)
         if streaming == unguarded_stream:
             return Agent(
-                id=agent.id, model=model, output_schema=agent.output_schema, telemetry=False
+                id=agent.id,
+                model=model,
+                output_schema=agent.output_schema,
+                telemetry=False,
             )
         return agent
 
-    monkeypatch.setattr(registry, "AGENTS", (replace(spec, factory=unguarded),))
+    monkeypatch.setattr(registry, "ENTRIES", (replace(spec, factory=unguarded),))
     with pytest.raises(ValueError, match="build_structured_agent"):
         create_app(settings)
+
+
+async def test_project_catalog_matches_acceptance_ids(client):
+    """使用实际注册表，不因空项目夹具而漏掉误注册的业务。"""
+    public = (await client.get("/api/v1/catalog")).json()
+    assert sorted(row["id"] for row in public) == sorted(SAMPLES)
+    for kind in ("agent", "team", "workflow"):
+        native = (await client.get(f"/{kind}s")).json()
+        assert sorted(row["id"] for row in native) == sorted(
+            row["id"] for row in public if row["kind"] == kind
+        )

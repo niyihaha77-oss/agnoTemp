@@ -1,19 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../src/app/App'
-import { agents } from '../src/features/agents'
+import { kindNames } from '../src/features/catalog'
 import { installLayoutMocks } from './dom'
 import { localService } from './liveService'
-import { casesFor } from './previewCases'
+import { casesFor, previewCases } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
 afterEach(cleanup)
 
 // 仅在显式指定本机端口时联调，只向免令牌的 local 服务发送样本。
 async function openWorkbench() {
-  const base = await localService(port)
+  const { base, entries } = await localService(port)
   const http = fetch
   installLayoutMocks()
   vi.stubGlobal('fetch', (path: string, init?: RequestInit) =>
@@ -22,11 +22,11 @@ async function openWorkbench() {
 
   render(<App />)
   await screen.findByText(/本地模型/)
-  for (const { name } of agents) expect(screen.getByText(name)).toBeTruthy()
-  return userEvent.setup()
+  for (const { name } of entries) expect(screen.getByText(name)).toBeTruthy()
+  return { entries, user: userEvent.setup() }
 }
 
-if (agents.length === 0) {
+if (previewCases.size === 0) {
   it.runIf(port)('空清单显示接入指引，保留健康状态', async () => {
     await openWorkbench()
     expect(screen.getByRole('heading', { name: '尚未接入 Agent' })).toBeTruthy()
@@ -34,13 +34,23 @@ if (agents.length === 0) {
   })
 }
 
-for (const agent of agents) {
-  it.runIf(port)(`通过真实代理运行 ${agent.id} 的默认流式样例`, async () => {
-    const [sample] = casesFor(agent.id)
-    const user = await openWorkbench()
+for (const id of previewCases.keys()) {
+  it.runIf(port)(`通过真实代理运行 ${id} 的默认流式样例`, async () => {
+    const [sample] = casesFor(id)
+    const { user, entries } = await openWorkbench()
+    const agent = entries.find((item) => item.id === id)
+    if (!agent) throw new Error('未找到入口 ' + id)
     await user.click(screen.getByText(agent.name))
-    expect(screen.getByLabelText(agent.inputLabel)).toHaveProperty('value', sample.text)
-    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    const input = screen.getByLabelText(agent.inputLabel)
+    expect(input).toHaveProperty('value', agent.example)
+    if (!agent.example) fireEvent.change(input, { target: { value: sample.text } })
+    expect(input).toHaveProperty('value', sample.text)
+    const submit = screen.getByRole('button', { name: '运行 ' + kindNames[agent.kind] })
+    const fillFields = () => fireEvent.change(screen.getByLabelText('JSON 字段'), {
+      target: { value: JSON.stringify(sample.fields) },
+    })
+    if (sample.fields && agent.protocol === 'events') fillFields()
+    await user.click(submit)
     const panel = screen.getByRole('region', { name: '运行结果' })
     const output = within(panel)
     await output.findByText('已完成', { selector: '.succeeded' })
@@ -48,12 +58,23 @@ for (const agent of agents) {
     const preview = panel.querySelector<HTMLElement>('.output-body')
     if (!preview) throw new Error('未找到结果预览')
     const result = within(preview)
-    for (const text of sample.visible) expect(result.getAllByText(text).length).toBeGreaterThan(0)
-    for (const text of sample.absent ?? []) expect(result.queryByText(text)).toBeNull()
+    const stream = sample.stream ?? sample
+    for (const text of stream.visible) {
+      if (agent.example) expect(result.getAllByText(text).length).toBeGreaterThan(0)
+      else expect(preview.textContent).toContain(text)
+    }
+    const lines = preview.querySelector('pre')?.textContent?.split(/\r?\n/).map((line) => line.trim())
+    for (const text of stream.absent ?? []) {
+      expect(result.queryByText(text)).toBeNull()
+      if (lines) expect(lines).not.toContain(text)
+    }
+    await user.click(output.getByRole('tab', { name: 'JSON' }))
+    expect(JSON.parse(panel.querySelector('pre')?.textContent ?? '')).toMatchObject(stream.expected)
     await user.click(output.getByRole('tab', { name: '事件流' }))
     expect(output.getByText('RUN_FINISHED')).toBeTruthy()
     await user.click(screen.getByText('HTTP JSON'))
-    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    if (sample.fields) fillFields()
+    await user.click(submit)
     await output.findByText('已完成', { selector: '.succeeded' })
     await user.click(output.getByRole('tab', { name: 'JSON' }))
     expect(JSON.parse(panel.querySelector('pre')?.textContent ?? '')).toMatchObject(sample.expected)

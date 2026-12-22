@@ -21,6 +21,9 @@ RESOURCES = (
     "backend/app/agents/dist/__init__.py",
     "backend/app/agents/dist/agent.py",
     "backend/app/agents/dist/prompt.md",
+    "backend/app/teams/group/prompt.md",
+    "backend/app/skills/read-only/SKILL.md",
+    "frontend/src/features/custom.feature.tsx",
     "frontend/src/features/dist/index.tsx",
     "frontend/src/features/secrets/index.tsx",
     "frontend/src/features/secrets/contract.ts",
@@ -43,6 +46,7 @@ TEST_DATA = (
     "frontend/tests/browser.json",
     "frontend/tests/fixtures/errors.yml",
     "tests/integration/data/events.jsonl",
+    "tests/evals/entry.jsonl",
     "tests/integration/fixtures/rows.csv",
     "tests/packaging/data/expected.txt",
 )
@@ -83,6 +87,8 @@ LOCAL_ONLY = (
     "backend/app/.codex/helper.py",
     "backend/app/agents/.venv/lib/helper.py",
     "backend/app/agents/.cache/prompt.md",
+    "backend/app/skills/read-only/scripts/helper.py",
+    "backend/app/skills/read-only/draft.md",
     "frontend/src/features/review/node_modules/pkg/index.ts",
     "frontend/src/features/review/.vscode/settings.json",
     "frontend/src/features/review/labels.local.json",
@@ -169,7 +175,8 @@ class TemplateTest(unittest.TestCase):
                 self.assertIn("## 独立服务初始化", guide)
                 self.assertIn("git remote add origin", guide)
                 self.assertIn(
-                    f"git archive --format=zip --prefix={name}/ -o dist/{name}.zip HEAD", guide
+                    f"git archive --format=zip --prefix={name}/ -o dist/{name}.zip HEAD",
+                    guide,
                 )
                 self.assertNotIn('id="zhonghang-starter"', guide)
                 self.assertFalse((service / "examples").exists())
@@ -213,10 +220,14 @@ class TemplateTest(unittest.TestCase):
             source = application.read_text(encoding="utf-8")
             source = source.replace('            id="agent-base-service",\n', "")
             source = source.replace(
-                "            agents=[", '            id="custom-os",\n            agents=['
+                "            agents=[",
+                '            id="custom-os",\n            agents=[',
             )
             application.write_text(source + '\n# Other(id="custom-os")\n', encoding="utf-8")
-            for path in (seed / "frontend/package.json", seed / "frontend/package-lock.json"):
+            for path in (
+                seed / "frontend/package.json",
+                seed / "frontend/package-lock.json",
+            ):
                 package = json.loads(path.read_text(encoding="utf-8"))
                 package["author"] = {"name": package["name"]}
                 path.write_text(json.dumps(package, separators=(",", ":")), encoding="utf-8")
@@ -235,7 +246,11 @@ class TemplateTest(unittest.TestCase):
     def test_archive_and_tag_follow_the_actual_build_declarations(self):
         with tempfile.TemporaryDirectory() as tmp:
             seed = create_service("base", copy_template(tmp))
-            for path in (seed / "build_.sh", *seed.glob("*.md"), *seed.glob("documents/*.md")):
+            for path in (
+                seed / "build_.sh",
+                *seed.glob("*.md"),
+                *seed.glob("documents/*.md"),
+            ):
                 text = path.read_text(encoding="utf-8")
                 text = text.replace("agent-base-service:latest", "ops-image:latest")
                 text = text.replace("agent-base-service.tar", "internal-bundle.tar")
@@ -255,7 +270,10 @@ class TemplateTest(unittest.TestCase):
             root = Path(tmp).resolve()
             with (
                 patch("scripts.new_service.sources", return_value=[]),
-                patch("scripts.new_service.check_boundaries.scan", return_value=["violation"]),
+                patch(
+                    "scripts.new_service.check_boundaries.scan",
+                    return_value=["violation"],
+                ),
                 patch(
                     "scripts.new_service.check_boundaries.authorize", return_value=False
                 ) as prompt,
@@ -292,7 +310,15 @@ class TemplateTest(unittest.TestCase):
                 "frontend/src/output_lora/view.ts",
                 "frontend/src/unsloth_compiled_cache/info.ts",
             ]
-            for name in ("output", "logs", "pids", "build", "dist", "coverage", "htmlcov"):
+            for name in (
+                "output",
+                "logs",
+                "pids",
+                "build",
+                "dist",
+                "coverage",
+                "htmlcov",
+            ):
                 paths.extend(
                     (
                         f"backend/app/agents/{name}/agent.py",
@@ -329,7 +355,14 @@ class TemplateTest(unittest.TestCase):
 
             def git(*args):
                 return subprocess.check_output(
-                    ["git", "-c", "core.excludesFile=", "-c", "core.autocrlf=true", *args],
+                    [
+                        "git",
+                        "-c",
+                        "core.excludesFile=",
+                        "-c",
+                        "core.autocrlf=true",
+                        *args,
+                    ],
                     cwd=root,
                     timeout=10,
                 )
@@ -365,7 +398,9 @@ class TemplateTest(unittest.TestCase):
             self.skipTest("需要 Docker 和 BuildKit")
         try:
             engine = subprocess.run(
-                [docker, "version", "--format", "{{.Server.Os}}"], capture_output=True, timeout=10
+                [docker, "version", "--format", "{{.Server.Os}}"],
+                capture_output=True,
+                timeout=10,
             )
         except (OSError, subprocess.TimeoutExpired):
             self.skipTest("无法连接 Docker 引擎")
@@ -381,7 +416,15 @@ class TemplateTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}")
             result = subprocess.run(
-                [docker, "build", "-f", "-", "--output", "type=local,dest=out", "context"],
+                [
+                    docker,
+                    "build",
+                    "-f",
+                    "-",
+                    "--output",
+                    "type=local,dest=out",
+                    "context",
+                ],
                 input=b"FROM scratch\nCOPY . /\n",
                 cwd=tmp,
                 capture_output=True,
@@ -423,11 +466,24 @@ class TemplateTest(unittest.TestCase):
                 "AGENTS.md",
                 "backend/app/agents/runner.py",
                 "backend/app/agents/factory.py",
-                "backend/app/agents/registry.py",
+                "backend/app/registry.py",
+                "backend/app/teams/__init__.py",
+                "backend/app/workflows/runner.py",
+                "backend/app/harness/outputs.py",
+                "backend/app/harness/deadline.py",
+                "backend/app/tools/__init__.py",
+                "backend/app/skills/__init__.py",
                 "backend/app/core/profile.py",
-                "backend/app/models.py",
+                "backend/app/models/factory.py",
+                "backend/app/models/azure.py",
+                "backend/app/models/local.py",
                 "backend/app/resources/agent_id.json",
-                "backend/app/api.py",
+                "backend/app/api/routes.py",
+                "backend/app/api/events.py",
+                "frontend/src/features/catalog.tsx",
+                "documents/需求分析与架构选型指南.md",
+                "tests/evals/evaluation.py",
+                "tests/evals/test_evaluation.py",
                 "backend/app/config/prod.env.example",
                 "backend/app/config/openai.example.yml",
                 "frontend/src/features/agents.ts",
