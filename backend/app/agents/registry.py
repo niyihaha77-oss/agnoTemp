@@ -8,7 +8,7 @@ from app.core.config import Settings
 from app.models import build_model
 
 from .factory import AgentSpec, validate_agent_id, validate_agent_route
-from .runner import ValidatedAgent
+from .runner import TextRequest, ValidatedAgent
 from .streaming import ValidatedStreamAgent
 
 # 每个业务包导出一个 AgentSpec，再在此显式注册。
@@ -36,6 +36,14 @@ def build_registry(settings: Settings) -> list[RegisteredAgent]:
         if agent.id in ids:
             raise ValueError(f"重复的 Agent ID · {agent.id}")
         ids.add(agent.id)
+        request = spec.request
+        if not isinstance(request, type) or not issubclass(request, TextRequest):
+            raise ValueError(f"{agent.id} 的 JSON 请求类型必须继承 TextRequest")
+        if (
+            request.model_fields.keys() - TextRequest.model_fields.keys()
+            and request.to_agent_input is TextRequest.to_agent_input
+        ):
+            raise ValueError(f"{agent.id} 新增请求字段后请实现 to_agent_input() 映射")
         schema = agent.output_schema
         if not isinstance(schema, type) or not issubclass(schema, BaseModel):
             raise ValueError(f"{agent.id} 需要 Pydantic 输出类型")

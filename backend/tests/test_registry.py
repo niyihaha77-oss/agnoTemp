@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from typing import Literal
 
 import httpx
 import pytest
@@ -7,6 +8,7 @@ from agno.agent import Agent
 from probe import probe_spec
 
 from app.agents import registry
+from app.agents.runner import TextRequest
 from app.application import create_app
 
 
@@ -58,6 +60,41 @@ async def test_one_definition_registers_json_native_and_stream(settings, monkeyp
         assert events[-1]["type"] == "RUN_FINISHED"
         assert not any(e["type"] == "RUN_ERROR" for e in events)
         assert json.loads("".join(e.get("delta", "") for e in events)) == expected
+
+
+async def test_custom_json_maps_validated_fields_to_agent_input(
+    settings, monkeypatch, registration
+):
+    class ChoiceRequest(TextRequest):
+        part: Literal["first", "last"]
+
+        def to_agent_input(self) -> str:
+            return self.model_dump_json(include={"part", "text"})
+
+    _, spec = registration
+    monkeypatch.setattr(registry, "AGENTS", (replace(spec, request=ChoiceRequest),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        body = {"text": "  甲  乙  ", "biz_id": "unshared"}
+        for part in ("first", "last"):
+            reply = await client.post("/api/probe", json={**body, "part": part})
+            assert reply.status_code == 200
+            assert json.loads(reply.json()["value"]) == {"text": "甲  乙", "part": part}
+        invalid = await client.post("/api/probe", json={**body, "part": "other"})
+        assert invalid.status_code == 422
+        native = await client.post("/agents/probe/runs", data={"message": "甲", "stream": "false"})
+        assert native.json()["content"] == {"value": "甲"}
+
+
+def test_registration_rejects_unmapped_fields(settings, monkeypatch, registration):
+    class UnmappedRequest(TextRequest):
+        part: str
+
+    _, spec = registration
+    monkeypatch.setattr(registry, "AGENTS", (replace(spec, request=UnmappedRequest),))
+    with pytest.raises(ValueError, match="probe.*to_agent_input"):
+        create_app(settings)
 
 
 @pytest.mark.parametrize(

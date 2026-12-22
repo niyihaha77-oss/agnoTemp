@@ -18,9 +18,20 @@ interface RunOptions {
   onEvent: (event: StreamEvent) => void
 }
 
+function requestId(): string {
+  const source = globalThis.crypto
+  if (typeof source?.randomUUID === 'function') return source.randomUUID()
+  // 普通内网 HTTP 下可能只有 getRandomValues。与服务端一样使用 32 位十六进制 ID。
+  if (typeof source?.getRandomValues !== 'function') {
+    throw new Error('浏览器无法生成请求 ID，请使用 HTTPS 或更换现代浏览器')
+  }
+  const bytes = source.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export async function runAgent(options: RunOptions): Promise<unknown> {
   const { endpoints, mode, text, token, signal, onId, onEvent } = options
-  const id = crypto.randomUUID()
+  const id = requestId()
   onId(id)
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

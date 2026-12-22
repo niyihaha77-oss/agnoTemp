@@ -8,9 +8,13 @@
 2. 遵循[命名规则](../README.md#agent-id)。业务工厂、输出模型、离线实现和提示词放在 `app/agents/<id>/`，工厂和模型放在 `agent.py`，提示词使用 `prompt.md`。复杂规则或外部系统适配按实际职责拆分。共享配置从 `app/resources/` 读取。
 3. 从 [factory.py](app/agents/factory.py) 导入 `AgentSpec` 和 `build_structured_agent`。工厂接收 `model` 和仅限关键字的 `streaming=False`，两种实例使用相同的 ID 和 Pydantic 输出类型。指定明确的空值、枚举、长度、未知字段和跨字段约束。使用项目维护的指令，将用户正文视作待处理数据。
 4. 从 [models.py](app/models.py) 继承 `LocalModel`，实现不访问网络的 `render`。`build_model` 统一创建本地模型、Azure OpenAI 或 OpenAI 兼容客户端。模型建议不能代替鉴权。异步外部 I/O 设置超时、重试上限和失败路径。
-5. 业务包用 `AgentSpec` 绑定工厂、本地模型与请求类型，按业务 ID 大写形式命名导出常量，在 [registry.py](app/agents/registry.py) 的 `AGENTS` 中登记。相对导入的名称避免使用独立的测试标记。避免业务包反向导入注册表。`TextRequest` 与 `run_structured` 在 [runner.py](app/agents/runner.py)，默认只将正文和可选业务标识传入 Agent。
+5. 业务包用 `AgentSpec` 绑定工厂、本地模型与请求类型，按业务 ID 大写形式命名导出常量，在 [registry.py](app/agents/registry.py) 的 `AGENTS` 中登记。相对导入的名称避免使用独立的测试标记。避免业务包反向导入注册表。
 6. [application.py](app/application.py) 与 [api.py](app/api.py) 按注册表装配三种入口。默认地址为 `/agents/<id>/runs`、`/api/<id>` 和 `/api/<id>/agui`。仅业务 JSON 使用 `TextRequest`，三种协议都要验证。自定义地址还需同步[前端代理](../frontend/README.md#自定义接口代理)和平台验收。
 7. 通过公共工厂创建 [ValidatedAgent](app/agents/runner.py) 和 [ValidatedStreamAgent](app/agents/streaming.py)。Agno 2.5.5 下前者开启结构解析，负责 JSON 和原生表单。后者保留 `parse_response=False`，让 AG-UI 逐片发送。异常、取消、缺失完成事件或校验失败时不得报告成功。失败响应及回归用例见[后端契约](README.md#输出校验与失败处理)。
+
+## JSON 请求映射
+
+继承 [TextRequest](app/agents/runner.py) 添加业务字段时，在请求类覆盖 `to_agent_input() -> str`，显式选取已校验的字段生成用户消息。将该类传入 `AgentSpec.request`，保留执行器对 `biz_id` 的处理。禁止把整个请求展开成 Agno 运行参数或将令牌写入模型输入。用相同正文、不同选项和非法选项验证映射与 422 响应，另行核对原生表单和 AG-UI。参见[扩展 JSON 请求字段](../documents/Agent开发操作手册.md#扩展-json-请求字段)。
 
 ## 运行与配置
 
@@ -33,7 +37,7 @@ pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 
 | 修改 | 命令 |
 | --- | --- |
 | 配置读取与选择 | `uv run --locked pytest -q tests/test_config.py` |
-| Agent 注册、路由冲突、普通与流式实例一致性 | `uv run --locked pytest -q tests/test_registry.py` |
+| Agent 注册、JSON 参数映射、路由冲突、普通与流式实例一致性 | `uv run --locked pytest -q tests/test_registry.py` |
 | 输入输出、公共工厂和模型适配 | `uv run --locked pytest -q tests/test_agent.py` |
 | 空项目、接口、公共鉴权、流式失败和文档 | `uv run --locked pytest -q tests/test_http.py` |
 | Azure SDK 和生产启动 | `uv run --locked pytest -q tests/test_azure.py`，仅模拟传输 |

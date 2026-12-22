@@ -114,7 +114,7 @@ class EnvironmentTest(unittest.TestCase):
 
 
 class ComposeProfileTest(unittest.TestCase):
-    def test_rejects_legacy_selector_from_host_or_environment_file(self):
+    def setUp(self):
         docker = shutil.which("docker")
         if (
             not docker
@@ -123,13 +123,13 @@ class ComposeProfileTest(unittest.TestCase):
             ).returncode
         ):
             self.skipTest("需要 Docker Compose 解析编排")
-        template = (Path(__file__).resolve().parents[2] / "compose.yaml").read_bytes()
-        env = {
+        self.template = (Path(__file__).resolve().parents[2] / "compose.yaml").read_bytes()
+        self.env = {
             k: v
             for k, v in os.environ.items()
             if not k.startswith("COMPOSE_") and k not in {"APP_ENV", "SPRING_PROFILES_ACTIVE"}
         }
-        command = [
+        self.command = [
             docker,
             "compose",
             "-p",
@@ -140,6 +140,39 @@ class ComposeProfileTest(unittest.TestCase):
             "--format",
             "json",
         ]
+
+    def service(self, tmp, case):
+        config = subprocess.check_output(
+            self.command, cwd=tmp, input=self.template, env={**self.env, **case}, timeout=10
+        )
+        return json.loads(config)["services"]["agent"]
+
+    def test_service_uses_selected_file_and_keeps_host_credentials_out(self):
+        host = {
+            "SPRING_PROFILES_ACTIVE": "test",
+            "AGENT_HTTP_PORT": "18778",
+            "MODEL_PROVIDER": "azure",
+            "AGENT_API_KEY": "host-only",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "backend/app/config"
+            folder.mkdir(parents=True)
+            (folder / "dev.env").write_text("AGENT_API_KEY=wrong-profile\n", encoding="utf-8")
+            service = self.service(tmp, host)
+            self.assertNotIn("AGENT_API_KEY", service["environment"])
+            self.assertNotIn("MODEL_PROVIDER", service["environment"])
+            self.assertEqual(str(service["ports"][0]["published"]), "18778")
+            self.assertEqual(service["ports"][0]["target"], 80)
+            (folder / "test.env").write_text(
+                "MODEL_PROVIDER=local\nAGENT_API_KEY=file-only\nAGENT_PORT=7778\n",
+                encoding="utf-8",
+            )
+            actual = self.service(tmp, host)["environment"]
+            self.assertEqual(actual["MODEL_PROVIDER"], "local")
+            self.assertEqual(actual["AGENT_API_KEY"], "file-only")
+            self.assertEqual(actual["AGENT_PORT"], "7777")
+
+    def test_rejects_legacy_selector_from_host_or_environment_file(self):
         for case, source in (
             ({}, None),
             ({"SPRING_PROFILES_ACTIVE": "test"}, None),
@@ -153,10 +186,7 @@ class ComposeProfileTest(unittest.TestCase):
                     file = Path(tmp) / source
                     file.parent.mkdir(parents=True, exist_ok=True)
                     file.write_text("APP_ENV=prod\n", encoding="utf-8")
-                config = subprocess.check_output(
-                    command, cwd=tmp, input=template, env={**env, **case}, timeout=10
-                )
-                actual = json.loads(config)["services"]["agent"]["environment"]
+                actual = self.service(tmp, case)["environment"]
                 profile = case.get("SPRING_PROFILES_ACTIVE", "dev")
                 self.assertEqual(actual["SPRING_PROFILES_ACTIVE"], profile)
                 effective = {key: value for key, value in actual.items() if value is not None}

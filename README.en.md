@@ -18,7 +18,9 @@ Run `uv run --python 3.13 python scripts/check_env.py` before installing depende
 
 For [OpenAI-compatible Chat Completions](documents/Agent开发操作手册.md#接入-openai-兼容接口), copy [openai.example.yml](backend/app/config/openai.example.yml) to `backend/app/config/dev.openai.local.yml`. Set `base_url`, `model` and `api_key` in the private copy and restart the backend. The HTTPS base URL excludes `/chat/completions`. Only the empty template belongs in Git.
 
-For a local container without authentication, run `uv run --python 3.13 python -m tests platform --check-page` after `npm ci` in `frontend/`. This opens the deployed page and checks either the empty state or each registered Agent in Chromium, Chrome or Edge. See the [browser setup](tests/README.md#本机平台验收).
+Compose reads service settings from `backend/app/config/<profile>.env`. Host model settings and tokens stay on the host unless explicitly passed. For OpenAI-compatible models, run `docker compose -f compose.yaml -f deploy/compose.openai.yaml up --build --wait --wait-timeout 100` to mount the private file read-only. See [configuration by launch method](README.md#启动方式与配置来源).
+
+For a local container using the offline model without authentication, run `uv run --python 3.13 python -m tests platform --check-page` after `npm ci` in `frontend/`. This opens the deployed page and checks either the empty state or each registered Agent in Chromium, Chrome or Edge. See the [browser setup](tests/README.md#本机平台验收).
 
 | Task | Guide |
 | --- | --- |

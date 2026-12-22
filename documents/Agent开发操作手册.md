@@ -28,7 +28,7 @@ cd ..
 
 每条命令成功后再执行下一条。默认 `dev + local` 可直接运行。`SPRING_PROFILES_ACTIVE` 只能是 `dev`、`test` 或 `prod`，清除冲突的 `APP_ENV`。免令牌联调前确认当前终端与本机开发配置未设置 `AGENT_API_KEY`，不要在对外服务上关闭鉴权。
 
-需要覆盖默认值时，复制 `backend/app/config/dev.env.example` 到同目录 `dev.env`，保留 `MODEL_PROVIDER=local`。后端监听端口为 `AGENT_PORT`，前端代理目标在 `frontend/.env` 的 `API_PROXY_TARGET` 中填写，可复制 `frontend/.env.example`。切换端口后同时更新代理并重启。配置优先级和环境说明见[技术规范](../README.md#3-环境与配置)。
+需要覆盖默认值时，复制 `backend/app/config/dev.env.example` 到同目录 `dev.env`，保留 `MODEL_PROVIDER=local`。若已启用 `dev.openai.local.yml`，可在独立副本中使用默认配置做离线验收。后端监听端口为 `AGENT_PORT`，前端代理目标在 `frontend/.env` 的 `API_PROXY_TARGET` 中填写，可复制 `frontend/.env.example`。切换端口后同时更新代理并重启。参见[三种启动方式的配置对照表](../README.md#启动方式与配置来源)。
 
 ## 验证空项目
 
@@ -67,7 +67,7 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 | 条件 | 预期 |
 | --- | --- |
 | 正文第一行「春日计划」，第二行「确定范围」 | `{"line":"春日计划"}` |
-| 正文包含前导空行和单行「A  B」 | 保留 A 和 B 之间的两个空格 |
+| 正文包含前导空行和一行 `A  B` | 预览和 JSON 都保留 A 和 B 之间的两个空格 |
 | JSON 请求只有空白、正文超过 6000 个码点或包含未知字段 | HTTP 422 |
 | 模型未完成或返回不符合契约的数据 | 业务 JSON 和非流式原生表单返回 502。原生流以 `RunError` 结束，AG-UI 以 `RUN_ERROR` 结束 |
 
@@ -185,7 +185,7 @@ from .first_line.agent import FIRST_LINE
 AGENTS: tuple[AgentSpec, ...] = (FIRST_LINE,)
 ```
 
-工厂默认读取同目录的 `prompt.md`。普通实例与流式实例拥有同一个 ID 和输出模型，使用三条独立入口。业务 JSON 由 `TextRequest` 校验，原生表单与 AG-UI 不经过该请求类。若要增加新的业务字段，需要同步实现执行参数映射及各入口的限制。
+工厂默认读取同目录的 `prompt.md`。普通实例与流式实例拥有同一个 ID 和输出模型，使用三条独立入口。业务 JSON 由 `TextRequest` 校验，原生表单与 AG-UI 不经过该请求类。可选的参数扩展见[扩展 JSON 请求字段](#扩展-json-请求字段)。
 
 ```sh
 cd backend
@@ -245,13 +245,15 @@ export default defineAgent({
   placeholder: '输入一段文字',
   example: '春日计划\n确定范围',
   schema: z.strictObject({ line: z.string().trim().min(1) }),
-  Result: ({ value }) => <Typography.Text>{value.line}</Typography.Text>,
+  Result: ({ value }) => (
+    <Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{value.line}</Typography.Text>
+  ),
 })
 ```
 
 ### 登记两端验收预期
 
-在 `frontend/tests/previewCases.ts` 的 `export const previewCases = ...` 声明之后加入下列代码。首条正文必须和调试台的默认输入一致，预期结果独立填写。
+在 `frontend/tests/previewCases.ts` 的 `export const previewCases = ...` 声明之后加入下列代码。首条正文必须和调试台的默认输入一致，预期结果独立填写。最后一条样例在 A 和 B 之间有两个半角空格，`pre-wrap` 让预览按原样显示。浏览器会同时核对预览和 JSON。
 
 ```ts
 previewCases.set('first_line', [
@@ -266,6 +268,12 @@ previewCases.set('first_line', [
     expected: { line: '单行输入' },
     visible: ['单行输入'],
     absent: ['春日计划'],
+  },
+  {
+    text: 'A  B\n下一行',
+    expected: { line: 'A  B' },
+    visible: ['A  B'],
+    absent: ['A B', '下一行'],
   },
 ])
 ```
@@ -303,8 +311,44 @@ uv run --python 3.13 python -m tests platform --port 5173
 
 1. 列表应含 `first_line`。空模板只接入本例时列表应有一项。非流式原生响应应有 `status=COMPLETED` 和 `content.line=Hello`。原生事件流应以 `RunCompleted` 结束，最终内容与非流式结果一致。
 2. 调试台选择「首行提取」。点击「运行 Agent」，结果预览只出现「春日计划」。切到「事件流」，末尾应有 `RUN_FINISHED`。切到「JSON」核对 `line`。
-3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。把第一行改为另一段文本，确认预览更新。
+3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。把第一行改为 `A  B`，核对预览与 JSON 均显示两个空格。
 4. 比对后端列表、前端入口、接口样例与页面预期。只有 ID 集合一致且响应通过断言才可继续。`platform` 使用真实 HTTP 和 jsdom，容器验收会另外启动浏览器。
+
+## 扩展 JSON 请求字段
+
+以下为可选练习。先完成默认示例的验收。假设只有业务 JSON 调用方需要指定首行或末行，省略 `part` 时仍取首行。原生表单、AG-UI 和调试台继续使用默认行为。
+
+先将以下用例追加到 `backend/tests/test_first_line.py`。在 `backend/` 运行 `uv run --locked pytest -q tests/test_first_line.py`。尚未扩展时，带 `part` 的请求应返回 422。
+
+```python
+async def test_line_choice(client):
+    for part, expected in (("first", "甲"), ("last", "乙  丙")):
+        body = {"text": "甲\n乙  丙\n", "part": part}
+        reply = await client.post("/api/first_line", json=body)
+        assert reply.status_code == 200
+        assert reply.json() == {"line": expected}
+    invalid = await client.post("/api/first_line", json={"text": "甲", "part": "other"})
+    assert invalid.status_code == 422
+```
+
+在 `backend/app/agents/first_line/agent.py` 顶部导入 `from typing import Literal`。将末尾的 `FIRST_LINE = ...` 替换为下列代码。请求类在校验后选取要发送的文本，离线模型和云模型仍按原有规则提取首行。
+
+```python
+class LineRequest(TextRequest):
+    part: Literal["first", "last"] = "first"
+
+    def to_agent_input(self) -> str:
+        if self.part == "last":
+            return self.text.splitlines()[-1].strip()
+        return self.text
+
+
+FIRST_LINE = AgentSpec(build, LocalFirstLine, LineRequest, "按选项提取首行或末行。")
+```
+
+再次运行同一测试文件，重启后端，在 `/docs` 查看 `POST /api/first_line` 的请求选项。若添加字段后仍沿用 `TextRequest` 的默认映射，服务会在注册时报告缺少 `to_agent_input()`。映射只处理 JSON 请求。执行器单独将 `biz_id` 交给 Agno 的 `user_id`。
+
+如需模型同时读取多个字段，可返回 `self.model_dump_json(include={"text", "part"})`，并同步修改提示词和离线解析逻辑。只选取允许发给模型的字段。不要把客户端输入展开为 `arun` 关键字参数。若其他入口也需选择模式，再分别定义它们的输入和验收样例。
 
 ## 接入 OpenAI 兼容接口
 
@@ -343,6 +387,8 @@ docker compose -f compose.yaml -f deploy/compose.openai.yaml down
 | --- | --- |
 | 页面显示未接入 | 先查 `GET /agents`。列表为空时检查后端导入、`AGENTS` 元组和运行端口。已有 ID 时检查前端同名目录、默认导出，重启 Vite 或重建页面 |
 | 无法连接或 404 | 先请求后端 `/api/health`，再请求 Vite 同路径。检查代理目标和自定义前缀。静态页面部署在 `/home/` |
+| 健康正常，点击运行却没有 POST | 先检查页面提示。普通 HTTP 内网可用 `crypto.getRandomValues` 生成请求 ID。若浏览器缺少可用的随机数接口，请改用 HTTPS 或更换浏览器 |
+| 本机生效，容器中的模型或鉴权状态不变 | 确认 `SPRING_PROFILES_ACTIVE`、目标环境的 `.env` 和附加挂载。按[配置对照表](../README.md#启动方式与配置来源)重新创建容器，检查 `/api/health`，避免打印完整的容器配置 |
 | 平台返回 401 | 检查 `AGENT_API_KEY`。页面只输入服务令牌，免令牌验收另开本机开发实例 |
 | 供应商返回 401 或 `invalid_api_key` | 核对私有配置中的密钥、地域和[计费方案对应的基础地址](https://help.aliyun.com/zh/model-studio/base-url)。本例使用百炼北京按量付费接口。轮换后保存文件并重启服务，避免打印密钥或重复重试 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
@@ -394,10 +440,22 @@ docker compose -p agent-check down
 
 ## 生产配置与离线交付
 
+**配置来源**
+
+本机可用进程变量覆盖服务配置。Compose 的 `env_file` 只读取 `backend/app/config/<环境>.env`，宿主终端的 `MODEL_*`、`AZURE_OPENAI_*` 和 `AGENT_API_KEY` 不会自动传入。根目录 `.env` 用于编排变量替换。兼容模型密钥始终保存在单独的私有 YAML 中。参见 [Compose 环境文件](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)和 [docker run 参数](https://docs.docker.com/reference/cli/docker/container/run/#env)。
+
+例如，已有镜像且已准备 `backend/app/config/dev.env` 时，可从根目录直接运行。为避免本机监听设置覆盖容器的 Nginx 上游，显式固定后端地址和端口。请在空闲端口使用未占用的容器名。
+
+```sh
+docker run --rm --name agent-file-check --env-file backend/app/config/dev.env --env SPRING_PROFILES_ACTIVE=dev --env AGENT_HOST=127.0.0.1 --env AGENT_PORT=7777 -p 127.0.0.1:18777:80 agno-starter:latest
+```
+
+使用兼容模型时，在镜像名之前加 `--mount "type=bind,source=$PWD/backend/app/config/dev.openai.local.yml,target=/app/app/config/dev.openai.local.yml,readonly"`（PowerShell 或 Bash）。在另一终端检查 `http://127.0.0.1:18777/api/health`，结束后运行 `docker stop agent-file-check`。共用环境文件时建议每行写一个 `KEY=value`，避免依赖 Compose 专用的变量替换。
+
 **生产配置**
 
 1. 部署前先完成本地验收。部署环境选择 `SPRING_PROFILES_ACTIVE=prod`，按 [prod.env.example](../backend/app/config/prod.env.example) 配置独立的 `AGENT_API_KEY`（至少 32 个字符）。生产默认使用 Azure。选择 OpenAI 兼容接口时，在受保护的配置目录准备 `prod.openai.local.yml`，使用与开发环境独立的凭据。
-2. Compose 从 `backend/app/config/prod.env` 加载服务参数。OpenAI 兼容接口同时使用[只读挂载](#验证与部署)。直接运行镜像时，通过 `--env-file` 和 `--env SPRING_PROFILES_ACTIVE=prod` 配置服务，使用 `--mount` 将私有模型文件只读挂载到 `/app/app/config/prod.openai.local.yml`。不要把密钥放入 Vite、镜像、源码包或命令历史。
+2. Compose 从 `backend/app/config/prod.env` 加载服务参数。OpenAI 兼容接口同时使用[只读挂载](#验证与部署)。直接运行镜像时，将上面命令中的环境名、环境文件和挂载两端的文件名一起换为 `prod`。入口网关使用 HTTPS，尤其是传输服务令牌和业务正文时。不要把密钥放入 Vite、镜像、源码包或命令历史。
 3. 生产启动时探测模型列表，空项目也会执行。Azure 访问资源的 `/openai/models`，OpenAI 兼容服务需允许在基础地址下访问 `GET /models`。连接或鉴权失败会阻止启动。生产关闭接口文档。核对 `/api/health` 中的 `profile`、`provider` 和 `auth_required`，无服务令牌访问 `/agents` 应返回 401。
 4. 启动探测不会调用推理。选择支持 [Azure 结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs)或[兼容接口 JSON 输出](#接入-openai-兼容接口)的模型，再用获准的合成输入分别调用 JSON、原生表单及其流式模式、AG-UI，核对内容、完成事件和耗时。
 
@@ -486,21 +544,84 @@ cd ..
 
 ### 5. 开发和测试
 
-执行 `git switch -c feature/status-check`，按[新业务开发清单](#新业务-agent-开发检查清单)完成注册、业务实现和验收样例。在独立仓库按[验证空项目](#验证空项目)启动后端和 Vite，再运行 `uv run --python 3.13 python -m tests platform --port 5173`。与原项目并行运行时，分别选择空闲端口并同步代理目标。
+执行 `git switch -c feature/status-check`，按[新业务开发清单](#新业务-agent-开发检查清单)完成注册、业务实现和验收样例。下面所有终端都从**独立仓库根目录**开始。并行运行时先确定三组端口，示例如下。
+
+| 用途 | 原项目 | 独立服务 | 设置位置 |
+| --- | --- | --- | --- |
+| Python | 7777 | 7778 | 独立服务的 `backend/app/config/dev.env` 设置 `AGENT_PORT=7778` |
+| Vite | 5173 | 5174 | 启动命令指定 `--port 5174`，独立服务的 `frontend/.env` 设置 `API_PROXY_TARGET=http://127.0.0.1:7778` |
+| Docker 宿主映射 | 18777 | 18778 | Compose 终端设置 `AGENT_HTTP_PORT=18778` |
+
+缺少本机文件时，分别复制 [dev.env.example](../backend/app/config/dev.env.example) 和 [frontend/.env.example](../frontend/.env.example)，编辑副本，保留已有设置。检查终端中同名变量是否覆盖文件。端口占用时换成空闲值，同时修改对应的代理和验收地址。任何启动命令失败都先停止，避免把已占用端口上的其他服务当成新实例。
+
+**终端一，启动独立后端**。确认启动日志显示 `127.0.0.1:7778`。
+
+```sh
+cd backend
+uv run --locked python -m app.main
+```
+
+**终端二，启动独立调试台**。确认 Vite 显示 5174。
+
+```sh
+cd frontend
+npm run dev -- --port 5174
+```
+
+**终端三，核对直连与代理**。PowerShell 使用 `curl.exe`。
+
+```sh
+curl -fsS http://127.0.0.1:7778/api/health
+curl -fsS http://127.0.0.1:5174/api/health
+curl -fsS http://127.0.0.1:7778/agents
+curl -fsS http://127.0.0.1:5174/agents
+uv run --python 3.13 python -m tests platform --port 5174
+```
+
+两处都应为 `dev + local`、免令牌，Agent 列表与独立仓库一致。打开 [5174 调试台](http://127.0.0.1:5174/home/)。若两套服务的列表相同，可在验收后只停止终端一，确认 5174 的健康请求随之失败。若仍正常，核对代理配置并重启 Vite。最后用 Ctrl+C 关闭本次本地服务。
 
 ### 6. 独立部署
 
-按[容器部署](#容器部署)准备浏览器并设置 `AGENT_HTTP_PORT=18777`。在独立仓库根目录运行以下命令，使用空闲端口和独立的 Compose 项目名。以下 `status-check` 是示例，按实际服务替换。
+按[容器部署](#容器部署)准备浏览器。新开终端进入独立仓库，使用未占用的 Compose 项目名和宿主端口。以下命令统一使用 `status-check` 和 `18778`，按需成套替换。按当前终端选择一组设置。
+
+**PowerShell**
+
+```powershell
+$env:SPRING_PROFILES_ACTIVE = "dev"
+$env:AGENT_HTTP_PORT = "18778"
+```
+
+**Bash**
+
+```bash
+export SPRING_PROFILES_ACTIVE=dev
+export AGENT_HTTP_PORT=18778
+```
+
+先运行 `docker compose -p status-check ps -a` 确认该项目名下没有已有容器。逐条执行，核对 `port` 输出为 `127.0.0.1:18778` 后再验收。Compose 会固定容器内后端端口为 7777。
 
 ```sh
 uv run --python 3.13 python scripts/check_env.py --require-docker
 docker compose -p status-check config --quiet
 docker compose -p status-check up --build --wait --wait-timeout 100
-uv run --python 3.13 python -m tests platform --port 18777 --check-page
-docker compose -p status-check down
+docker compose -p status-check port agent 80
+uv run --python 3.13 python -m tests platform --port 18778 --check-page
 ```
 
-离线交付使用独立仓库内的 `build_.sh` 和[打包准则](Docker打包准则.md)，镜像及 TAR 名称由服务短名派生。
+只停止本次创建的实例。确认状态为 `exited 0` 后再执行 `down`。异常退出时保留容器，先用 `docker compose -p status-check logs --tail 80 agent` 排查。
+
+```sh
+docker compose -p status-check stop
+docker compose -p status-check ps -a
+docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' $(docker compose -p status-check ps -a -q agent)
+```
+
+```sh
+docker compose -p status-check down
+docker compose -p status-check ps -a
+```
+
+最后一条命令应不再列出容器。关闭本次验证终端。离线交付使用独立仓库内的 `build_.sh` 和[打包准则](Docker打包准则.md)，镜像及 TAR 名称由服务短名派生。
 
 ## 新业务 Agent 开发检查清单
 

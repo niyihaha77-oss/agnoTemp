@@ -128,12 +128,24 @@ agnoTemp/
 
 本地与 Docker Compose 统一用 `SPRING_PROFILES_ACTIVE` 选择环境，只接受 `dev`、`test` 或 `prod`，默认 `dev`。显式留空、使用其他值或设置 `APP_ENV` 都会阻止启动。预检只核对当前终端的环境变量，不读取环境文件。启动后通过 `/api/health` 的 `profile` 确认实际环境。
 
-后端依次加载以下配置，后面的值覆盖前面的同名项。
+### 启动方式与配置来源
+
+| 启动方式 | 服务参数、Azure 配置与 `AGENT_API_KEY` | OpenAI 兼容模型 | 访问端口 |
+| --- | --- | --- | --- |
+| 本机 Python | 读取 `backend/app/config/<环境>.env`，启动进程的同名变量优先 | 自动读取同目录的 `<环境>.openai.local.yml` | `AGENT_PORT`，默认 7777 |
+| [Docker Compose](compose.yaml) | `env_file` 读取同一份环境文件。宿主终端的模型参数和令牌不会自动传入容器 | 追加 [compose.openai.yaml](deploy/compose.openai.yaml) 只读挂载 | `AGENT_HTTP_PORT`，默认 7777 |
+| 直接运行镜像 | 用 `--env-file` 指定文件，另用 `--env SPRING_PROFILES_ACTIVE=环境名` 选择环境 | 通过 `--mount` 只读挂载到 `/app/app/config/<环境>.openai.local.yml` | `-p 127.0.0.1:宿主端口:80` |
+
+Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTIVE` 和 `AGENT_HTTP_PORT`。首次启动可省略这些设置。服务参数写入上表的环境文件，修改后重建容器。运行命令见[部署手册](documents/Agent开发操作手册.md#生产配置与离线交付)。
+
+### 后端加载顺序
+
+以下顺序以实际运行的后端进程为准，后面的值覆盖前面的同名项。
 
 1. 公共配置 [application.yml](backend/app/resources/application.yml)
 2. 环境配置 `backend/app/resources/application-<环境>.yml`
-3. 本地配置 `backend/app/config/<环境>.env`
-4. 进程环境变量
+3. 后端可见的 `app/config/<环境>.env`（本机开发）
+4. 后端进程环境变量（包括容器通过环境文件注入的变量）
 5. 已启用的私有模型文件 `backend/app/config/<环境>.openai.local.yml`，整体选择 OpenAI 兼容接口
 
 | 环境 | 默认模型 | 文件与行为 |
@@ -142,7 +154,7 @@ agnoTemp/
 | `test` | `local` | [测试样例](backend/app/config/test.env.example)，无模型重试。pytest 使用隔离配置 |
 | `prod` | `azure` | [生产样例](backend/app/config/prod.env.example)，也可选择 `openai`。需要服务令牌，关闭文档，启动时探测模型服务 |
 
-`AGENT_HOST`、`AGENT_PORT` 调整本机监听。容器内后端固定为 `127.0.0.1:7777`，Nginx 监听 80，宿主端口由 `AGENT_HTTP_PORT` 决定。前端开发用的 `API_PROXY_TARGET` 只写在 [frontend/.env.example](frontend/.env.example) 的本地副本。任何令牌都不能写入浏览器构建变量。
+`AGENT_HOST`、`AGENT_PORT` 调整本机监听。容器内后端保持 `127.0.0.1:7777`，Nginx 监听 80。前端开发用的 `API_PROXY_TARGET` 写在 [frontend/.env.example](frontend/.env.example) 的本地副本。并行调试参见[独立服务端口设置](documents/Agent开发操作手册.md#5-开发和测试)。任何令牌都不能写入浏览器构建变量。
 
 默认开发环境使用 `local`，无需密钥。注册 Agent 后可选择云模型。
 
@@ -164,11 +176,11 @@ agnoTemp/
 | 注册后 | `POST /api/<id>/agui` | AG-UI 消息与 SSE 事件流 |
 | 注册后 | `POST /agents/<id>/runs` | Agno 原生表单接口 |
 
-空注册表只装配 FastAPI 和平台接口。注册首个 Agent 后重启后端，AgentOS 会提供原生调用与 AG-UI。业务 JSON 入口接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。另外两种协议有各自的输入结构。共享业务限制需在三条路径分别验证。
+空注册表只装配 FastAPI 和平台接口。注册首个 Agent 后重启后端，AgentOS 会提供原生调用与 AG-UI。业务 JSON 入口默认接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。扩展字段需在业务请求类中[实现输入映射](documents/Agent开发操作手册.md#扩展-json-请求字段)。另外两种协议有各自的输入结构。共享业务限制需在三条路径分别验证。
 
 模型输出校验失败时，业务 JSON 和非流式原生表单返回 HTTP 502。原生流式调用以 `RunError` 报错，AG-UI 以 `RUN_ERROR` 报错。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
 
-配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。使用 `X-Correlation-ID` 关联日志。
+配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。使用 `X-Correlation-ID` 关联日志。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
 
 ## 5. 开发和交付
 

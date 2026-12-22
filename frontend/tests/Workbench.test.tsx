@@ -72,6 +72,35 @@ describe('Agent 调试台', () => {
     expect(screen.getByText('RUN_FINISHED')).toBeTruthy()
   })
 
+  it('内网 HTTP 缺少 randomUUID 时，两种调用都生成独立的请求 ID', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(agui())
+      .mockResolvedValueOnce(Response.json(payload))
+    const user = await setup()
+    const button = screen.getByRole('button', { name: /运行 Agent/ })
+    await user.click(button)
+    await screen.findByText('已完成')
+    const stream = request.mock.calls[1]?.[1]
+    const id = new Headers(stream?.headers).get('X-Correlation-ID')
+    expect(id).toMatch(/^[a-zA-Z0-9._-]{1,64}$/)
+    expect(JSON.parse(String(stream?.body))).toMatchObject({ runId: id, threadId: 'thread-' + id })
+    await user.click(screen.getByText('HTTP JSON'))
+    await user.click(button)
+    await screen.findByText('已完成')
+    const next = new Headers(request.mock.calls[2]?.[1]?.headers).get('X-Correlation-ID')
+    expect(next).toMatch(/^[a-zA-Z0-9._-]{1,64}$/)
+    expect(next).not.toBe(id)
+  })
+
+  it('浏览器无法生成请求 ID 时提示更换浏览器或使用 HTTPS，且不发送正文', async () => {
+    vi.stubGlobal('crypto', undefined)
+    request.mockResolvedValueOnce(Response.json(health))
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByText(/无法生成请求 ID.*HTTPS/)
+    expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/health'])
+  })
+
   it('分开保存两个草稿，beta支持快捷键和 JSON 模式', async () => {
     request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
       Response.json({ value: '返回内容乙' }),

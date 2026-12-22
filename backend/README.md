@@ -38,7 +38,9 @@ uv run --locked python -m app.main
 | 原生表单 | `POST /agents/<id>/runs` | `message`、`stream` 等 Agno 表单字段 |
 | AG-UI | `POST /api/<id>/agui` | `messages`、`threadId`、`runId` 等，返回 SSE |
 
-三条路径并列。只有业务 JSON 使用 `TextRequest` 和 `run_structured`。执行器把正文传给模型，将可选的 `biz_id` 作为运行标识传入 `user_id`，它不代表经过认证的用户。扩展请求字段时同步实现映射并核对其他协议。共享业务限制需覆盖所有入口。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
+只有业务 JSON 使用 `TextRequest` 和 `run_structured`。执行器将 `request.to_agent_input()` 的返回值作为用户消息，默认是去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。
+
+在业务包中继承 `TextRequest`，将子类传给 `AgentSpec.request`。如果新增字段仍使用默认映射，注册时会提示实现 `to_agent_input() -> str`。按[手册示例](../documents/Agent开发操作手册.md#扩展-json-请求字段)选择需要的字段，保持离线模型和云端提示词接受同一种输入。原生表单与 AG-UI 各自解析输入，共享限制需覆盖所有入口。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
 
 ### 输出校验与失败处理
 

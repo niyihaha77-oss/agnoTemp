@@ -15,6 +15,10 @@ class TextRequest(BaseModel):
     text: str = Field(min_length=1, max_length=6000)
     biz_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9._-]{1,64}$")
 
+    def to_agent_input(self) -> str:
+        """仅将业务选定的字段映射为用户消息，运行参数由执行器管理。"""
+        return self.text
+
 
 class RunError(Exception):
     """允许向调用者展示的失败摘要。"""
@@ -83,7 +87,7 @@ class ValidatedAgent(Agent):
 
 async def run_structured(agent: ValidatedAgent, request: TextRequest) -> BaseModel:
     started = perf_counter()
-    result = await agent.arun(request.text, user_id=request.biz_id)
+    result = await agent.arun(request.to_agent_input(), user_id=request.biz_id)
     log_event(
         "model",
         agent=agent.id,

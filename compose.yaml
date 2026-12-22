@@ -3,6 +3,8 @@ services:
     build: .
     ports:
       - "127.0.0.1:${AGENT_HTTP_PORT:-7777}:80"
+    # 模型参数和服务令牌由选定的文件提供，不自动转发宿主终端的同名变量。
+    # OpenAI 兼容接口另加 -f deploy/compose.openai.yaml 只读挂载私有模型文件。
     env_file:
       - path: ./backend/app/config/${SPRING_PROFILES_ACTIVE-dev}.env
         required: false
@@ -10,6 +12,7 @@ services:
       # 只传递宿主是否设置了 APP_ENV，避免覆盖 env_file 中的同名项。
       _AGNO_APP_ENV_SET: "${APP_ENV+1}"
       SPRING_PROFILES_ACTIVE: "${SPRING_PROFILES_ACTIVE-dev}"
+      # 覆盖 env_file 里的本机监听设置，与 Nginx 上游保持一致。
       AGENT_HOST: 127.0.0.1
       AGENT_PORT: "7777"
     stop_grace_period: 12s

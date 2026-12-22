@@ -7,11 +7,13 @@ npm ci
 npm run dev
 ```
 
-打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。
+打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `npm run dev -- --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
 
 空项目显示接入指引，保留服务连接状态和离线重试。没有业务包时不展示输入框、运行按钮或模拟结果。
 
 调试台根据 `/api/health` 的 `provider` 显示本地模型、Azure 或 OpenAI 兼容。模型地址和密钥只在[后端配置](../README.md#3-环境与配置)。页面中的服务令牌仅用于平台鉴权。
+
+调试台优先用 `crypto.randomUUID()` 生成请求 ID。普通内网 HTTP 缺少该方法时，使用 `crypto.getRandomValues()` 生成十六进制 ID。两者都不可用时，页面提示改用 HTTPS 或更换浏览器，停止发送正文。生产和携带令牌的访问使用 HTTPS。参见 [Web Crypto 接口](https://www.w3.org/TR/webcrypto-2/#crypto-interface)。
 
 ## 从点击到展示
 
@@ -57,7 +59,7 @@ npm run build
 
 `npm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `npm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
 
-输入框保留原始草稿，计数和发送统一去除首尾 Unicode 空白。正文按 Unicode 码点计数，允许 1 至 6000 个，内部空白计入长度。
+输入框保留原始草稿，计数和发送统一去除首尾 Unicode 空白。正文按 Unicode 码点计数，允许 1 至 6000 个，内部空白计入长度。输出需要保留空格或换行时，在对应的结果文本上设置 `white-space: pre-wrap`，用[浏览器验收样例](tests/previewCases.ts)同时检查预览和 JSON。
 
 真实联调需指定正在运行的本机端口，并让服务使用免令牌的 local 模型。
 
