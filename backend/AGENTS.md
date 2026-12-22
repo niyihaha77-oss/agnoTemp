@@ -10,14 +10,15 @@
 4. 从 [models.py](app/models.py) 继承 `LocalModel`，实现不访问网络的 `render`。`build_model` 统一创建本地或 Azure 模型。模型建议不能代替鉴权。异步外部 I/O 设置超时、重试上限和失败路径。
 5. 业务包用 `AgentSpec` 绑定工厂、本地模型与请求类型，按业务 ID 大写形式命名导出常量，在 [registry.py](app/agents/registry.py) 的 `AGENTS` 中登记。相对导入的名称避免使用独立的测试标记。避免业务包反向导入注册表。`TextRequest` 与 `run_structured` 在 [runner.py](app/agents/runner.py)，默认只将正文和可选业务标识传入 Agent。
 6. [application.py](app/application.py) 与 [api.py](app/api.py) 按注册表装配三种入口。默认地址为 `/agents/<id>/runs`、`/api/<id>` 和 `/api/<id>/agui`。仅业务 JSON 使用 `TextRequest`，三种协议都要验证。自定义地址还需同步[前端代理](../frontend/README.md#自定义接口代理)和平台验收。
-7. Agno 2.5.5 下 [ValidatedStreamAgent](app/agents/streaming.py) 需保留 `parse_response=False` 及流式分片。异常、取消、缺失完成事件或类型校验失败时不允许报告成功。同步前端契约、测试样例及[开发手册](../documents/Agent开发操作手册.md)。
+7. 通过公共工厂创建 [ValidatedAgent](app/agents/runner.py) 和 [ValidatedStreamAgent](app/agents/streaming.py)。Agno 2.5.5 下前者开启结构解析，负责 JSON 和原生表单。后者保留 `parse_response=False`，让 AG-UI 逐片发送。异常、取消、缺失完成事件或校验失败时不得报告成功。失败响应及回归用例见[后端契约](README.md#输出校验与失败处理)。
 
 ## 运行与配置
 
 - 使用 Python 3.13、`uv sync --locked`、`uv run --locked python -m app.main`。按包导入，禁止依赖当前工作目录解析配置文件。
 - 本地和 Compose 统一使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。预检与服务共用 `app/core/profile.py` 选择环境，保持该模块只依赖标准库。覆盖规则与凭据校验集中在 `app/core/config.py`。修改字段时同步 YAML、适用的三套 `.env.example` 和手册。生产启用 Azure、服务令牌和启动探测，不做静默回退。
 - 新增[业务资源](README.md)只放非敏感 JSON 或 YAML，检查独立服务和镜像内相对路径。前端需要共享字段时显式更新 Vite 与 Docker 构建输入，避免把后端资源整体注入页面。
-- Agent 实例不保留跨用户的可变状态、消息或临时凭据。使用请求范围的业务标识和关联 ID。日志只写必要元数据，避免密钥、原始异常消息、提示词、用户正文、模型输出及原始令牌。
+- Agent 实例不保留跨用户的可变状态、消息或临时凭据。使用请求范围的业务标识和关联 ID。日志只写必要元数据，避免密钥、原始异常消息、提示词、用户正文、模型输出及原始令牌。保留公共工厂对 Agno 日志的过滤，异常回归同时检查独立 Python 调用和 HTTP 入口。
+- Azure 只在 [模型适配层](app/models.py) 调整发送给供应商的 JSON Schema。保留业务模型的完整校验、OpenAPI 约束和前端契约。改动后检查普通和流式请求实际发送的结构、嵌套字段及不合规响应。
 - 变更依赖后执行 `uv lock` 和 `uv export --locked --no-dev --no-emit-project --no-hashes --no-annotate -o requirements.txt`。提交 `pyproject.toml`、`uv.lock`、`requirements.txt` 的一致变更。
 
 ## 测试边界

@@ -21,7 +21,7 @@
 ## 交付边界
 
 - 空项目由 FastAPI 提供 `/api/health`、`/health` 和空的 `/agents`。注册首个 Agent 后启用 Agno AgentOS 与业务 API。前端统一使用 React、TypeScript、Ant Design 6。构建后由 Nginx 对外提供页面和同源接口。保持 `/home/index.html` 可用，零业务状态下不提供运行入口。
-- 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册。
+- 新增或修改输出字段时，同步后端 Pydantic、提示词与离线规则、前端 Zod 与组件、接口用例，以及受影响的手册。用合成数据核对 JSON、原生表单及其流式模式、AG-UI 的成功与失败语义。禁止将未通过校验的结果标记为成功，日志中不得出现模型原文。
 - 模板默认不预置业务代码、示例包或验收数据。开发案例仅写入[操作手册](documents/Agent开发操作手册.md)，按手册在临时副本验证。通用协议探针只放在测试目录。
 - 新增 Agent 时在 `backend/app/agents/<id>/` 定义工厂、本地模型、提示词和输出契约，用 `AgentSpec` 绑定工厂、模型与请求类型，再加入[后端注册表](backend/app/agents/registry.py)。前端按 `features/<id>/index.tsx` 的默认导出自动发现。补齐[接口样例](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)，React 联调自动运行新 Agent 的首条页面样例。服务端、调试台和样例的 ID 集合必须一致。测试临时 ID 应避开已注册的业务名称和路由。
 - 自定义接口使用同源固定路径，同步[开发代理](frontend/README.md#自定义接口代理)。核对原生表单，并分别经 Vite 和部署页面验证 HTTP JSON 与 AG-UI。

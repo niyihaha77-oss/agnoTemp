@@ -11,7 +11,8 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .agents.registry import build_registry
-from .api import api_router
+from .agents.runner import RunError
+from .api import api_router, run_error_response
 from .core.config import APP_DIR, Settings
 from .core.observability import RequestMiddleware
 
@@ -47,6 +48,7 @@ def create_app(settings: Settings) -> FastAPI:
         openapi_url="/openapi.json" if docs else None,
         lifespan=lifespan,
     )
+    base.add_exception_handler(RunError, run_error_response)
     base.include_router(api_router(settings, registry))
     if registry:
         os = AgentOS(

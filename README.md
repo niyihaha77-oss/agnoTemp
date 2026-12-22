@@ -158,7 +158,9 @@ Azure 需要 `AZURE_OPENAI_ENDPOINT`、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_O
 
 空注册表只装配 FastAPI 和平台接口。注册首个 Agent 后重启后端，AgentOS 会提供原生调用与 AG-UI。业务 JSON 入口接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。另外两种协议有各自的输入结构。共享业务限制需在三条路径分别验证。
 
-配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。使用 `X-Correlation-ID` 关联日志。流式调用只有收到 `RUN_FINISHED` 且完整结果通过契约校验才算成功。
+模型输出校验失败时，业务 JSON 和非流式原生表单返回 HTTP 502。原生流式调用以 `RunError` 报错，AG-UI 以 `RUN_ERROR` 报错。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
+
+配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。使用 `X-Correlation-ID` 关联日志。
 
 ## 5. 开发和交付
 

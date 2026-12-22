@@ -2,13 +2,14 @@
 
 from dataclasses import dataclass
 
-from agno.agent import Agent
 from pydantic import BaseModel
 
 from app.core.config import Settings
 from app.models import build_model
 
 from .factory import AgentSpec, validate_agent_id, validate_agent_route
+from .runner import ValidatedAgent
+from .streaming import ValidatedStreamAgent
 
 # 每个业务包导出一个 AgentSpec，再在此显式注册。
 AGENTS: tuple[AgentSpec, ...] = ()
@@ -17,8 +18,8 @@ AGENTS: tuple[AgentSpec, ...] = ()
 @dataclass(frozen=True)
 class RegisteredAgent:
     spec: AgentSpec
-    agent: Agent
-    streaming: Agent
+    agent: ValidatedAgent
+    streaming: ValidatedStreamAgent
     json_path: str
     agui_prefix: str
 
@@ -40,6 +41,13 @@ def build_registry(settings: Settings) -> list[RegisteredAgent]:
             raise ValueError(f"{agent.id} 需要 Pydantic 输出类型")
         if streaming.id != agent.id or streaming.output_schema is not schema:
             raise ValueError(f"{agent.id} 的普通与流式 Agent 必须使用相同的 ID 和输出类型")
+        if not (
+            isinstance(agent, ValidatedAgent)
+            and agent.parse_response
+            and isinstance(streaming, ValidatedStreamAgent)
+            and not streaming.parse_response
+        ):
+            raise ValueError(f"{agent.id} 请用 build_structured_agent 装配两种输出校验入口")
         path = f"/api/{agent.id}"
         json_path = path if spec.json_path is None else spec.json_path
         prefix = path if spec.agui_prefix is None else spec.agui_prefix

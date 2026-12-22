@@ -5,6 +5,8 @@ import httpx
 import pytest
 from agno.agent import Agent
 from agno.models.response import ModelResponse
+from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunErrorEvent
+from agno.utils.log import agent_logger
 from probe import ProbeModel, probe_spec
 
 from app.agents import registry
@@ -176,3 +178,87 @@ async def test_agui_never_finishes_without_a_validated_result(registered_client,
     events = await run_stream(registered_client)
     assert events[-1]["type"] == "RUN_ERROR"
     assert all(event["type"] != "RUN_FINISHED" for event in events)
+
+
+@pytest.fixture
+def invalid_model(monkeypatch):
+    async def invalid(*args, **kwargs):
+        return ModelResponse(role="assistant", content='{"unexpected":"private-output"}')
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", invalid)
+
+
+@pytest.mark.parametrize("path", ["/api/probe", "/agents/probe/runs"])
+async def test_invalid_structured_output_fails_closed(registered_client, invalid_model, path):
+    if path == "/api/probe":
+        reply = await registered_client.post(path, json={"text": "输入"})
+    else:
+        reply = await registered_client.post(path, data={"message": "输入", "stream": "false"})
+    assert reply.status_code == 502
+    assert reply.json()["detail"]["code"] == "probe_failed"
+    assert "private-output" not in reply.text
+    assert "COMPLETED" not in reply.text
+
+
+async def native_stream(client, **options):
+    reply = await client.post("/agents/probe/runs", data={"message": "输入", **options})
+    assert reply.status_code == 200
+    assert reply.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(line[5:]) for line in reply.text.splitlines() if line.startswith("data:")]
+
+
+@pytest.mark.parametrize("stream_events", ["true", "false"])
+async def test_native_stream_rejects_bad_content(registered_client, invalid_model, stream_events):
+    events = await native_stream(registered_client, stream_events=stream_events)
+    assert events[-1]["event"] == "RunError"
+    assert all(event["event"] not in {"RunContent", "RunCompleted"} for event in events)
+    assert "private-output" not in json.dumps(events)
+    if stream_events == "true":
+        assert events[-1]["run_id"] == events[0]["run_id"]
+
+
+async def test_native_stream_keeps_structured_content(registered_client):
+    events = await native_stream(registered_client)
+    assert events[-1]["event"] == "RunCompleted"
+    assert events[-1]["content"] == {"value": "输入"}
+    content = [item["content"] for item in events if item["event"] == "RunContent"]
+    assert content == [{"value": "输入"}]
+    compact = await native_stream(registered_client, stream_events="false")
+    assert [item["event"] for item in compact] == ["RunContent"]
+    assert compact[0]["content"] == {"value": "输入"}
+
+
+@pytest.mark.parametrize("failure", ["truncated", "late_error", "error", "cancelled"])
+async def test_native_stream_must_end_cleanly(registered_client, monkeypatch, failure):
+    async def broken(*args, **kwargs):
+        if failure == "late_error":
+            yield RunCompletedEvent(content={"value": "结果"})
+        if failure in ("error", "late_error"):
+            yield RunErrorEvent(content="private-failure")
+        if failure == "cancelled":
+            yield RunCancelledEvent(reason="private-failure")
+
+    monkeypatch.setattr(Agent, "arun", broken)
+    events = await native_stream(registered_client)
+    assert [event["event"] for event in events] == ["RunError"]
+    assert "private-failure" not in json.dumps(events)
+
+
+async def test_agno_warnings_never_log_model_data(registered_client, invalid_model, caplog, capsys):
+    # Agno 使用独立的 RichHandler，默认不向根日志器传播。
+    agent_logger.addHandler(caplog.handler)
+    try:
+        reply = await registered_client.post("/api/probe", json={"text": "private-input"})
+        assert reply.status_code == 502
+        try:
+            raise ValueError("private-trace")
+        except ValueError:
+            agent_logger.exception("provider: %s", "private-argument")
+    finally:
+        agent_logger.removeHandler(caplog.handler)
+    out, err = capsys.readouterr()
+    logs = caplog.text + out + err
+    for marker in ("private-input", "private-output", "private-argument", "private-trace"):
+        assert marker not in logs
+    assert any(record.name == agent_logger.name for record in caplog.records)
+    assert reply.headers["x-correlation-id"] in logs

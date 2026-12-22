@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.agents.factory import AgentSpec, build_structured_agent
 from app.agents.runner import TextRequest
@@ -15,7 +15,7 @@ class ProbeRequest(TextRequest):
 
 class ProbeResult(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    value: str
+    value: str = Field(min_length=1)
 
 
 @dataclass

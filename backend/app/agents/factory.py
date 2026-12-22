@@ -10,9 +10,10 @@ from agno.models.base import Model
 from pydantic import BaseModel
 
 from app.core.config import APP_DIR
+from app.core.observability import configure_agno_logging
 from app.models import LocalModel
 
-from .runner import TextRequest
+from .runner import TextRequest, ValidatedAgent
 from .streaming import ValidatedStreamAgent
 
 _RULES = json.loads((APP_DIR / "resources/agent_id.json").read_text(encoding="utf-8"))
@@ -53,12 +54,13 @@ def build_structured_agent(
     streaming: bool = False,
     instructions: str | None = None,
 ) -> Agent:
+    configure_agno_logging()
     validate_agent_id(agent_id)
     if instructions is None:
         instructions = (APP_DIR / "agents" / agent_id / "prompt.md").read_text(encoding="utf-8")
     if not instructions.strip():
         raise ValueError(f"{agent_id} 的提示词不能为空")
-    agent_class = ValidatedStreamAgent if streaming else Agent
+    agent_class = ValidatedStreamAgent if streaming else ValidatedAgent
     return agent_class(
         id=agent_id,
         name=name,

@@ -9,6 +9,7 @@ from hmac import compare_digest
 from time import perf_counter
 from uuid import uuid4
 
+from agno.utils.log import agent_logger
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -17,6 +18,22 @@ from .config import Settings
 
 logger = logging.getLogger("agent_service")
 correlation_id = ContextVar("correlation_id", default="-")
+
+
+def _redact_agno(record: logging.LogRecord) -> bool:
+    # Agno 的独立处理器会直接打印模型内容、格式化参数和异常堆栈。
+    record.msg = (
+        f"Agno {record.module}.{record.funcName}:{record.lineno} "
+        f"correlation_id={correlation_id.get()}"
+    )
+    record.args = ()
+    record.exc_info = record.exc_text = record.stack_info = None
+    return True
+
+
+def configure_agno_logging() -> None:
+    # 在创建 Agent 时安装，直接调用和 HTTP 服务均受保护。重复注册同一过滤器只生效一次。
+    agent_logger.addFilter(_redact_agno)
 
 
 def log_event(event: str, *, level: int = logging.INFO, **fields) -> None:

@@ -69,7 +69,7 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 | 正文第一行「春日计划」，第二行「确定范围」 | `{"line":"春日计划"}` |
 | 正文包含前导空行和单行「A  B」 | 保留 A 和 B 之间的两个空格 |
 | JSON 请求只有空白、正文超过 6000 个码点或包含未知字段 | HTTP 422 |
-| 模型未完成或返回不符合契约的数据 | 业务 JSON 返回 502。AG-UI 以 `RUN_ERROR` 结束 |
+| 模型未完成或返回不符合契约的数据 | 业务 JSON 和非流式原生表单返回 502。原生流以 `RunError` 结束，AG-UI 以 `RUN_ERROR` 结束 |
 
 以下代码块均以项目根目录为基准。新文件请先创建父目录，使用 UTF-8 保存。注册表和验收清单只增补指定行，已有定义都保留。测试、夹具和模拟只写入三处测试目录，发生越界时先暂停并按[协作规范](../AGENTS.md#测试隔离与越界确认)取得本次明确确认。
 
@@ -80,6 +80,9 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 新建 `backend/tests/test_first_line.py`。
 
 ```python
+import json
+
+
 async def test_first_line(client):
     assert "first_line" in {item["id"] for item in (await client.get("/agents")).json()}
     path = "/api/first_line"
@@ -94,7 +97,15 @@ async def test_first_line(client):
 
     native = await client.post("/agents/first_line/runs", data={"message": text, "stream": "false"})
     assert native.status_code == 200
+    assert native.json()["status"] == "COMPLETED"
     assert native.json()["content"] == response.json()
+
+    stream = await client.post("/agents/first_line/runs", data={"message": text, "stream": "true"})
+    assert stream.status_code == 200
+    events = [json.loads(s[5:]) for s in stream.text.splitlines() if s.startswith("data:")]
+    assert events[-1]["event"] == "RunCompleted"
+    assert events[-1]["content"] == response.json()
+    assert all(event["event"] != "RunError" for event in events)
 ```
 
 从根目录执行。在未实现功能时，首个断言应显示注册清单中没有 `first_line`。导入错误或工具报错需先处理。
@@ -136,7 +147,7 @@ from app.models import LocalModel
 
 class FirstLine(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, str_strip_whitespace=True)
-    line: str = Field(min_length=1)
+    line: str = Field(min_length=1, description="去除两端空白后的首个非空行")
 
 
 @dataclass
@@ -162,6 +173,8 @@ def build(model: Model, *, streaming: bool = False) -> Agent:
 FIRST_LINE = AgentSpec(build, LocalFirstLine, TextRequest, "提取第一个非空行。")
 ```
 
+保留 `min_length=1`。本地校验会拒绝空字符串和纯空白结果。Azure 适配器会在普通和流式请求中移除供应商不接受的 `minLength`，保留字段类型、描述和必填要求。模型返回后仍按 `FirstLine` 校验。
+
 ### 注册并复验
 
 修改 `backend/app/agents/registry.py`。在现有的 `from .factory import ...` 下新增下列导入，并用下列元组替换空的 `AGENTS` 声明。仅有一个元素时必须保留尾逗号。如果已有其他 Agent，请追加条目。
@@ -181,6 +194,8 @@ uv run --locked ruff check app/agents/first_line app/agents/registry.py tests/te
 uv run --locked black --check app/agents/first_line app/agents/registry.py tests/test_first_line.py
 cd ..
 ```
+
+如改动了公共工厂、输出校验、日志或 Azure 适配，另在 `backend/` 运行 `uv run --locked pytest -q tests/test_http.py tests/test_azure.py`。这些用例使用合成数据，覆盖缺字段、原生流异常、日志脱敏和实际发送给模拟服务的结构。按[后端契约](../backend/README.md#输出校验与失败处理)判断结果。
 
 ## 前端开发
 
@@ -282,10 +297,11 @@ cd ..
 ```sh
 curl -fsS http://127.0.0.1:7777/agents
 curl -fsS -F "message=Hello" -F "stream=false" http://127.0.0.1:7777/agents/first_line/runs
+curl -fsS -N -F "message=Hello" -F "stream=true" http://127.0.0.1:7777/agents/first_line/runs
 uv run --python 3.13 python -m tests platform --port 5173
 ```
 
-1. 列表应含 `first_line`，原生表单响应的 `content.line` 应为 `Hello`。空模板只接入本例时列表应有一项。
+1. 列表应含 `first_line`。空模板只接入本例时列表应有一项。非流式原生响应应有 `status=COMPLETED` 和 `content.line=Hello`。原生事件流应以 `RunCompleted` 结束，最终内容与非流式结果一致。
 2. 调试台选择「首行提取」。点击「运行 Agent」，结果预览只出现「春日计划」。切到「事件流」，末尾应有 `RUN_FINISHED`。切到「JSON」核对 `line`。
 3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。把第一行改为另一段文本，确认预览更新。
 4. 比对后端列表、前端入口、接口样例与页面预期。只有 ID 集合一致且响应通过断言才可继续。`platform` 使用真实 HTTP 和 jsdom，容器验收会另外启动浏览器。
@@ -298,7 +314,7 @@ uv run --python 3.13 python -m tests platform --port 5173
 | 无法连接或 404 | 先请求后端 `/api/health`，再请求 Vite 同路径。检查代理目标和自定义前缀。静态页面部署在 `/home/` |
 | 返回 401 | 区分平台服务令牌和 Azure 密钥。只在页面内存输入服务令牌。免令牌验收应另开本机开发实例 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
-| 返回 502 或 `RUN_ERROR` | 按 `X-Correlation-ID` 查后端日志，核对输出模型、模型可用性和超时。禁止在日志或仓库留下凭据、用户正文和模型原文 |
+| 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按 `X-Correlation-ID` 查应用日志中的异常类型，再用合成数据核对模型、输出约束和超时。禁止在日志或仓库留下凭据、用户正文和模型原文 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
 | 本地测试通过，镜像缺少文件 | 检查 Git、`.dockerignore` 和 `scripts/new_service.py`。提示词路径应为 `backend/app/agents/<id>/prompt.md` |
 
@@ -351,7 +367,7 @@ docker compose -p agent-check down
 1. 部署生产环境前先完成本地验收。生产环境使用 `SPRING_PROFILES_ACTIVE=prod`。参考 [prod.env.example](../backend/app/config/prod.env.example)，在部署环境提供 `MODEL_PROVIDER=azure`、`AZURE_OPENAI_ENDPOINT`（HTTPS）、`AZURE_OPENAI_DEPLOYMENT_NAME`、`AZURE_OPENAI_API_VERSION`、`AZURE_OPENAI_API_KEY`，并设置独立的 `AGENT_API_KEY`（至少 32 个字符）。真实值只进入部署环境或受保护的本机配置。
 2. Compose 从 `backend/app/config/prod.env` 加载服务参数。使用直接运行的镜像时传入 `--env-file` 并显式设置 `SPRING_PROFILES_ACTIVE=prod`。不把密钥放入 Vite、镜像、源码包或命令历史。
 3. 生产启动会校验配置并探测 Azure 连接和鉴权，空项目也执行此策略。生产不开放接口文档。核对 `/api/health` 的 `profile`、`provider` 和 `auth_required`。未提供服务令牌访问 `/agents` 应返回 401，携带有效服务令牌才能读取清单。限本机离线环境的 `platform` 和 `smoke` 不用于生产。
-4. 新接入的 Agent 还需用获准的合成输入验证云端模型的结构、内容和耗时。`backend/tests/test_azure.py` 只模拟网络传输。
+4. 确认部署的模型版本支持 [Azure 结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs)。启动探测只验证连接和鉴权。用获准的合成输入分别调用 JSON、原生表单及其流式模式、AG-UI，核对内容、完成事件和耗时。`backend/tests/test_azure.py` 使用模拟网络传输，实际部署仍需验证推理。
 
 **离线镜像**
 

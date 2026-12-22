@@ -4,9 +4,11 @@ import httpx
 import pytest
 from agno.models.azure import AzureOpenAI
 from agno.run.agent import RunEvent
+from agno.utils.log import agent_logger
 from probe import ProbeModel, ProbeResult, probe_spec
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
+from app.agents.runner import RunError
 from app.application import create_app
 from app.core.config import load_settings
 from app.models import build_model
@@ -46,6 +48,60 @@ def test_insecure_azure_endpoint_is_rejected(config_root):
         load_settings(config_root, {**AZURE, "AZURE_OPENAI_ENDPOINT": "http://unit-test.invalid"})
 
 
+def assert_azure_format(body):
+    schema = body["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    assert schema["schema"]["required"] == ["value"]
+    assert schema["schema"]["additionalProperties"] is False
+    field = schema["schema"]["properties"]["value"]
+    assert field["type"] == "string"
+    assert "minLength" not in field
+    assert ProbeResult.model_json_schema()["properties"]["value"]["minLength"] == 1
+    with pytest.raises(ValidationError):
+        ProbeResult.model_validate_json('{"value":""}')
+
+
+def test_azure_nested_constraints_only_change_provider_schema(config_root):
+    class Item(BaseModel):
+        pattern: str = Field(max_length=8, pattern=r"^[a-z]+$")
+        count: int = Field(ge=1, le=9)
+
+    class Payload(BaseModel):
+        items: list[Item] = Field(min_length=1)
+        other: Item | None
+
+    model = build_model(load_settings(config_root, AZURE), ProbeModel)
+    original = Payload.model_json_schema()
+    params = model.get_request_params(response_format=Payload)
+    wire = params["response_format"]["json_schema"]["schema"]
+    assert "minItems" not in wire["properties"]["items"]
+    assert wire["properties"]["items"]["items"]["$ref"] == "#/$defs/Item"
+    fields = wire["$defs"]["Item"]["properties"]
+    assert fields["pattern"]["type"] == "string"
+    assert "pattern" not in fields["pattern"] and "maxLength" not in fields["pattern"]
+    assert "minimum" not in fields["count"] and "maximum" not in fields["count"]
+    assert Payload.model_json_schema() == original
+    with pytest.raises(ValidationError):
+        Payload(items=[{"pattern": "123", "count": -1}], other=None)
+
+
+async def test_direct_azure_run_checks_output_and_redacts_logs(config_root, monkeypatch, caplog):
+    # 模拟尚未启动 FastAPI 的独立 Python 进程，避免依赖其他用例的日志配置。
+    monkeypatch.setattr(agent_logger, "filters", [])
+    monkeypatch.setattr(agent_logger, "handlers", [caplog.handler])
+    model = build_model(load_settings(config_root, AZURE), ProbeModel)
+    agent = probe_spec().factory(model)
+    responses = iter([{"value": ""}, {"unexpected": "private-model-output"}])
+    transport = httpx.MockTransport(lambda request: completion(next(responses)))
+    async with httpx.AsyncClient(transport=transport) as http:
+        model.http_client = http
+        for _ in range(2):
+            with pytest.raises(RunError):
+                await agent.arun("模拟输入")
+    assert "private-model-output" not in caplog.text
+    assert any(record.name == agent_logger.name for record in caplog.records)
+
+
 async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
     settings = load_settings(config_root, AZURE)
     model = build_model(settings, ProbeModel)
@@ -76,6 +132,7 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root):
         assert body["model"] == "test-deployment"
         assert body["response_format"]["type"] == "json_schema"
         assert "value" in body["response_format"]["json_schema"]["schema"]["properties"]
+        assert_azure_format(body)
         assert "仅返回约定的结构。" in body["messages"][0]["content"]
         assert body["temperature"] == 0.2
         assert body["max_tokens"] == 1200
@@ -86,9 +143,11 @@ async def test_azure_stream_preserves_json_deltas(config_root):
     expected = ProbeResult(value="流式结构化响应分片0123456789")
     content = expected.model_dump_json()
     parts = [content[:12], content[12:22], content[22:]]
+    requests = []
 
     def respond(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
+        requests.append(body)
         assert body["stream"] is True
         assert body["response_format"]["type"] == "json_schema"
         frames = []
@@ -119,6 +178,8 @@ async def test_azure_stream_preserves_json_deltas(config_root):
     assert [event.content for event in events if event.event == RunEvent.run_content] == parts
     assert events[-1].event == RunEvent.run_completed
     assert ProbeResult.model_validate_json(events[-1].content) == expected
+    assert len(requests) == 1
+    assert_azure_format(requests[0])
 
 
 @pytest.mark.parametrize("status", [200, 401])

@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import httpx
 import pytest
+from agno.agent import Agent
 from probe import probe_spec
 
 from app.agents import registry
@@ -120,4 +121,23 @@ def test_inconsistent_stream_id_is_rejected(settings, monkeypatch, registration)
     extra = replace(spec, factory=inconsistent)
     monkeypatch.setattr(registry, "AGENTS", (*registry.AGENTS, extra))
     with pytest.raises(ValueError, match=f"{agent_id}.*流式"):
+        create_app(settings)
+
+
+@pytest.mark.parametrize("unguarded_stream", [False, True])
+def test_registration_rejects_an_unguarded_entry(
+    settings, monkeypatch, registration, unguarded_stream
+):
+    _, spec = registration
+
+    def unguarded(model, *, streaming=False):
+        agent = spec.factory(model, streaming=streaming)
+        if streaming == unguarded_stream:
+            return Agent(
+                id=agent.id, model=model, output_schema=agent.output_schema, telemetry=False
+            )
+        return agent
+
+    monkeypatch.setattr(registry, "AGENTS", (replace(spec, factory=unguarded),))
+    with pytest.raises(ValueError, match="build_structured_agent"):
         create_app(settings)

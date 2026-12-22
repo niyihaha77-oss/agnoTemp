@@ -1,8 +1,16 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 
 from app.agents.registry import RegisteredAgent
 from app.agents.runner import RunError, run_structured
 from app.core.config import Settings
+
+
+async def run_error_response(_: Request, exc: RunError) -> JSONResponse:
+    return JSONResponse(
+        status_code=502,
+        content={"detail": {"code": f"{exc.agent_id}_failed", "message": str(exc)}},
+    )
 
 
 def _handler(entry: RegisteredAgent):
@@ -10,13 +18,7 @@ def _handler(entry: RegisteredAgent):
     request_model = entry.spec.request
 
     async def run(request: request_model):
-        agent = entry.agent
-        try:
-            return await run_structured(agent, request, agent.output_schema)
-        except RunError as exc:
-            raise HTTPException(
-                status_code=502, detail={"code": f"{agent.id}_failed", "message": str(exc)}
-            ) from None
+        return await run_structured(entry.agent, request)
 
     return run
 

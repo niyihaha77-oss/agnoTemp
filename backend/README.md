@@ -18,9 +18,9 @@ uv run --locked python -m app.main
 | [app/api.py](app/api.py) | 健康检查、按请求类型生成 JSON 路由、转译 HTTP 错误 |
 | [app/agents/registry.py](app/agents/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
 | [app/agents/factory.py](app/agents/factory.py) | 定义 `AgentSpec`，加载提示词并创建普通或流式实例 |
-| [app/agents/runner.py](app/agents/runner.py) | `TextRequest`、JSON 执行、结构化校验、耗时和 Token 日志 |
+| [app/agents/runner.py](app/agents/runner.py) | JSON 与原生表单的输出校验、原生流式事件、耗时和 Token 日志 |
 | [app/agents/streaming.py](app/agents/streaming.py) | AG-UI 保留分片，校验完成事件及最终输出，隐藏供应商异常 |
-| [app/models.py](app/models.py) | 本地模型适配基类和 Azure OpenAI 客户端装配 |
+| [app/models.py](app/models.py) | 本地模型适配基类、Azure OpenAI 客户端与结构化输出适配 |
 | [app/core/](app/core/) | 环境选择、配置、服务令牌、关联 ID 和请求日志 |
 
 空项目由 FastAPI 提供 `/api/health`、`/health` 和 `/agents`，未开启鉴权时列表返回 `[]`。Agno 2.5.5 要求 AgentOS 至少有一个运行组件或数据库，注册后才创建 AgentOS。开发和测试环境提供 `/docs`、`/openapi.json`。如已有 `frontend/dist/index.html`，后端也能提供 `/home/`。镜像中页面由 Nginx 提供。
@@ -38,6 +38,23 @@ uv run --locked python -m app.main
 | AG-UI | `POST /api/<id>/agui` | `messages`、`threadId`、`runId` 等，返回 SSE |
 
 三条路径并列。只有业务 JSON 使用 `TextRequest` 和 `run_structured`。执行器把正文传给模型，将可选的 `biz_id` 作为运行标识传入 `user_id`，它不代表经过认证的用户。扩展请求字段时同步实现映射并核对其他协议。共享业务限制需覆盖所有入口。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
+
+### 输出校验与失败处理
+
+注册表要求工厂返回由 `build_structured_agent` 装配的普通与流式实例。直接返回未接入校验的 `Agent` 会在启动时被拒绝。原生表单的额外参数不能替换注册的输出模型。
+
+| 入口 | 成功条件 | 模型异常或输出不合规 |
+| --- | --- | --- |
+| 业务 JSON | 返回符合模型的对象 | HTTP 502，`detail.code` 为 `<id>_failed` |
+| 原生表单 `stream=false` | `status=COMPLETED`，`content` 为合规对象 | 同上 |
+| 原生表单 `stream=true` | 默认返回校验过的 `RunContent` 和最终的 `RunCompleted` | 返回 `RunError`，不发送 `RunCompleted` |
+| AG-UI | 拼接分片后核对完整结果及 `RUN_FINISHED` | 收到 `RUN_ERROR` 时丢弃已收分片 |
+
+原生表单默认开启流式模式。若显式设置 `stream_events=false`，只保留结果或错误事件。需要确认完成事件时保持默认设置。流式响应的 HTTP 200 仅表示已建立连接。
+
+Azure 适配器保留严格对象结构，将长度、数值范围、正则等约束留给本地 Pydantic 校验。字段名、嵌套对象和引用保持不变。选择支持[结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs#unsupported-type-specific-keywords)的部署，按[生产验收步骤](../documents/Agent开发操作手册.md#生产配置与离线交付)实测模型。
+
+发生错误时用响应头 `X-Correlation-ID` 对照应用日志中的 `correlation_id`。Agno 的日志只保留级别、调用位置和关联 ID。模型错误由应用记录 Agent ID 与异常类型。回归用例见 [HTTP](tests/test_http.py)、[注册表](tests/test_registry.py) 和 [Azure 模拟](tests/test_azure.py)。
 
 ## 测试分包
 
