@@ -60,7 +60,7 @@ docker compose ps
 
 ```sh
 uv python install 3.13
-uv run --python 3.13 python scripts/check_env.py
+uv run python scripts/check_env.py
 ```
 
 按提示处理失败项，再从仓库根目录打开两个终端。
@@ -247,7 +247,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 
 ### 独立服务
 
-需要单独部署时，在根目录执行 `uv run --python 3.13 python scripts/new_service.py <短名>`。请用真实短名替换带尖括号的参数。短名以小写字母开头，可含小写字母、数字和分词用的短横线，最长 40 个字符。
+需要单独部署时，在根目录执行 `uv run python scripts/new_service.py <短名>`。请用真实短名替换带尖括号的参数。短名以小写字母开头，可含小写字母、数字和分词用的短横线，最长 40 个字符。
 
 生成的 `services/agent-<短名>-service/` 继承当前源码、配置样例、测试和文档，重名会中止。脚本同步设置项目名、AgentOS ID、前端包名、镜像标签与归档名。正式开发先按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)迁出，再建库。
 
@@ -260,7 +260,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
-| 离线质量评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run --python 3.13 python -m tests eval <id>` |
+| 离线质量评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run python -m tests eval <id>` |
 | 修改调试台入口 | `frontend` | `npm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
 | 当前项目跨端登记 | 根目录 | 安装前端依赖后执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project` |
 | 手册示例端到端验收 | 根目录 | [手册完整演练](tests/README.md#手册完整演练)，含 Vite、离线评测、本机追踪与容器页面 |
@@ -269,10 +269,10 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 前端测试类型 | `frontend` | `npm run typecheck:tests` |
 | 生产前端构建 | `frontend` | `npm run build` |
 | 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
-| 测试边界检查 | 根目录 | `uv run --python 3.13 python scripts/check_boundaries.py --no-dialog` |
-| 冒烟判定回归 | 根目录 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke` |
-| 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run --python 3.13 python -m tests smoke --check-page` |
-| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run --python 3.13 python -m tests platform --check-page`，验证空页面或已接入的每个入口 |
+| 测试边界检查 | 根目录 | `uv run python scripts/check_boundaries.py --no-dialog` |
+| 冒烟判定回归 | 根目录 | `uv run python -m tests check tests.integration.test_smoke` |
+| 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run python -m tests smoke --check-page` |
+| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run python -m tests platform --check-page`，验证空页面或已接入的每个入口 |
 | 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
 离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。

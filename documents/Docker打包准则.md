@@ -8,13 +8,13 @@
 
 准备支持本项目多阶段构建的 Docker、Bash 和 Python 3.13。Windows 可用 Docker Desktop 的 Linux 容器模式、Git Bash 和 uv。镜像默认为 `agno-starter:latest`，目标平台为 `linux/amd64`。使用独立服务生成器时，镜像和文件名跟随服务名称。
 
-开发机可先运行 `uv run --python 3.13 python scripts/check_env.py --require-docker` 检查本地开发工具、Linux 容器引擎和 Compose。下方命令使用 uv 调用 Python，实际打包时由构建脚本复核 Docker 服务端版本。
+开发机可先运行 `uv run python scripts/check_env.py --require-docker` 检查本地开发工具、Linux 容器引擎和 Compose。下方命令使用 uv 调用 Python，实际打包时由构建脚本复核 Docker 服务端版本。
 
 ```bash
 docker version --format '{{.Server.Version}}' &&
 bash build_.sh dist &&
 image_id=$(docker image inspect agno-starter:latest --format '{{.Id}}') &&
-uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest --image-id "$image_id"
+uv run python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest --image-id "$image_id"
 ```
 
 平台要求制作镜像的 Docker **服务端版本 ≥ 1.11.2**。该数字是上传门槛，实际构建还需要支持多阶段构建、`--platform` 等选项的当前 Docker 环境。脚本读服务端版本，无法读取、格式异常或版本过低时立即退出。打包机须有足够空间同时容纳源归档、转换结果和单层临时文件。
@@ -55,7 +55,7 @@ agno-starter.tar
 在脚手架根目录执行以下命令。第一条只读归档，无需 Docker 守护进程。独立复验结果应与构建报告中的标签、镜像 ID、层数和 SHA-256 一致。校验值须与交付方提供的可信记录比较。
 
 ```bash
-uv run --python 3.13 python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest &&
+uv run python scripts/docker_archive.py verify dist/agno-starter.tar --tag agno-starter:latest &&
 docker load -i dist/agno-starter.tar &&
 docker image inspect agno-starter:latest --format '{{.Id}}'
 ```
@@ -77,8 +77,8 @@ if ($actual -ne $expected) { throw '镜像包完整性检查失败' }
 ## 4. 修改脚本后的定向验证
 
 ```sh
-uv run --python 3.13 python -m tests check tests.packaging.test_build
-uv run --python 3.13 python -m tests check tests.packaging.test_docker_archive
+uv run python -m tests check tests.packaging.test_build
+uv run python -m tests check tests.packaging.test_docker_archive
 ```
 
 前者验证阶段失败中止和旧包保护，后者使用小型真实 tar 验证格式、重复层和内容损坏。交付真实平台包还须执行第 1 至 3 节。

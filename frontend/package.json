@@ -7,7 +7,7 @@
     "node": "^22.22.2 || ^24.15.0"
   },
   "scripts": {
-    "check:boundaries": "uv run --python 3.13 python -X utf8 ../scripts/check_boundaries.py --scope frontend --action frontend",
+    "check:boundaries": "uv run python -X utf8 ../scripts/check_boundaries.py --scope frontend --action frontend",
     "predev": "npm run check:boundaries",
     "dev": "vite",
     "typecheck": "tsc",

@@ -13,7 +13,7 @@ fi
 if [[ -n ${PYTHON:-} ]]; then
     runner=("$PYTHON")
 elif command -v uv >/dev/null; then
-    runner=(uv run --python 3.13 python)
+    runner=(uv run python)
 else
     runner=(python3)
 fi

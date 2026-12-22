@@ -28,7 +28,7 @@
 ```sh
 git status --short --branch
 git switch -c feature/first-line
-uv run --python 3.13 python scripts/check_env.py
+uv run python scripts/check_env.py
 cd backend
 uv sync --locked
 cd ../frontend
@@ -64,7 +64,7 @@ npm run dev
 curl -fsS http://127.0.0.1:7777/api/health
 curl -fsS http://127.0.0.1:7777/api/v1/catalog
 curl -fsS http://127.0.0.1:7777/agents
-uv run --python 3.13 python -m tests platform --port 5173
+uv run python -m tests platform --port 5173
 ```
 
 Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`profile=dev`、`provider=local` 和 `auth_required=false`。空清单为 `[]`，调试台显示「尚未接入 Agent」，没有运行按钮。[API 文档](http://127.0.0.1:7777/docs)只有平台接口。若已有业务，先核对已注册清单和 ID 是否冲突。
@@ -330,7 +330,7 @@ curl -fsS http://127.0.0.1:7777/api/v1/catalog
 curl -fsS http://127.0.0.1:7777/agents
 curl -fsS -F "message=Hello" -F "stream=false" http://127.0.0.1:7777/agents/first_line/runs
 curl -fsS -N -F "message=Hello" -F "stream=true" http://127.0.0.1:7777/agents/first_line/runs
-uv run --python 3.13 python -m tests platform --port 5173
+uv run python -m tests platform --port 5173
 ```
 
 1. 列表应含 `first_line`。空模板只接入本例时列表应有一项。非流式原生响应应有 `status=COMPLETED` 和 `content.line=Hello`。原生事件流应以 `RunCompleted` 结束，最终内容与非流式结果一致。
@@ -630,7 +630,7 @@ previewCases.set('checked', [
 
 ```sh
 uv run --directory backend --locked pytest -q tests/test_entries.py
-uv run --python 3.13 python -m tests platform --port 5173
+uv run python -m tests platform --port 5173
 ```
 
 在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。所有流最后都应看到 `RUN_FINISHED`。按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
@@ -662,7 +662,7 @@ description: 处理需要保留空格的纯文本时使用
 {"id":"spaces","input":{"text":"\nA  B\nC"},"expected":{"line":"A  B"}}
 ```
 
-启动免令牌的 `local` 服务，从仓库根执行 `uv run --python 3.13 python -m tests eval first_line --port 7777`。命令只运行指定入口，报告逐条结果和耗时。空数据、重复 ID、结果不符或非本地模型会使验收失败。新需求优先加失败样例，再比较相同用例的前后结果。
+启动免令牌的 `local` 服务，从仓库根执行 `uv run python -m tests eval first_line --port 7777`。命令只运行指定入口，报告逐条结果和耗时。空数据、重复 ID、结果不符或非本地模型会使验收失败。新需求优先加失败样例，再比较相同用例的前后结果。
 
 ## 接入 OpenAI 兼容接口
 
@@ -754,11 +754,11 @@ export AGENT_HTTP_PORT=18777
 平台验收需要已在 `frontend/` 执行过 `npm ci`。按[平台测试说明](../tests/README.md#本机平台验收)准备 Chromium、Chrome 或 Edge。执行以下命令，每步确认成功再继续。
 
 ```sh
-uv run --python 3.13 python scripts/check_env.py --require-docker
+uv run python scripts/check_env.py --require-docker
 docker compose -p agent-check config --quiet
 docker compose -p agent-check up --build --wait --wait-timeout 100
 docker compose -p agent-check ps
-uv run --python 3.13 python -m tests platform --port 18777 --check-page
+uv run python -m tests platform --port 18777 --check-page
 ```
 
 浏览器打开 [部署页面](http://127.0.0.1:18777/home/index.html)。空项目验证接入指引、健康状态和无运行按钮。接入后逐条验证输入、预览、两种协议和流式完成事件。只检查接口与静态资源可用 `smoke --port 18777 --check-page` 替换 `platform --port 18777 --check-page`，这不包含浏览器操作。失败时先看 `docker compose -p agent-check logs --tail 80 agent`，分享前脱敏。
@@ -807,7 +807,7 @@ docker run --rm --name agent-file-check --env-file backend/app/config/dev.env --
 确认 `HEAD` 是验收过的提交。从仓库根执行下列命令，先备份需要保留的同名文件。
 
 ```sh
-uv run --python 3.13 python -c "from pathlib import Path; Path('dist').mkdir(exist_ok=True)"
+uv run python -c "from pathlib import Path; Path('dist').mkdir(exist_ok=True)"
 git archive --format=zip --prefix=agnoTemp/ -o dist/zhonghang-agno-starter.zip HEAD
 ```
 
@@ -823,7 +823,7 @@ git archive --format=zip --prefix=agnoTemp/ -o dist/zhonghang-agno-starter.zip H
 
 ```sh
 git status --short --branch
-uv run --python 3.13 python scripts/new_service.py status-check
+uv run python scripts/new_service.py status-check
 cd services/agent-status-check-service
 ```
 
@@ -878,7 +878,7 @@ git remote -v
 新终端从独立仓库根目录开始。按[准备开发环境](#准备开发环境)核对工具版本，按需从配置样例建立本机文件。保持 `dev`、`local` 且无需令牌。
 
 ```sh
-uv run --python 3.13 python scripts/check_env.py
+uv run python scripts/check_env.py
 cd backend
 uv sync --locked
 cd ../frontend
@@ -919,7 +919,7 @@ curl -fsS http://127.0.0.1:7778/api/health
 curl -fsS http://127.0.0.1:5174/api/health
 curl -fsS http://127.0.0.1:7778/agents
 curl -fsS http://127.0.0.1:5174/agents
-uv run --python 3.13 python -m tests platform --port 5174
+uv run python -m tests platform --port 5174
 ```
 
 两处都应为 `dev + local`、免令牌，Agent 列表与独立仓库一致。打开 [5174 调试台](http://127.0.0.1:5174/home/)。若两套服务的列表相同，可在验收后只停止终端一，确认 5174 的健康请求随之失败。若仍正常，核对代理配置并重启 Vite。最后用 Ctrl+C 关闭本次本地服务。
@@ -945,11 +945,11 @@ export AGENT_HTTP_PORT=18778
 先运行 `docker compose -p status-check ps -a` 确认该项目名下没有已有容器。逐条执行，核对 `port` 输出为 `127.0.0.1:18778` 后再验收。容器入口统一固定后端监听 `127.0.0.1:7777`，Compose 只映射 Nginx 的对外端口。
 
 ```sh
-uv run --python 3.13 python scripts/check_env.py --require-docker
+uv run python scripts/check_env.py --require-docker
 docker compose -p status-check config --quiet
 docker compose -p status-check up --build --wait --wait-timeout 100
 docker compose -p status-check port agent 80
-uv run --python 3.13 python -m tests platform --port 18778 --check-page
+uv run python -m tests platform --port 18778 --check-page
 ```
 
 只停止本次创建的实例。确认状态为 `exited 0` 后再执行 `down`。异常退出时保留容器，先用 `docker compose -p status-check logs --tail 80 agent` 排查。

@@ -26,6 +26,7 @@ FILES = (
     ".gitignore",
     ".codex/hooks.json",
     ".githooks/pre-commit",
+    ".python-version",
     ".github/workflows/boundaries.yml",
     "Dockerfile",
     "compose.yaml",

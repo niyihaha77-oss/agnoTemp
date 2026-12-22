@@ -7,8 +7,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --quiet --directory \"$(git rev-parse --show-toplevel)\" --python 3.13 python -X utf8 scripts/codex_boundary.py || exit 2",
-            "commandWindows": "uv run --quiet --directory \"$(git rev-parse --show-toplevel)\" --python 3.13 python -X utf8 scripts/codex_boundary.py; if ($LASTEXITCODE -ne 0) { exit 2 }",
+            "command": "uv run --quiet --directory \"$(git rev-parse --show-toplevel)\" python -X utf8 scripts/codex_boundary.py || exit 2",
+            "commandWindows": "uv run --quiet --directory \"$(git rev-parse --show-toplevel)\" python -X utf8 scripts/codex_boundary.py; if ($LASTEXITCODE -ne 0) { exit 2 }",
             "timeout": 150,
             "statusMessage": "检查测试代码边界"
           }

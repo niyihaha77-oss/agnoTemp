@@ -20,20 +20,20 @@
 
 ## 离线评测
 
-在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。入口 ID 遵循[共享命名规则](../README.md#agent-id)。每行包含唯一的用例 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run --python 3.13 python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。命令只报告用例 ID、结果和耗时。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
+在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。入口 ID 遵循[共享命名规则](../README.md#agent-id)。每行包含唯一的用例 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。命令只报告用例 ID、结果和耗时。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
 
 ## 在根目录运行
 
 使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。
 
 ```sh
-uv run --python 3.13 python -m tests check tests.governance.test_boundaries
-uv run --python 3.13 python -m tests check tests.integration.test_smoke
-uv run --python 3.13 python -m tests check tests.evals.test_evaluation
-uv run --python 3.13 python -m tests check tests.packaging.test_build
-uv run --python 3.13 python -m tests check tests.packaging.test_docker_archive
-uv run --python 3.13 python -m tests check tests.scaffold.test_template
-uv run --python 3.13 python -m tests check tests.scaffold.test_environment
+uv run python -m tests check tests.governance.test_boundaries
+uv run python -m tests check tests.integration.test_smoke
+uv run python -m tests check tests.evals.test_evaluation
+uv run python -m tests check tests.packaging.test_build
+uv run python -m tests check tests.packaging.test_docker_archive
+uv run python -m tests check tests.scaffold.test_template
+uv run python -m tests check tests.scaffold.test_environment
 ```
 
 只检查后端或前端时，按[后端命令表](../backend/AGENTS.md)和[前端命令表](../frontend/AGENTS.md)选择文件。失败后先复现具体用例，修复后复验所在文件。保留断言和超时，只有明确的依赖变化才扩大验证范围。未经用户本轮明确要求不跑无筛选全量。
@@ -58,7 +58,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
-若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run --python 3.13`。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
+若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run`，根目录 `.python-version` 会使其选用 3.13。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
 
 `npm ci` 会重新安装前端依赖。`test_current_project` 用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
 
@@ -81,10 +81,10 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 | 目标 | 命令 | 范围 |
 | --- | --- | --- |
-| 只验接口 | `uv run --python 3.13 python -m tests smoke` | Python 标准库检查原生清单、公开入口、HTTP JSON 与 AG-UI 或步骤流 |
-| 验收静态资源 | `uv run --python 3.13 python -m tests smoke --check-page` | 另查入口 HTML、脚本、样式及 React、Ant Design、契约分块的引用和响应类型，不执行页面脚本 |
-| Vite 代理联调 | `uv run --python 3.13 python -m tests platform --port 5173` | 接口检查加 [jsdom 组件联调](../frontend/tests/Workbench.live.test.tsx)，使用当前源码 |
-| 部署验收 | `uv run --python 3.13 python -m tests platform --check-page` | 接口、静态资源、组件联调及[部署页面浏览器测试](../frontend/tests/Workbench.deployed.test.ts) |
+| 只验接口 | `uv run python -m tests smoke` | Python 标准库检查原生清单、公开入口、HTTP JSON 与 AG-UI 或步骤流 |
+| 验收静态资源 | `uv run python -m tests smoke --check-page` | 另查入口 HTML、脚本、样式及 React、Ant Design、契约分块的引用和响应类型，不执行页面脚本 |
+| Vite 代理联调 | `uv run python -m tests platform --port 5173` | 接口检查加 [jsdom 组件联调](../frontend/tests/Workbench.live.test.tsx)，使用当前源码 |
+| 部署验收 | `uv run python -m tests platform --check-page` | 接口、静态资源、组件联调及[部署页面浏览器测试](../frontend/tests/Workbench.deployed.test.ts) |
 
 `platform` 运行前先在 `frontend/` 执行 `npm ci`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `npx playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
 
@@ -105,7 +105,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 ## 越界确认
 
 1. **写入前**，团队成员和 Harness 先确认目的目录。移动或复制时同时确认来源和目标。应用外部补丁前需人工审阅全部路径和内容，无法完整识别时按越界处理。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
-2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `npm run dev`、`npm test`、`npm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run --python 3.13 python scripts/check_boundaries.py`。
+2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `npm run dev`、`npm test`、`npm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run python scripts/check_boundaries.py`。
 3. **提交前**，Git 钩子读取暂存区的文件，检查 Git 识别出的重命名和复制的来源与目标。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
 
 交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。
@@ -126,10 +126,10 @@ git rev-parse --git-path hooks/pre-commit
 ```sh
 git config --local core.hooksPath .githooks
 git hook run pre-commit
-uv run --python 3.13 python scripts/check_boundaries.py --no-dialog
+uv run python scripts/check_boundaries.py --no-dialog
 ```
 
-已有钩子时保留原配置，把 `uv run --python 3.13 python -X utf8 scripts/check_boundaries.py --staged` 接入原有提交前流程，并传递非零退出码。提交前流程和远端检查的范围见[本地复现 GitHub Actions](#本地复现-github-actions)。
+已有钩子时保留原配置，把 `uv run python -X utf8 scripts/check_boundaries.py --staged` 接入原有提交前流程，并传递非零退出码。提交前流程和远端检查的范围见[本地复现 GitHub Actions](#本地复现-github-actions)。
 
 使用 Codex CLI 时，在可信 Git 工作区打开 `/hooks`，审阅并信任本仓库的 `PreToolUse` 定义。新定义或变更后需再次审阅。详见 [Codex Hooks](https://developers.openai.com/codex/hooks/)。未信任时钩子不会执行，Harness 仍必须遵守[根规范](../AGENTS.md)的事前确认规则。
 
