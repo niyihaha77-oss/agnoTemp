@@ -27,7 +27,7 @@
 
 `*.test.ts(x)`、`*.spec.ts(x)`、DOM 模拟、测试数据和测试专用配置只放在 `frontend/tests/`。平台验收由根目录 `tests/` 编排。`src/` 不得导入测试模块、Vitest 或 Testing Library，不添加测试专用组件和模拟响应。`vite.config.ts` 与根 `tsconfig.json` 仅服务于正式应用，测试配置独立放在 [tests/vitest.config.ts](tests/vitest.config.ts) 和 [tests/tsconfig.json](tests/tsconfig.json)。
 
-发现越界时先暂停写入、执行或提交，按[根规范](../AGENTS.md)弹窗说明路径、影响和推荐位置。用户明确同意后才能执行该次操作。拒绝、超时、关闭或无法显示弹窗均不得执行。
+越界时按[根规范](../AGENTS.md#测试隔离与越界确认)暂停并弹窗确认，未获本次同意不执行。
 
 ## 定向验证
 

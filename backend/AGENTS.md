@@ -34,7 +34,7 @@
 
 测试类、`test_*` 函数、模拟模型、测试夹具和替身只放在 `backend/tests/`。平台验收放根目录 `tests/`。禁止在 `app/` 导入测试模块、添加仅供用例触发的路由或分支。离线模型和环境配置属于产品功能，禁止在其中嵌入测试逻辑。pytest 由 [tests/conftest.py](tests/conftest.py) 在收集用例前检查后端。
 
-pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 [tests/.coveragerc](tests/.coveragerc)。`pyproject.toml` 只在开发依赖组中声明测试工具。发现越界立即停止写入、执行或提交，按[根规范](../AGENTS.md)弹窗说明路径、影响及推荐位置。仅在用户明确同意后执行列明的单次操作。无确认则停止，无法弹窗也停止。
+pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 [tests/.coveragerc](tests/.coveragerc)。`pyproject.toml` 只在开发依赖组中声明测试工具。越界时按[根规范](../AGENTS.md#测试隔离与越界确认)暂停并弹窗确认，未获本次同意不执行。
 
 ## 按修改选测试
 
