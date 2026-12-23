@@ -92,6 +92,24 @@ it('保留工作流步骤名称，拒绝步骤字段缺失', async () => {
     () => {})).rejects.toThrow(/步骤/)
 })
 
+it('校验协商后的运行标识，拒绝混入其他运行的终态', async () => {
+  const frames = [
+    { type: 'RUN_STARTED', runId: 'original' },
+    { type: 'TEXT_MESSAGE_CONTENT', delta: '{}' },
+    { type: 'RUN_FINISHED', runId: 'other' },
+  ].map((frame) => 'data: ' + JSON.stringify(frame) + '\n\n').join('')
+  await expect(readEventStream(stream(frames), () => {}, 'original')).rejects.toThrow(/运行 ID/)
+})
+
+it.each(['RUN_TIMEOUT', 'MODEL_UNAVAILABLE', 'OUTPUT_INVALID', 'STREAM_INTERRUPTED', 'private-code'])(
+  '流式失败仅接收公开错误码 %s', async (code) => {
+    const body = start + 'data: ' + JSON.stringify({ type: 'RUN_ERROR', code, message: 'private-reason' }) + '\n\n'
+    const result = readEventStream(stream(body), () => {})
+    await expect(result).rejects.toMatchObject({ code: code === 'private-code' ? 'RUN_FAILED' : code })
+    await expect(result).rejects.not.toThrow(/private/)
+  },
+)
+
 it('并行步骤可交错完成，拒绝无匹配或未闭合的步骤', async () => {
   const a = 'data: {"type":"STEP_STARTED","stepName":"A"}\n\n'
   const b = 'data: {"type":"STEP_STARTED","stepName":"B"}\n\n'

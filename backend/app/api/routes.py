@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.config import Settings
@@ -6,10 +6,15 @@ from app.core.contracts import CatalogItem
 from app.harness.execution import RunError
 from app.registry import Entry
 
+from .control import begin_run
 from .events import workflow_events
 
 
 async def run_error_response(_: Request, exc: RunError) -> JSONResponse:
+    if exc.code == "RUN_CANCELLED":
+        return JSONResponse(
+            status_code=409, content={"detail": {"code": exc.code, "message": "运行已取消"}}
+        )
     return JSONResponse(
         status_code=502,
         content={"detail": {"code": f"{exc.agent_id}_failed", "message": str(exc)}},
@@ -20,9 +25,12 @@ def _handler(entry: Entry):
     # 为每个入口绑定独立的请求类型，保留 FastAPI 的输入校验和 OpenAPI 示例。
     request_model = entry.spec.request
 
-    async def run(request: request_model):
+    async def run(request: request_model, http: Request):
         component = entry.component.deep_copy()
-        result = await component.arun(input=request.to_agent_input(), user_id=request.biz_id)
+        run = begin_run(http, component)
+        result = await component.arun(
+            input=request.to_agent_input(), user_id=request.biz_id, run_id=run.run_id
+        )
         # 公开字段已在执行器中按输出别名序列化，避免把序列化别名再次当作输入校验。
         return JSONResponse(result.content)
 
@@ -44,8 +52,10 @@ def api_router(settings: Settings, registry: list[Entry]) -> APIRouter:
         }
 
     @router.get("/api/v1/catalog")
-    async def catalog() -> list[CatalogItem]:
+    async def catalog(response: Response) -> list[CatalogItem]:
         """按注册顺序返回调试台所需的公开入口，不暴露内部模型与凭据。"""
+        if items:
+            response.headers["X-Run-Control"] = "cancel-v1"
         return items
 
     for entry in registry:

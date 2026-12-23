@@ -25,7 +25,7 @@ export function Workbench() {
           <Access connect={connect} error={connection.error} />}
         {ready && (connection.entries[0]
           ? <Runner first={connection.entries[0]} agents={connection.entries}
-              token={connection.token} profile={connection.health.profile} lock={lock} />
+              token={connection.token} profile={connection.health.profile} canCancel={connection.canCancel} lock={lock} />
           : <EmptyWorkbench />)}
       </main>
     </>
@@ -75,26 +75,28 @@ interface RunnerProps {
   first: Entry
   agents: Entry[]
   token: string
+  canCancel: boolean
   profile: Health['profile']
   lock: (error: string) => void
 }
 
-function Runner({ first, agents, token, profile, lock }: RunnerProps) {
-  const { run, start, cancel, reset } = useAgentRun(lock)
+function Runner({ first, agents, token, profile, canCancel, lock }: RunnerProps) {
+  const { run, start, cancel, stopReceiving, reset } = useAgentRun(lock, canCancel)
   const [agent, setAgent] = useState(first)
   const [drafts, setDrafts] = useState(() => new Map<string, string>())
   const [options, setOptions] = useState(() => new Map<string, string>())
   const [mode, setMode] = useState<Mode>('stream')
   const [tab, setTab] = useState('preview')
   const text = drafts.get(agent.id) ?? agent.example
-  const running = run.status === 'running'
+  const running = run.status === 'running' || run.status === 'cancelling'
   const workflow = agent.protocol === 'events'
   const modes = [
     { value: 'stream' as const, label: workflow ? '步骤流 SSE' : 'AG-UI 流式' },
     { value: 'json' as const, label: 'HTTP JSON' },
   ]
   const hasFields = mode === 'json' || workflow
-  const extra = hasFields ? options.get(agent.id) ?? '' : ''
+  const draft = options.get(agent.id) ?? ''
+  const extra = hasFields ? draft : ''
   let fields: Fields | undefined
   try { fields = parseFields(extra) } catch { fields = undefined }
   // 对齐 TextRequest 的 Unicode 空白规则，保留编辑器中的原始草稿。
@@ -181,17 +183,24 @@ function Runner({ first, agents, token, profile, lock }: RunnerProps) {
                 if (run.status !== 'idle') clearOutput()
               }} />
           </details>}
+          {!hasFields && draft.trim() &&
+            <Alert showIcon type="warning" title="AG-UI 仅发送正文。附加参数已保留，切回 HTTP JSON 可一并发送。" />}
           {!fields && <Alert type="error" showIcon title="附加参数需为有效的 JSON 对象，不能覆盖 text。" />}
           <div className="endpoint">
             <code><b>POST</b> {agent.endpoints[mode]}</code>
             <RequestExample agent={agent} mode={mode} auth={!!token} />
           </div>
           <footer className="submit-row">
-            <span className="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 运行</span>
-            {running ?
-              <Button danger icon={<StopOutlined aria-hidden="true" />} size="large" onClick={cancel}>停止运行</Button>
-              : <Button type="primary" icon={<PlayCircleFilled aria-hidden="true" />} size="large" disabled={!canRun}
-                  onClick={submit}>运行 {kindNames[agent.kind]}</Button>}
+            {running && canCancel
+              ? <Button size="large" onClick={stopReceiving}>停止接收</Button>
+              : <span className="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 运行</span>}
+            {running && canCancel
+              ? <Button danger icon={<StopOutlined aria-hidden="true" />} size="large"
+                  disabled={run.status === 'cancelling'} onClick={() => void cancel()}>取消运行</Button>
+              : running
+                ? <Button size="large" aria-label="停止接收（不会请求后端停止运行）" onClick={stopReceiving}>停止接收</Button>
+                : <Button type="primary" icon={<PlayCircleFilled aria-hidden="true" />} size="large" disabled={!canRun}
+                    onClick={submit}>运行 {kindNames[agent.kind]}</Button>}
           </footer>
         </section>
         <OutputPanel run={run} profile={profile} protocol={mode === 'json' ? 'json' : agent.protocol}

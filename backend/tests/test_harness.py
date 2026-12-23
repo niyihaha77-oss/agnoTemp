@@ -53,6 +53,7 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
             response = await client.post("/api/probe", json={"text": "合成输入"})
             assert response.status_code == 504
             assert response.json()["detail"]["code"] == "run_timeout"
+            assert response.headers["X-Error-Code"] == "RUN_TIMEOUT"
         else:
             if protocol == "agui":
                 response = await client.post(
@@ -77,6 +78,7 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
             ]
             if protocol == "agui":
                 assert events[-1]["type"] == "RUN_ERROR"
+                assert events[-1]["code"] == "RUN_TIMEOUT"
                 assert "RUN_FINISHED" not in response.text
             else:
                 assert events[-1]["event"] == "RunError"

@@ -1,4 +1,4 @@
-import { healthSchema, requestBody, RunError } from './protocol'
+import { healthSchema, requestBody, RunError, runFailure } from './protocol'
 import type { Endpoints, Fields, Health, Mode, Protocol, StreamEvent } from './protocol'
 import { readEventStream } from './stream'
 
@@ -15,19 +15,20 @@ export class Unauthorized extends Error {
 }
 
 // 对齐服务端的关联 ID 约束。代理返回的其他内容不能进入诊断或复制命令。
-function responseId(response: Response, token: string) {
+function responseId(response: Response, token: string, key?: string) {
   const value = response.headers.get('x-correlation-id')
-  return value && value !== token && /^[a-zA-Z0-9._-]{1,64}$/.test(value) ? value : undefined
+  return value && value !== token && value !== key && /^[a-zA-Z0-9._-]{1,64}$/.test(value) ? value : undefined
 }
 
-export async function getCatalog(signal: AbortSignal, token: string): Promise<unknown> {
+export async function getCatalog(signal: AbortSignal, token: string) {
   const response = await fetch('/api/v1/catalog', {
     signal, cache: 'no-store', redirect: 'error',
     headers: token ? { Authorization: 'Bearer ' + token } : {},
   })
   if (response.status === 401) throw new Unauthorized(responseId(response, token))
   if (!response.ok) throw new Error('获取入口清单失败')
-  return response.json()
+  const items: unknown = await response.json()
+  return { items, canCancel: response.headers.get('X-Run-Control') === 'cancel-v1' }
 }
 
 interface RunOptions {
@@ -37,44 +38,80 @@ interface RunOptions {
   mode: Mode
   text: string
   token: string
+  control?: RunControl
   signal: AbortSignal
-  onRequest: (id: string, httpStatus?: number) => void
+  onRequest: (id: string, httpStatus?: number, runId?: string) => void
   onEvent: (event: StreamEvent) => void
 }
 
-function requestId(): string {
+function randomHex(length: number): string {
   const source = globalThis.crypto
-  if (typeof source?.randomUUID === 'function') return source.randomUUID()
-  // 普通内网 HTTP 下可能只有 getRandomValues。与服务端一样使用 32 位十六进制 ID。
   if (typeof source?.getRandomValues !== 'function') {
     throw new RunError('浏览器无法生成请求 ID，请使用 HTTPS 或更换现代浏览器')
   }
-  const bytes = source.getRandomValues(new Uint8Array(16))
+  const bytes = source.getRandomValues(new Uint8Array(length))
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
+function requestId(): string {
+  // 普通内网 HTTP 下可能只有 getRandomValues。与服务端一样使用 32 位十六进制 ID。
+  return globalThis.crypto?.randomUUID?.() ?? randomHex(16)
+}
+
+export interface RunControl {
+  runId: string
+  key: string
+  cancelPath: string
+}
+
+export function createControl(kind: 'agent' | 'team' | 'workflow', entry: string): RunControl {
+  const runId = requestId()
+  return { runId, key: randomHex(32), cancelPath: '/' + kind + 's/' + entry + '/runs/' + runId + '/cancel' }
+}
+
+export async function cancelRun(control: RunControl, token: string, signal: AbortSignal) {
+  const headers: Record<string, string> = { 'X-Run-Key': control.key, 'X-Correlation-ID': requestId() }
+  if (token) headers.Authorization = 'Bearer ' + token
+  const response = await fetch(control.cancelPath, {
+    method: 'POST', headers, redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+  })
+  if (response.status !== 202) throw new RunError('取消未确认')
+}
+
 export async function runAgent(options: RunOptions): Promise<unknown> {
-  const { endpoints, mode, text, token, signal, onRequest, onEvent } = options
+  const { endpoints, mode, text, token, signal, onRequest, onEvent, control } = options
   const id = requestId()
-  onRequest(id)
+  onRequest(id, undefined, control?.runId)
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: mode === 'stream' ? 'text/event-stream' : 'application/json',
     'X-Correlation-ID': id,
   }
   if (token) headers.Authorization = 'Bearer ' + token
+  if (control) {
+    headers['X-Run-ID'] = control.runId
+    headers['X-Run-Key'] = control.key
+  }
+  const thread = control && mode === 'stream' && options.protocol === 'agui' ? requestId() : undefined
   const response = await fetch(endpoints[mode], {
     method: 'POST', headers, signal, redirect: 'error',
-    body: JSON.stringify(requestBody(mode, text, id, options.protocol, options.fields)),
+    body: JSON.stringify(requestBody(mode, text, control?.runId ?? id, options.protocol, options.fields, thread)),
   })
-  const correlationId = responseId(response, token) ?? id
-  onRequest(correlationId, response.status)
+  const correlationId = responseId(response, token, control?.key) ?? id
+  onRequest(correlationId, response.status, control?.runId)
   if (response.status === 401) throw new Unauthorized(correlationId)
-  if (response.status === 422) throw new RunError('输入不符合接口要求，请检查正文、长度和附加参数')
-  if (!response.ok) throw new RunError('请求失败，HTTP ' + response.status + '。请用请求 ID 查看服务端日志')
+  if (response.status === 422) throw runFailure('INPUT_VALIDATION_FAILED')
+  const code = response.headers.get('X-Error-Code')
+  if (control && (response.ok || code === 'RUN_CANCELLED') && response.headers.get('X-Run-ID') !== control.runId) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new RunError('响应运行 ID 不匹配', 'OUTPUT_INVALID')
+  }
+  if (response.status === 504) throw runFailure('RUN_TIMEOUT')
+  if (!response.ok) throw runFailure(code, '请求失败，HTTP ' + response.status + '。请用请求 ID 查看服务端日志')
   if (mode === 'json') return response.json()
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw new RunError('未收到事件流，请检查服务地址')
   }
-  return readEventStream(response.body, onEvent)
+  return readEventStream(response.body, onEvent, control?.runId)
 }

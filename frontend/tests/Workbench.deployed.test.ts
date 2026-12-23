@@ -44,7 +44,16 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     const requestId = response.request().headers()['x-correlation-id']
     expect(requestId, label).toMatch(/^[a-zA-Z0-9._-]{1,64}$/)
     expect(response.headers()['x-correlation-id'], label).toBe(requestId)
+    const runId = response.request().headers()['x-run-id']
+    expect(runId, label).toMatch(/^[a-f0-9-]{32,36}$/)
+    expect(runId, label).not.toBe(requestId)
+    expect(response.headers()['x-run-id'], label).toBe(runId)
+    expect(response.headers()['x-run-key'], label).toBeUndefined()
     const body = response.request().postDataJSON()
+    if (!jsonBody) {
+      expect(body.runId, label).toBe(runId)
+      expect(body.threadId, label).not.toBe(runId)
+    }
     expect(jsonBody ? body.text : body.messages[0].content, label).toBe(sample.text)
     if (jsonBody) {
       expect(body, label).toEqual({ ...sample.fields, text: sample.text })
@@ -76,6 +85,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     await toggle.click()
     const info = output.getByRole('region', { name: '本次运行诊断' })
     expect(await info.innerText(), label).toContain('HTTP 200')
+    expect(await info.innerText(), label).toContain(runId)
     expect(await info.locator('.trace-command').textContent(), label).toContain('--correlation-id=' + requestId)
     expect(await info.getByText('首段内容').count(), label).toBe(mode === 'stream' ? 1 : 0)
     await toggle.click()

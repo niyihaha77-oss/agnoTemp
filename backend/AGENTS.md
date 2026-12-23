@@ -14,6 +14,10 @@
 8. 按[后端契约](README.md#输出校验与失败处理)验证原生表单、JSON 和流式接口。比较实际分片拼出的对象、序列化别名、默认值和空值，失败时同时核对终止事件和运行日志。自定义路径同步[前端代理](../frontend/README.md#自定义接口代理)和平台验收。内部委派和步骤要验证最终效果、异常与取消。
 9. 先区分输入别名和公开序列化别名，离线实现返回业务模型。覆盖嵌套默认值、数值转换及自定义序列化器的实际 JSON。输出 Schema 只使用本地引用，执行器离线校验后才能报告成功。
 
+## 运行控制
+
+平台 JSON、AG-UI 与步骤流共用 [control.py](app/api/control.py) 的活动运行登记。保留服务鉴权，取消还必须校验入口、运行和单次凭证。只有最外层运行管理取消状态。复用 Agno 的取消与事件转换，避免开放仅凭运行 ID 即可操作的旁路。新增错误类别时同步公开错误码、内部日志和前端白名单。
+
 ## JSON 请求映射
 
 继承 [TextRequest](app/core/contracts.py) 添加业务字段时，在请求类覆盖 `to_agent_input() -> str`，显式选取已校验的字段生成用户消息。将该类绑定到对应定义的 `request` 字段，保留执行器对 `biz_id` 的处理。禁止把整个请求展开成 Agno 运行参数或将令牌写入模型输入。用相同正文、不同选项和非法选项验证映射与 422 响应，Workflow 步骤流复用该输入映射，另行核对原生表单与 AG-UI。参见[扩展 JSON 请求字段](../documents/Agent开发操作手册.md#扩展-json-请求字段)。
@@ -44,6 +48,7 @@ pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 
 | 配置读取与选择 | `uv run --locked pytest -q tests/test_config.py` |
 | Team、Workflow、混合编排 | `uv run --locked pytest -q tests/test_composition.py` |
 | 时间预算、工具与技能 | `uv run --locked pytest -q tests/test_harness.py tests/test_capabilities.py` |
+| 运行标识、受控取消与并发隔离 | `uv run --locked pytest -q tests/test_control.py` |
 | Agent 注册、JSON 参数映射、路由冲突、普通与流式实例一致性 | `uv run --locked pytest -q tests/test_registry.py` |
 | 输入输出、公共工厂和模型适配 | `uv run --locked pytest -q tests/test_agent.py` |
 | 空项目、接口、公共鉴权、流式失败和文档 | `uv run --locked pytest -q tests/test_http.py` |

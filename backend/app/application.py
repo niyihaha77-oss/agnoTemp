@@ -4,13 +4,14 @@ import logging
 from contextlib import asynccontextmanager
 
 from agno.os import AgentOS
-from agno.os.interfaces.agui import AGUI
 from agno.os.settings import AgnoAPISettings
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import api_router, run_error_response
+from .api.control import cancel_endpoint
+from .api.events import PlatformAGUI
 from .api.middleware import RequestMiddleware
 from .core.config import APP_DIR, Settings
 from .core.observability import configure_agno_logging, log_event
@@ -34,6 +35,9 @@ def _hide_unavailable_routes(app: FastAPI, agent_os: AgentOS) -> None:
         if not module.startswith("agno.os.routers."):
             return True
         group = module.removeprefix("agno.os.routers.").split(".", 1)[0]
+        # 下方用同路径的凭证校验入口替换仅凭 run_id 即可取消的处理器。
+        if route.path.endswith("/runs/{run_id}/cancel"):
+            return False
         if not agent_os.dbs and group in {"agents", "teams", "workflows"}:
             # GET 查询持久化的运行历史，同路径 POST 仍可执行。
             return not ("GET" in route.methods and "/runs" in route.path)
@@ -95,7 +99,7 @@ def create_app(settings: Settings) -> FastAPI:
             teams=[entry.component for entry in registry if entry.kind == "team"],
             workflows=[entry.component for entry in registry if entry.kind == "workflow"],
             interfaces=[
-                AGUI(prefix=entry.agui_prefix, **{entry.kind: entry.streaming})
+                PlatformAGUI(prefix=entry.agui_prefix, **{entry.kind: entry.streaming})
                 for entry in registry
                 if entry.streaming is not None
             ],
@@ -107,6 +111,15 @@ def create_app(settings: Settings) -> FastAPI:
         )
         app = os.get_app()
         _hide_unavailable_routes(app, os)
+        app.state.active_runs = {}
+        for kind in sorted({entry.kind for entry in registry}):
+            app.add_api_route(
+                f"/{kind}s/{{entry_id}}/runs/{{run_id}}/cancel",
+                cancel_endpoint(kind),
+                methods=["POST"],
+                status_code=202,
+                name=f"cancel_{kind}_run",
+            )
     else:
         # Agno 2.5.5 要求至少提供一个运行组件或数据库。空项目只开放平台接口。
         app = base
@@ -125,7 +138,8 @@ def create_app(settings: Settings) -> FastAPI:
         app.add_middleware(RunDeadline, seconds=settings.run_timeout_seconds)
     protocols = {entry.json_path: "json" for entry in registry}
     protocols.update({entry.stream_path: entry.catalog_item().protocol for entry in registry})
-    app.add_middleware(RequestMiddleware, settings=settings, protocols=protocols)
+    native = {f"/{entry.kind}s/{entry.component.id}/runs": entry.component for entry in registry}
+    app.add_middleware(RequestMiddleware, settings=settings, protocols=protocols, native=native)
     # 本机构建后由 FastAPI 提供调试台，镜像中静态文件由 Nginx 提供。
     home = APP_DIR.parent.parent / "frontend/dist"
     if (home / "index.html").is_file():

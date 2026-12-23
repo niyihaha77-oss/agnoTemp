@@ -144,6 +144,8 @@ class StructuredRun:
         try:
             with observe_run(self, kwargs) as run:
                 return self._checked_output(await run.result(super().arun, *args, **kwargs))
+        except RunError:
+            raise
         except Exception:
             raise RunError(self.id) from None
 

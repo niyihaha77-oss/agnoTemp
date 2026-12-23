@@ -22,7 +22,11 @@ def _timeout_event(path: str) -> bytes:
             key = "error" if event == "WorkflowError" else "content"
             data = json.dumps({"event": event, key: _MESSAGE})
             return f"event: {event}\ndata: {data}\n\n".encode()
-    return ("data: " + json.dumps({"type": "RUN_ERROR", "message": _MESSAGE}) + "\n\n").encode()
+    return (
+        "data: "
+        + json.dumps({"type": "RUN_ERROR", "code": "RUN_TIMEOUT", "message": _MESSAGE})
+        + "\n\n"
+    ).encode()
 
 
 class RunDeadline:
@@ -64,6 +68,7 @@ class RunDeadline:
             response = JSONResponse(
                 {"detail": {"code": "run_timeout", "message": _MESSAGE}},
                 status_code=504,
+                headers={"X-Error-Code": "RUN_TIMEOUT"},
             )
             await response(scope, receive, send)
         elif streaming:

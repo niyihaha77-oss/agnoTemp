@@ -11,6 +11,7 @@ from uuid import uuid4
 import httpx
 from agno.exceptions import ModelAuthenticationError, ModelProviderError
 from agno.metrics import RunMetrics
+from agno.run.cancel import cleanup_run
 from agno.team import Team
 from agno.workflow import Workflow
 from openai import APITimeoutError
@@ -41,11 +42,22 @@ class RunStats:
 
     @contextmanager
     def capture(self):
+        context = request_context.get()
+        control = context.run if context and active_run.get() is None else None
+        if control:
+            control.task = asyncio.current_task()
         token = active_run.set(self)
         try:
             with suppress_tracing():
                 yield
+        except asyncio.CancelledError as exc:
+            # 只将本次显式取消转换为终态。连接断开和外层超时仍由 ASGI 处理。
+            if control and exc.args and exc.args[0] is control.cancel_signal:
+                raise RunError(self.identity["entry_id"], "RUN_CANCELLED") from None
+            raise
         finally:
+            if control:
+                control.task = None
             active_run.reset(token)
 
     async def result(self, invoke, *args, **kwargs):
@@ -165,6 +177,18 @@ def error_code(exc: Exception) -> str:
     return "INTERNAL_ERROR"
 
 
+def public_error(code: str) -> str:
+    if code in {"RUN_TIMEOUT", "RUN_CANCELLED"}:
+        return code
+    if code == "OUTPUT_VALIDATION_FAILED":
+        return "OUTPUT_INVALID"
+    if code == "STREAM_INCOMPLETE":
+        return "STREAM_INTERRUPTED"
+    if code.startswith("MODEL_"):
+        return "MODEL_UNAVAILABLE"
+    return "RUN_FAILED"
+
+
 @contextmanager
 def observe_run(component, kwargs):
     if parent := active_run.get():
@@ -172,7 +196,7 @@ def observe_run(component, kwargs):
         return
 
     context = request_context.get()
-    run_id = kwargs.get("run_id") or str(uuid4())
+    run_id = context.run.run_id if context and context.run else kwargs.get("run_id") or str(uuid4())
     kwargs["run_id"] = run_id
     fields = {
         "entry_kind": (
@@ -191,6 +215,9 @@ def observe_run(component, kwargs):
     started = perf_counter()
     stats = RunStats(fields.copy())
     outcome = "error"
+    if context and context.run:
+        # 读取表单和校验请求时仍可失败，此时不能给 Agno 留下预取消标记。
+        context.run.running = True
     try:
         yield stats
         outcome = "success"
@@ -211,6 +238,15 @@ def observe_run(component, kwargs):
         if deadline and deadline[0].expired():
             outcome = "timeout"
             fields.update(error_code="RUN_TIMEOUT", budget_ms=round(deadline[1] * 1000))
+        # 2.5.5 的 Workflow 中断会跳过清理。最后一段交付时也可能收到迟到的取消。
+        if (isinstance(component, Workflow) and outcome != "success") or (
+            context and context.run and context.run.cancelling
+        ):
+            cleanup_run(run_id)
+        if context and context.run:
+            context.run.running = False
+            if failure := fields.get("error_code"):
+                context.run.error_code = public_error(failure)
         fields.update(
             outcome=outcome,
             duration_ms=round((perf_counter() - started) * 1000, 1),

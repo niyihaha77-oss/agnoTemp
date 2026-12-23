@@ -1,9 +1,10 @@
-import { eventType, RunError, type StreamEvent } from './protocol'
+import { eventType, RunError, runFailure, type StreamEvent } from './protocol'
 
 // 对浏览器按任意字节切分的响应做 UTF-8 解码，再按 SSE 空行划分事件。
 export async function readEventStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: StreamEvent) => void,
+  runId?: string,
 ): Promise<unknown> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
@@ -24,10 +25,14 @@ export async function readEventStream(
       throw new RunError('事件流格式异常')
     }
     const type = eventType.parse(event.type)
+    if (runId && (type === 'RUN_STARTED' || type === 'RUN_FINISHED')
+      && (!('runId' in event) || event.runId !== runId)) {
+      throw new RunError('事件流运行 ID 不匹配', 'OUTPUT_INVALID')
+    }
     const delta = 'delta' in event ? event.delta : undefined
     if (type === 'RUN_ERROR') {
       onEvent({ type })
-      throw new RunError('Agent 运行失败，请查看服务端请求日志')
+      throw runFailure('code' in event ? event.code : undefined)
     }
     if (type === 'RUN_STARTED') {
       if (started) throw new RunError('收到重复的运行开始事件')
@@ -74,7 +79,7 @@ export async function readEventStream(
       for (const frame of frames) accept(frame)
     }
     if (buffer.trim()) accept(buffer)
-    if (!finished) throw new RunError('连接提前结束，未收到完成事件')
+    if (!finished) throw runFailure('STREAM_INTERRUPTED')
     return JSON.parse(output) as unknown
   } finally {
     if (!eof) await reader.cancel().catch(() => undefined)

@@ -63,6 +63,8 @@ class ValidatedWorkflow(Workflow):
                 _record_steps(run, result.step_results)
                 require_completed(self.id, result.status)
                 return self._checked(result)
+        except RunError:
+            raise
         except Exception:
             raise RunError(self.id) from None
 

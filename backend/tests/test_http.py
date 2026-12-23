@@ -145,6 +145,7 @@ async def test_http_validation_and_generic_failure(registered_client, monkeypatc
     reply = await registered_client.post("/api/probe", json={"text": "测试失败处理"})
     assert reply.status_code == 502
     assert reply.json()["detail"]["code"] == "probe_failed"
+    assert reply.headers["X-Error-Code"] == "MODEL_UNAVAILABLE"
     assert "provider details" not in reply.text
     [summary] = service_logs("run.finished")
     assert summary["error_code"] == "MODEL_TIMEOUT" and summary["outcome"] == "error"
@@ -370,6 +371,7 @@ async def test_agui_invalid_output_ends_in_error(registered_client, monkeypatch,
     monkeypatch.setattr(ProbeModel, "ainvoke_stream", invalid)
     events = await run_stream(registered_client)
     assert events[-1]["type"] == "RUN_ERROR"
+    assert events[-1]["code"] == "OUTPUT_INVALID"
     assert not any(e["type"] == "RUN_FINISHED" for e in events)
     [finish] = service_logs("run.finished")
     [http] = service_logs("http.request.completed")
@@ -417,6 +419,7 @@ async def test_invalid_structured_output_fails_closed(registered_client, invalid
         reply = await registered_client.post(path, data={"message": "输入", "stream": "false"})
     assert reply.status_code == 502
     assert reply.json()["detail"]["code"] == "probe_failed"
+    assert reply.headers["X-Error-Code"] == "OUTPUT_INVALID"
     assert "private-output" not in reply.text
     assert "COMPLETED" not in reply.text
 

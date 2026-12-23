@@ -1,0 +1,321 @@
+"""合成入口的单次运行控制，使用真实 ASGI 路由与 Agno 运行器。"""
+
+import asyncio
+from uuid import uuid4
+
+import httpx
+import pytest
+from agno.run.cancel import aget_active_runs
+from agno.workflow import Step, StepInput, StepOutput
+from probe import ProbeModel, ProbeResult, probe_spec
+from pydantic import SecretStr
+from test_composition import GROUP, agui, events, finish, workflow
+
+from app import registry
+from app.agents.runner import ValidatedStreamAgent
+from app.application import create_app
+
+
+def headers():
+    return {
+        "X-Correlation-ID": uuid4().hex,
+        "X-Run-ID": uuid4().hex,
+        "X-Run-Key": uuid4().hex + uuid4().hex,
+    }
+
+
+def client(settings, monkeypatch, *entries):
+    monkeypatch.setattr(registry, "ENTRIES", entries)
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    )
+
+
+@pytest.mark.parametrize(
+    "kind,entry", [("agent", "probe"), ("team", "group"), ("workflow", "pipe")]
+)
+@pytest.mark.parametrize("stream", [False, True])
+async def test_cancel_only_the_owned_run(
+    settings, monkeypatch, service_logs, caplog, kind, entry, stream
+):
+    entered, stopped = asyncio.Event(), asyncio.Event()
+
+    async def stalled(*args, **kwargs):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    async def stream_stalled(*args, **kwargs):
+        yield await stalled()
+
+    async def wait_step(step_input: StepInput) -> StepOutput:
+        await stalled()
+        return StepOutput(content=ProbeResult(value="late"))
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", stalled)
+    monkeypatch.setattr(ProbeModel, "ainvoke_stream", stream_stalled)
+    control = headers()
+    run_id = control["X-Run-ID"]
+    key = control["X-Run-Key"]
+    path = "/api/" + entry
+    data = {"text": "合成输入"}
+    if stream:
+        if kind == "workflow":
+            path += "/events"
+        else:
+            path += "/agui"
+            data = {**agui("合成输入"), "runId": run_id}
+    cancel = f"/{kind}s/{entry}/runs/{run_id}/cancel"
+    flow = workflow(Step(name="wait", executor=wait_step))
+    async with (
+        client(settings, monkeypatch, probe_spec(), GROUP, flow) as api,
+        asyncio.timeout(8),
+    ):
+        catalog = await api.get("/api/v1/catalog")
+        assert catalog.headers["X-Run-Control"] == "cancel-v1"
+        task = asyncio.create_task(api.post(path, headers=control, json=data))
+        try:
+            await entered.wait()
+            assert (await api.post(cancel)).status_code == 404
+            assert (await api.post(cancel, headers=headers())).status_code == 404
+            owner = {"X-Run-Key": key}
+            other = cancel.replace(f"/{entry}/", "/other/")
+            assert (await api.post(other, headers=owner)).status_code == 404
+            assert (await api.post(path, headers=control, json=data)).status_code == 409
+            assert not stopped.is_set()
+            accepted = await api.post(cancel, headers=owner)
+            assert accepted.status_code == 202
+            assert accepted.headers["X-Correlation-ID"] != control["X-Correlation-ID"]
+            result = await task
+            assert stopped.is_set()
+            assert run_id not in await aget_active_runs()
+            assert result.headers["X-Run-ID"] == run_id
+            if stream:
+                frames = events(result)
+                assert frames[0]["runId"] == run_id
+                assert frames[-1]["type"] == "RUN_ERROR"
+                assert frames[-1]["code"] == "RUN_CANCELLED"
+                assert "RUN_FINISHED" not in result.text
+            else:
+                assert result.status_code == 409
+                assert result.headers["X-Error-Code"] == "RUN_CANCELLED"
+            assert (await api.post(cancel, headers=owner)).status_code == 404
+            assert key not in str(result.headers) + result.text + str(service_logs("run.finished"))
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+    [summary] = service_logs("run.finished")
+    assert (summary["run_id"], summary["outcome"]) == (run_id, "cancelled")
+    assert summary["correlation_id"] == control["X-Correlation-ID"]
+    [requested] = service_logs("run.cancel_requested")
+    assert requested["run_id"] == run_id
+    assert requested["correlation_id"] == accepted.headers["X-Correlation-ID"]
+    assert key not in str(requested)
+    assert not [
+        row
+        for row in caplog.records
+        if row.name == "agno.os.interfaces.agui.router" and row.levelname == "ERROR"
+    ]
+
+
+async def test_cancel_during_final_delivery_does_not_affect_a_later_run(
+    settings, monkeypatch, service_logs
+):
+    class Normalized(ProbeResult, str_strip_whitespace=True):
+        pass
+
+    h = headers()
+    run_id = h["X-Run-ID"]
+    replies = []
+    original = ValidatedStreamAgent.arun
+
+    async def deliver(agent, **kwargs):
+        async for event in original(agent, **kwargs):
+            # 在规范化分片交给 AG-UI 缓冲之前触发，避免依赖网络调度。
+            if event.event == agent.event_family.run_content:
+                replies.append(
+                    await api.post(
+                        f"/agents/probe/runs/{run_id}/cancel",
+                        headers={"X-Run-Key": h["X-Run-Key"]},
+                    )
+                )
+            yield event
+
+    monkeypatch.setattr(ValidatedStreamAgent, "arun", deliver)
+    async with client(settings, monkeypatch, probe_spec(schema=Normalized)) as api:
+        result = await api.post(
+            "/api/probe/agui", headers=h, json={**agui("合成"), "runId": run_id}
+        )
+        assert [response.status_code for response in replies] == [202]
+        assert events(result)[-1]["type"] == "RUN_FINISHED"
+        assert service_logs("run.finished")[-1]["outcome"] == "success"
+        assert run_id not in await aget_active_runs()
+        retry = await api.post("/api/probe", headers=h, json={"text": "合成"})
+        assert retry.json() == {"value": "合成"}
+
+
+async def test_control_headers_and_stream_identity(settings, monkeypatch, service_logs):
+    h = headers()
+    body = {**agui("合成"), "runId": h["X-Run-ID"]}
+    async with client(settings, monkeypatch, probe_spec(), workflow(finish)) as api:
+        for invalid in [{"X-Run-Key": "bad"}, {"X-Run-ID": "bad"}, {"X-Run-ID": uuid4().hex}]:
+            response = await api.post("/api/probe/agui", json=body, headers={**h, **invalid})
+            assert response.status_code == 422
+            assert response.headers["X-Error-Code"] == "INPUT_VALIDATION_FAILED"
+            assert h["X-Run-Key"] not in response.text
+        response = await api.post(
+            "/api/probe/agui", json={**body, "forwardedProps": {"user_id": "private-user"}}
+        )
+        assert response.status_code == 422
+        assert "private-user" not in response.text
+        assert not service_logs("run.started")
+        for path, data in [
+            ("/api/probe/agui", body),
+            ("/api/pipe/events", {"text": "合成"}),
+            ("/api/probe", {"text": "合成"}),
+        ]:
+            request = headers()
+            if path.endswith("agui"):
+                data["runId"] = request["X-Run-ID"]
+            reply = await api.post(path, json=data, headers=request)
+            assert reply.status_code == 200
+            run_id = request["X-Run-ID"]
+            assert reply.headers["X-Run-ID"] == run_id == service_logs("run.finished")[-1]["run_id"]
+            if path.endswith(("agui", "events")):
+                stream = events(reply)
+                assert stream[0]["runId"] == stream[-1]["runId"] == run_id
+            else:
+                assert reply.json() == {"value": "合成"}
+        legacy = await api.post("/api/probe", json={"text": "无控制凭证"})
+        assert legacy.headers["X-Run-ID"] == service_logs("run.finished")[-1]["run_id"]
+
+
+async def test_cancel_still_requires_service_auth(settings, monkeypatch):
+    settings = settings.model_copy(update={"api_key": SecretStr("service-token")})
+    async with client(settings, monkeypatch, probe_spec()) as api:
+        h = headers()
+        cancel = f"/agents/probe/runs/{h['X-Run-ID']}/cancel"
+        denied = await api.post(cancel, headers=h)
+        assert denied.status_code == 401
+        assert denied.headers["X-Error-Code"] == "AUTH_FAILED"
+        h["Authorization"] = "Bearer service-token"
+        assert (await api.post(cancel, headers=h)).status_code == 404
+
+
+async def test_upload_does_not_reserve_an_agno_cancellation(settings, monkeypatch, service_logs):
+    uploading, release = asyncio.Event(), asyncio.Event()
+    h = headers()
+    path = "/agents/probe/runs"
+    run_id = h["X-Run-ID"]
+
+    async def incomplete_form():
+        uploading.set()
+        await release.wait()
+        yield b"stream=false"
+
+    async with client(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
+        task = asyncio.create_task(
+            api.post(
+                path,
+                headers={**h, "Content-Type": "application/x-www-form-urlencoded"},
+                content=incomplete_form(),
+            )
+        )
+        try:
+            await uploading.wait()
+            response = await api.post(
+                f"{path}/{run_id}/cancel", headers={"X-Run-Key": h["X-Run-Key"]}
+            )
+            assert response.status_code == 404
+        finally:
+            release.set()
+            await task
+        assert not service_logs("run.cancel_requested")
+        assert run_id not in await aget_active_runs()
+        retry = await api.post("/api/probe", headers=h, json={"text": "合成"})
+        assert retry.json() == {"value": "合成"}
+
+
+async def test_native_form_has_the_same_ownership_guard(settings, monkeypatch, service_logs):
+    entered = asyncio.Event()
+
+    async def hold(*args, **kwargs):
+        entered.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", hold)
+    h = headers()
+    path = "/agents/probe/runs"
+    cancel = f"{path}/{h['X-Run-ID']}/cancel"
+    async with client(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
+        task = asyncio.create_task(
+            api.post(path, headers=h, data={"message": "合成", "stream": "false"})
+        )
+        try:
+            await entered.wait()
+            assert (await api.post(cancel)).status_code == 404
+            assert (
+                await api.post(cancel, headers={"X-Run-Key": h["X-Run-Key"]})
+            ).status_code == 202
+            response = await task
+            assert response.headers["X-Run-ID"] == h["X-Run-ID"]
+            assert response.headers["X-Error-Code"] == "RUN_CANCELLED"
+            assert service_logs("run.finished")[0]["outcome"] == "cancelled"
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_two_runs_and_repeated_cancellation(settings, monkeypatch, service_logs):
+    a, b = headers(), headers()
+    first, second = a["X-Run-ID"], b["X-Run-ID"]
+    waiting = {first: asyncio.Event(), second: asyncio.Event()}
+    cancelling, release = asyncio.Event(), asyncio.Event()
+    calls = []
+    invoke = ProbeModel.ainvoke
+
+    async def hold(model, **kwargs):
+        run_id = kwargs["run_response"].run_id
+        waiting[run_id].set()
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            calls.append(run_id)
+            cancelling.set()
+            await release.wait()
+            raise
+        return await invoke(model, **kwargs)
+
+    monkeypatch.setattr(ProbeModel, "ainvoke", hold)
+    async with client(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
+        tasks = [
+            asyncio.create_task(api.post("/api/probe", headers=h, json={"text": "合成"}))
+            for h in (a, b)
+        ]
+        cancel = f"/agents/probe/runs/{first}/cancel"
+        owner = {"X-Run-Key": a["X-Run-Key"]}
+        try:
+            await asyncio.gather(*(event.wait() for event in waiting.values()))
+            assert (
+                await api.post(cancel, headers={"X-Run-Key": b["X-Run-Key"]})
+            ).status_code == 404
+            assert (await api.post(cancel, headers=owner)).status_code == 202
+            await cancelling.wait()
+            assert (await api.post(cancel, headers=owner)).status_code == 202
+        finally:
+            release.set()
+            results = await asyncio.gather(*tasks)
+        assert calls == [first]
+        assert results[0].headers["X-Error-Code"] == "RUN_CANCELLED"
+        assert results[1].json() == {"value": "合成"}
+        assert (await api.post(cancel, headers=owner)).status_code == 404
+        assert (await api.post(f"/agents/probe/runs/{second}/cancel", headers=b)).status_code == 404
+    assert {row["run_id"]: row["outcome"] for row in service_logs("run.finished")} == {
+        first: "cancelled",
+        second: "success",
+    }
+    assert [row["run_id"] for row in service_logs("run.cancel_requested")] == [first]

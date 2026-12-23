@@ -716,7 +716,9 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | 供应商返回 401 或 `invalid_api_key` | 核对私有配置中的密钥、地域和[计费方案对应的基础地址](https://help.aliyun.com/zh/model-studio/base-url)。本例使用百炼北京按量付费接口。轮换后保存文件并重启服务，避免打印密钥或重复重试 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
 | 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按响应头 `X-Correlation-ID` 检索 `correlation_id`，查看 `run.finished` 的 `outcome` 和 `error_code`。即使 HTTP 为 200，流仍可能失败。按[错误码与排查步骤](日志与可观测性规范.md)用合成输入复现 |
-| AG-UI 到末尾才显示结果 | 带默认字段、字符串规范化或不同输入输出 Schema 时，先验证完整对象再发送。普通流式输出可先预览，收到 `RUN_FINISHED` 后再使用，详见[输出校验](../backend/README.md#输出校验与失败处理) |
+| AG-UI 到末尾才显示结果 | 调试台可显示进度和分片计数。收到 `RUN_FINISHED`、流正常结束且通过输出校验后才展示完整结果。复杂结构可能只有一个内容分片，详见[输出校验](../backend/README.md#输出校验与失败处理) |
+| 切换协议后参数未发送 | Agent 和 Team 的 AG-UI 只发送正文。切回 HTTP JSON 可看到保留的草稿。Workflow 的两种调用都发送附加参数 |
+| 取消请求返回 404 | 检查原运行是否已结束、入口与凭证是否匹配、两次请求是否到达同一进程。不要自动重发原任务 |
 | 返回 504 或流中途超时 | `RUN_TIMEOUT` 表示请求总预算耗尽，核对 `budget_ms` 与重试次数。`MODEL_TIMEOUT` 表示模型调用超时，检查供应商和单次请求时限 |
 | 请求慢或工具失败 | 先查 `run.finished` 的 `duration_ms`、`ttft_ms`、`model_calls`、`tool_errors` 和 `step_errors`。需要定位具体调用时，按下方步骤开启本机追踪后复现 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
@@ -727,6 +729,10 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 ### 跟踪一次调用
 
 完成示例注册后，在调试台用合成输入分别运行 HTTP JSON 和流式调用。每次运行后点结果底部的「运行诊断」，核对响应状态和客户端结果。复制请求 ID，在后端日志中按 `correlation_id` 查找 `run.finished`。切换调用方式前先记下 ID，两次请求的 ID 应不同。也可在浏览器网络面板查看 POST 响应头 `X-Correlation-ID`。
+
+核对运行 ID 与 `X-Run-ID`、服务端 `run_id` 一致。运行期间「取消运行」会发出独立 POST。202 表示受理，原请求返回 `RUN_CANCELLED` 才确认已取消。若运行已先完成，保留其校验结果。「停止接收」只断开浏览器连接，不能据此判断工具是否已经执行。控制凭证仅随请求发送，禁止复制到文档或日志。详见[单次运行控制](../backend/README.md#单次运行控制)。
+
+本地示例通常很快完成。需要稳定复现取消时，在 `backend/` 执行 `uv run --locked pytest -q tests/test_control.py`。用例在独立测试目录中让模型或工作流步骤等待，覆盖三类入口和两种调用方式，正式代码无需加入延时。
 
 需要定位慢请求时，在 `backend/app/config/dev.env` 设置 `AGENT_TRACE_ENABLED=true` 和 `AGENT_TRACE_SAMPLE_RATE=1`，重启后端并重新运行。在[运行诊断](日志与可观测性规范.md#调试台运行诊断)中复制查询命令，进入对应服务的 `backend/` 执行。手动查询时把 `check-01` 替换为本次关联 ID。
 

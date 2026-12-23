@@ -12,6 +12,10 @@ docker compose up --build --wait --wait-timeout 100
 
 Open the [workbench](http://127.0.0.1:7777/home/index.html) and check that the onboarding view loads. In the default setup, [health](http://127.0.0.1:7777/api/health) reports `ok` and [the catalog](http://127.0.0.1:7777/api/v1/catalog) returns `[]`. Stop the service with `docker compose down`.
 
+## Run controls
+
+The workbench reads the `X-Run-Control: cancel-v1` catalog header. **Cancel run** requests cancellation and waits for the original response to confirm the outcome. **Stop receiving** closes the browser connection and leaves the outcome unconfirmed. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制).
+
 ## Development
 
 For new requirements, compare the [execution options](documents/需求分析与架构选型指南.md) and agree on the design with the user before making changes. Publish top-level entries in [the registry](backend/app/registry.py). The workbench reads `GET /api/v1/catalog` and renders structured JSON without a custom UI. Agents and Teams use AG-UI. Workflows stream step events. See the [composition examples](documents/Agent开发操作手册.md#直接开发-team-或-workflow).

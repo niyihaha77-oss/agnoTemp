@@ -8,13 +8,16 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from agno.utils.log import agent_logger, team_logger, workflow_logger
 from openinference.instrumentation.agno import AgnoInstrumentor
 from opentelemetry.trace import Span, Tracer, get_current_span
 
 from .config import APP_DIR
+
+if TYPE_CHECKING:
+    from app.api.control import ActiveRun
 
 logger = logging.getLogger("agent_service")
 CORRELATION_ID = re.compile(r"[a-zA-Z0-9._-]{1,64}")
@@ -24,7 +27,7 @@ _LOG_FIELDS = frozenset(
     "component_id model_id model_calls ttft_ms tool_name tool_calls tool_errors "
     "step_name workflow_steps step_errors trace_enabled trace_sample_rate".split()
 )
-_RUN_ID = re.compile(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
+RUN_ID = re.compile(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 with (APP_DIR.parent / "pyproject.toml").open("rb") as manifest:
     project = tomllib.load(manifest)["project"]
 
@@ -38,12 +41,18 @@ class RequestContext:
     tracer: Tracer | None = None
     run_span: Span | None = None
     bearer_digest: bytes | None = None
+    run: "ActiveRun | None" = None
 
 
 request_context = ContextVar[RequestContext | None]("request_context", default=None)
 
 
 def _redact_sdk(record: logging.LogRecord) -> bool:
+    # AG-UI 会把主动取消再次按异常记录。保留 run.finished 的取消终态，避免误报。
+    if record.name == "agno.os.interfaces.agui.router" and record.exc_info:
+        context = request_context.get()
+        if context and context.run and context.run.error_code == "RUN_CANCELLED":
+            return False
     # Agno 的独立处理器会直接打印模型内容、格式化参数和异常堆栈。
     record.msg = _serialize(
         "sdk.diagnostic",
@@ -108,7 +117,7 @@ def public_fields(fields: dict) -> dict:
             continue
         if key == "run_id":
             # AG-UI 仍按协议回传 runId。日志和 Span 只接受未复用令牌的 UUID。
-            if not isinstance(value, str) or not _RUN_ID.fullmatch(value):
+            if not isinstance(value, str) or not RUN_ID.fullmatch(value):
                 continue
             context = request_context.get()
             digest = context.bearer_digest if context else None

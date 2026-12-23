@@ -32,17 +32,22 @@ interface Props {
 }
 
 const protocolNames = { json: 'JSON', agui: 'AG-UI', events: '步骤流 SSE' }
+const resultNames = {
+  idle: '等待运行', running: '运行中', cancelling: '正在取消', completed: '校验通过',
+  failed: '失败', cancelled: '已取消', timeout: '执行超时', unknown: '结果未确认',
+}
+const connections = { connecting: '连接中', connected: '已连接', closed: '已关闭', disconnected: '已断开' }
 
 function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 'profile'>) {
   const [expanded, setExpanded] = useState(false)
   const canInspect = run.id && run.duration !== undefined
-  const rejected = run.httpStatus !== undefined && run.httpStatus >= 400 && run.httpStatus < 500
+  const rejected = run.status !== 'cancelled' && run.httpStatus !== undefined && run.httpStatus >= 400 && run.httpStatus < 500
   const command = 'uv run --locked python -m app.core.trace_report --profile ' + profile
     + ' --correlation-id=' + run.id
   return (
     <footer>
       <div className="run-meta" aria-live="polite">
-        {run.status === 'success' && <span className="succeeded"><CheckCircleFilled /> 已完成</span>}
+        {run.status === 'completed' && <span className="succeeded"><CheckCircleFilled /> 已完成</span>}
         {run.duration !== undefined && <span><ClockCircleOutlined /> {run.duration} ms</span>}
         {run.id ? <div className="run-actions">
           <Typography.Text className="trace" title={run.id} copyable={{ text: run.id }}>
@@ -59,14 +64,16 @@ function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 
           <dl>
             <div><dt>调用协议</dt><dd>{protocolNames[protocol]}</dd></div>
             <div><dt>响应状态</dt><dd>{run.httpStatus ? 'HTTP ' + run.httpStatus : '未收到响应头'}</dd></div>
-            <div><dt>客户端结果</dt><dd>{run.status === 'success' ? '校验通过'
-              : run.status === 'cancelled' ? '已停止接收' : '失败'}</dd></div>
+            {run.connection && <div><dt>连接状态</dt><dd>{connections[run.connection]}</dd></div>}
+            <div><dt>客户端结果</dt><dd>{run.stopped ? '已停止接收' : resultNames[run.status]}</dd></div>
             <div><dt>客户端耗时</dt><dd>{run.duration} ms</dd></div>
             {run.firstContentMs !== undefined &&
               <div><dt>首段内容</dt><dd>{run.firstContentMs} ms</dd></div>}
             {protocol !== 'json' && <div><dt>文本分片</dt><dd>{run.chunks}</dd></div>}
           </dl>
           <p>请求 ID <code>{run.id}</code></p>
+          {run.runId && <p>运行 ID <code>{run.runId}</code></p>}
+          {run.code && <p>错误码 <code>{run.code}</code></p>}
           {!run.httpStatus && <p>浏览器未收到响应头。用请求 ID 检查请求是否到达服务端。</p>}
           {rejected && <p>按 <code>correlation_id</code> 查找 <code>
             {run.httpStatus === 403 ? 'auth.denied' : 'http.request.rejected'}
@@ -88,7 +95,7 @@ function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 
 export function OutputPanel({ run, profile, protocol, tab, onTab }: Props) {
   const { message } = App.useApp()
   const { result } = run
-  const running = run.status === 'running'
+  const running = run.status === 'running' || run.status === 'cancelling'
   async function copyJson() {
     if (!result) return
     try {
@@ -118,9 +125,10 @@ export function OutputPanel({ run, profile, protocol, tab, onTab }: Props) {
       <div className="output-body">
         {run.status === 'idle' ? <EmptyResult /> : (
           <>
-            {run.error && <Alert showIcon type="error" title={run.error} />}
-            {run.status === 'cancelled' &&
-              <Alert showIcon type="info" title="已停止接收响应，可修改输入后重新运行" />}
+            {run.error && <Alert showIcon type={run.status === 'cancelled' ? 'info' : 'error'} title={run.error} />}
+            {run.cancelWarning && <Alert showIcon type="warning" title={run.cancelWarning} />}
+            {run.stopped &&
+              <Alert showIcon type="info" title="已停止接收响应，服务端执行结果未确认。重新运行前请核对日志。" />}
             {tab !== 'json' && run.truncated &&
               <p className="event-note">仅显示最近 {run.events.length} 组事件，连续文本分片合并展示。</p>}
             {tab === 'events' ? (
@@ -142,7 +150,8 @@ export function OutputPanel({ run, profile, protocol, tab, onTab }: Props) {
                   <li key={i}>{e.stepName} · {e.type === 'STEP_STARTED' ? '开始' : '完成'}</li>
                 ))}
               </ol>}
-            {running && <div className="processing" role="status"><Spin size="small" /> 正在生成…</div>}
+            {running && <div className="processing" role="status"><Spin size="small" />
+              {run.status === 'cancelling' ? '正在取消，等待服务端确认…' : '正在生成…'}</div>}
           </>
         )}
       </div>

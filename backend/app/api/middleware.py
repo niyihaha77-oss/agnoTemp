@@ -8,24 +8,34 @@ from time import perf_counter
 from uuid import uuid4
 
 from starlette.datastructures import Headers, MutableHeaders
-from starlette.requests import ClientDisconnect
+from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect, Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
-from app.core.observability import CORRELATION_ID, RequestContext, log_event, request_context
+from app.core.observability import (
+    CORRELATION_ID,
+    RequestContext,
+    log_event,
+    public_fields,
+    request_context,
+)
+
+from .control import begin_run
 
 
 class RequestMiddleware:
     """在最外层同时保护 AgentOS、AG-UI 与业务路由，逐条转发 SSE。"""
 
-    def __init__(self, app: ASGIApp, settings: Settings, protocols: dict[str, str]):
+    def __init__(self, app: ASGIApp, settings: Settings, protocols: dict[str, str], native=None):
         self.app = app
         self.key = settings.api_key
         self.environment = settings.profile
         self.provider = settings.model_provider
         self.log_health_checks = settings.log_health_checks
         self.protocols = protocols
+        self.native = native or {}
 
     def _authorized(self, path: str, headers: Headers) -> bool:
         if not self.key or path in {"/health", "/api/health", "/home"} or path.startswith("/home/"):
@@ -46,20 +56,20 @@ class RequestMiddleware:
         request_id = received
         if (
             not CORRELATION_ID.fullmatch(received)
+            or received in headers.getlist("x-run-key")
             or (self.key and compare_digest(received, self.key.get_secret_value()))
             or bearer == received
         ):
             request_id = uuid4().hex
-        token = request_context.set(
-            RequestContext(
-                request_id,
-                self.environment,
-                self.provider,
-                self.protocols.get(path, "native"),
-                getattr(scope["app"].state, "run_tracer", None) if "app" in scope else None,
-                bearer_digest=sha256(bearer.encode()).digest() if bearer else None,
-            )
+        context = RequestContext(
+            request_id,
+            self.environment,
+            self.provider,
+            self.protocols.get(path, "native"),
+            getattr(scope["app"].state, "run_tracer", None) if "app" in scope else None,
+            bearer_digest=sha256(bearer.encode()).digest() if bearer else None,
         )
+        token = request_context.set(context)
         started = perf_counter()
         status = None
         failure = None
@@ -68,7 +78,20 @@ class RequestMiddleware:
             nonlocal status
             if message["type"] == "http.response.start":
                 status = message["status"]
-                MutableHeaders(scope=message)["x-correlation-id"] = request_id
+                outgoing = MutableHeaders(scope=message)
+                outgoing["x-correlation-id"] = request_id
+                if status in {401, 403}:
+                    outgoing["x-error-code"] = "AUTH_FAILED"
+                elif status == 422:
+                    outgoing["x-error-code"] = "INPUT_VALIDATION_FAILED"
+                elif status >= 400:
+                    outgoing.setdefault("x-error-code", "RUN_FAILED")
+                if run := context.run:
+                    outgoing["cache-control"] = "no-store"
+                    if public_fields({"run_id": run.run_id}):
+                        outgoing["x-run-id"] = run.run_id
+                    if run.error_code:
+                        outgoing["x-error-code"] = run.error_code
             elif message["type"] == "websocket.accept":
                 status = 101
             await send(message)
@@ -86,6 +109,14 @@ class RequestMiddleware:
                     )
                     await error(scope, receive, send_with_id)
                 return
+            # 原生表单由 AgentOS 直接处理，在请求进入 SDK 前使用同一套登记和冲突检查。
+            if scope.get("method") == "POST" and path in self.native:
+                try:
+                    begin_run(Request(scope), self.native[path])
+                except HTTPException as exc:
+                    error = JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+                    await error(scope, receive, send_with_id)
+                    return
             await self.app(scope, receive, send_with_id)
         except (asyncio.CancelledError, ClientDisconnect) as exc:
             failure = exc
@@ -106,6 +137,8 @@ class RequestMiddleware:
             )
             await error(scope, receive, send_with_id)
         finally:
+            if context.run:
+                scope["app"].state.active_runs.pop(context.run.run_id, None)
             try:
                 self._log_request(scope, status, started, failure)
             finally:
@@ -116,7 +149,11 @@ class RequestMiddleware:
     ) -> None:
         event, level = "http.request.completed", logging.INFO
         reason = {}
-        if isinstance(failure, (asyncio.CancelledError, ClientDisconnect)):
+        run = request_context.get().run
+        if run and run.error_code == "RUN_CANCELLED":
+            event = "http.request.cancelled"
+            reason["error_code"] = "RUN_CANCELLED"
+        elif isinstance(failure, (asyncio.CancelledError, ClientDisconnect)):
             event = "http.request.cancelled"
         elif failure is not None:
             event, level = "http.request.failed", logging.ERROR

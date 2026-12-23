@@ -55,7 +55,133 @@ async function openDiagnostics(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole('region', { name: '本次运行诊断' })
 }
 
+async function controlledRequest() {
+  catalogRequest.mockResolvedValueOnce(Response.json([{
+    id: 'alpha', name: 'alpha', description: '探针', kind: 'agent', protocol: 'agui',
+    json_path: '/api/alpha', stream_path: '/api/alpha/agui',
+  }], { headers: { 'X-Run-Control': 'cancel-v1' } }))
+  let finish!: (value: Response) => void
+  request.mockResolvedValueOnce(Response.json(health)).mockReturnValueOnce(
+    new Promise<Response>((resolve) => { finish = resolve }),
+  )
+  const user = await setup()
+  await user.click(screen.getByRole('button', { name: '运行 Agent' }))
+  const init = request.mock.calls[1]?.[1]
+  const headers = new Headers(init?.headers)
+  const body = JSON.parse(String(init?.body))
+  const runId = headers.get('X-Run-ID')!
+  const key = headers.get('X-Run-Key')!
+  const id = headers.get('X-Correlation-ID')
+  expect(new Set([id, runId, body.threadId]).size).toBe(3)
+  expect(body.runId).toBe(runId)
+  expect(key).toMatch(/^[a-f0-9]{64}$/)
+  expect(String(init?.body)).not.toContain(key)
+  function respond(last: object) {
+    const stream = [
+      { type: 'RUN_STARTED', runId },
+      { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) }, last,
+    ].map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('')
+    finish(new Response(stream, {
+      headers: { 'Content-Type': 'text/event-stream', 'X-Run-ID': runId },
+    }))
+  }
+  return { user, runId, key, id, respond, finish, signal: init?.signal }
+}
+
 describe('Agent 调试台', () => {
+  it('取消用独立请求，202 后继续等终态，凭证和不完整输出不能进入页面', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const { user, runId, key, id, respond, signal } = await controlledRequest()
+    expect(runId).toMatch(/^[a-f0-9]{32}$/)
+    request.mockResolvedValueOnce(new Response(null, { status: 202 }))
+    const cancel = screen.getByRole('button', { name: '取消运行' })
+    await user.click(cancel)
+    await user.click(cancel)
+    expect(request).toHaveBeenCalledTimes(3)
+    const [url, options] = request.mock.calls[2]!
+    expect(url).toBe('/agents/alpha/runs/' + runId + '/cancel')
+    expect(options?.method).toBe('POST')
+    expect(new Headers(options?.headers).get('X-Run-Key')).toBe(key)
+    expect(new Headers(options?.headers).get('X-Correlation-ID')).not.toBe(id)
+    expect(signal?.aborted).toBe(false)
+    expect(screen.getByText(/等待服务端确认/)).toBeTruthy()
+    respond({ type: 'RUN_ERROR', code: 'RUN_CANCELLED', message: 'private-error' })
+    await screen.findByText('服务端已取消本次运行')
+    const info = await openDiagnostics(user)
+    expect(info.textContent).toContain(runId)
+    expect(info.textContent).toContain('RUN_CANCELLED')
+    expect(info.textContent).not.toContain('http.request.rejected')
+    expect(document.body.textContent).not.toContain(key)
+    expect(document.body.textContent).not.toMatch(/已完成|返回内容|private-error/)
+  })
+
+  it('响应运行 ID 不匹配时释放流，拒绝把其他运行的结果显示为成功', async () => {
+    const { user, finish, key } = await controlledRequest()
+    const cancel = vi.fn()
+    finish(new Response(new ReadableStream({ cancel }), {
+      headers: { 'Content-Type': 'text/event-stream', 'X-Run-ID': 'other', 'X-Correlation-ID': key },
+    }))
+    await screen.findByText('响应运行 ID 不匹配')
+    expect(cancel).toHaveBeenCalledOnce()
+    const info = await openDiagnostics(user)
+    expect(info.textContent).toContain('OUTPUT_INVALID')
+    expect(document.body.textContent).not.toContain(key)
+    expect(screen.queryByText('已完成')).toBeNull()
+  })
+
+  it('取消请求和运行完成并发时，已校验结果优先于迟到的控制响应', async () => {
+    const { user, runId, respond } = await controlledRequest()
+    let reject!: (response: Response) => void
+    request.mockReturnValueOnce(new Promise((resolve) => { reject = resolve }))
+    await user.click(screen.getByRole('button', { name: '取消运行' }))
+    respond({ type: 'RUN_FINISHED', runId })
+    await screen.findByText('返回内容')
+    reject(new Response('private-error', { status: 404 }))
+    await openDiagnostics(user)
+    expect(screen.getByText('已完成')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/取消请求未确认|private-error/)
+  })
+
+  it('取消失败仍保留原连接，可单独停止接收，不能声称后端已取消', async () => {
+    const { user, respond, signal } = await controlledRequest()
+    request.mockResolvedValueOnce(new Response('private-error', { status: 404 }))
+    await user.click(screen.getByRole('button', { name: '取消运行' }))
+    await screen.findByText(/取消请求未确认/)
+    expect(signal?.aborted).toBe(false)
+    await user.click(screen.getByText('停止接收'))
+    expect(signal?.aborted).toBe(true)
+    respond({ type: 'RUN_ERROR', code: 'RUN_CANCELLED' })
+    await screen.findByText(/已停止接收响应/)
+    expect(document.body.textContent).not.toMatch(/已取消|private-error/)
+  })
+
+  it('HTTP JSON 切换到 AG-UI 提醒附加参数未发送，切回后保留草稿', async () => {
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(agui())
+    const user = await setup()
+    await user.click(screen.getByText('HTTP JSON'))
+    fireEvent.change(screen.getByLabelText('JSON 字段'), { target: { value: '{"choice":"first"}' } })
+    await user.click(screen.getByText('AG-UI 流式'))
+    expect(screen.getByText(/AG-UI 仅发送正文/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '运行 Agent' }))
+    await screen.findByText('已完成')
+    expect(request.mock.calls[1]?.[1]?.body).not.toContain('choice')
+    await user.click(screen.getByText('HTTP JSON'))
+    expect(screen.getByLabelText('JSON 字段')).toHaveProperty('value', '{"choice":"first"}')
+  })
+
+  it('JSON 超时与消息正文分离，诊断保留公开错误码', async () => {
+    request.mockResolvedValueOnce(Response.json(health))
+      .mockResolvedValueOnce(new Response('private-body', { status: 504 }))
+    const user = await setup()
+    await user.click(screen.getByText('HTTP JSON'))
+    await user.click(screen.getByRole('button', { name: '运行 Agent' }))
+    await screen.findByText(/执行超时/)
+    const info = await openDiagnostics(user)
+    expect(info.textContent).toContain('RUN_TIMEOUT')
+    expect(info.textContent).toContain('HTTP 504')
+    expect(document.body.textContent).not.toContain('private-body')
+  })
+
   it('同名入口显示各自 ID，选择后只调用对应入口', async () => {
     agents.length = 0
     const entries = ['first', 'second'].map((id) => ({

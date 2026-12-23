@@ -109,7 +109,7 @@ agnoTemp/
 │   │   ├── tools/       显式绑定的工具
 │   │   ├── skills/      只读技能
 │   │   ├── harness/     执行时限、输出校验与运行统计
-│   │   ├── api/         HTTP、鉴权、请求关联与步骤事件
+│   │   ├── api/         HTTP、鉴权、运行控制、AG-UI 与步骤事件
 │   │   ├── models/      本地、Azure、OpenAI 兼容适配与调用统计
 │   │   ├── core/        请求契约、配置读取、日志与本机追踪
 │   │   ├── config/      各环境与模型的配置样例
@@ -202,6 +202,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 | 注册后 | `POST /api/<id>` | JSON 请求，返回通过输出校验的对象 |
 | Agent 或 Team | `POST /api/<id>/agui` | AG-UI 消息与 SSE 事件流 |
 | Workflow | `POST /api/<id>/events` | 与 JSON 接口相同的请求体，返回步骤进度与最终结果 |
+| 可取消的运行 | `POST /{agents\|teams\|workflows}/<id>/runs/<run_id>/cancel` | 需本次运行的控制凭证，202 表示已受理 |
 | 注册后 | `POST /agents/<id>/runs`、`/teams/<id>/runs`、`/workflows/<id>/runs` | Agno 原生表单接口 |
 
 空注册表只装配 FastAPI 和平台接口。注册后重启后端即可启用 AgentOS。JSON 请求接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。扩展字段需在请求类中[实现输入映射](documents/Agent开发操作手册.md#扩展-json-请求字段)。原生表单和 AG-UI 各有独立的请求结构。
@@ -212,7 +213,9 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
 
-调试台运行结束后，展开[运行诊断](documents/日志与可观测性规范.md#调试台运行诊断)查看 HTTP 状态、客户端结果和耗时。用请求 ID（响应头 `X-Correlation-ID`）检索 JSON Lines 日志中的 `correlation_id`。流式请求即使返回 HTTP 200，也要核对 `run.finished` 的 `outcome` 和客户端终止事件。
+调试台中「取消运行」请求后端停止执行，等待原调用确认结果。「停止接收」仅断开本地连接。切到 AG-UI 时只发送正文，已填写的附加参数保留在 JSON 草稿中。详见[运行控制](backend/README.md#单次运行控制)。
+
+展开[运行诊断](documents/日志与可观测性规范.md#调试台运行诊断)核对连接、HTTP 状态、运行结果和错误码。用请求 ID（`X-Correlation-ID`）查找单次请求，用运行 ID（`X-Run-ID`）核对 `run.finished`。流式请求即使返回 HTTP 200，也要确认完成事件与输出校验。
 
 默认记录耗时、用量和调用次数，不建追踪库。注册公开入口后，可在当前环境配置 `AGENT_TRACE_ENABLED=true`，重启后按需[查看单次追踪和汇总指标](documents/日志与可观测性规范.md#本机追踪与查询)。`AGENT_TRACE_SAMPLE_RATE` 控制采样比例，范围为 0 到 1，启用时默认采集全部运行。
 
@@ -257,6 +260,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 任务 | 目录 | 定向命令 |
 | --- | --- | --- |
 | 健康检查、空注册表、鉴权 | `backend` | `uv run --locked pytest -q tests/test_http.py` |
+| 单次运行控制、标识和取消 | `backend` | `uv run --locked pytest -q tests/test_control.py` |
 | 请求关联、日志脱敏和本机追踪 | `backend` | `uv run --locked pytest -q tests/test_observability.py tests/test_tracing.py` |
 | 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |

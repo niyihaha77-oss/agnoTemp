@@ -132,11 +132,15 @@ class DeliveryTest(HandbookFiles):
         with request(entries["first_line"]["json_path"], case["input"]) as response:
             correlation = response.headers["X-Correlation-ID"]
             self.assertTrue(correlation)
+            run_id = response.headers["X-Run-ID"]
+            self.assertTrue(run_id)
+            self.assertNotEqual(run_id, correlation)
             self.assertEqual(json.load(response), case["expected"])
         matched = [
             row for row in events(log, "run.finished") if row["correlation_id"] == correlation
         ]
         self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["run_id"], run_id)
         self.assertEqual(matched[0]["outcome"], "success")
         # SQLite Span 批量落库，命令行首次读取时可能仍在等待刷新。
         command = [

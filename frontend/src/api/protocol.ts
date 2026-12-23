@@ -19,8 +19,34 @@ export const eventType = z.enum([
 ]).catch('OTHER')
 export type StreamEvent = { type: z.infer<typeof eventType>; stepName?: string }
 
-// 仅用本地文案构造，底层网络、解码和第三方异常原文不能传到页面。
-export class RunError extends Error {}
+const errorMessages = {
+  AUTH_FAILED: '访问令牌无效，请重新输入',
+  INPUT_VALIDATION_FAILED: '输入不符合接口要求，请检查正文、长度和附加参数',
+  RUN_TIMEOUT: '执行超时，请缩短输入或检查运行时限',
+  RUN_CANCELLED: '服务端已取消本次运行',
+  MODEL_UNAVAILABLE: '模型服务暂时不可用，请用请求 ID 查看服务端日志',
+  OUTPUT_INVALID: '输出未通过校验，请核对响应字段与输出契约',
+  STREAM_INTERRUPTED: '连接提前结束，未收到完成事件，运行结果未确认',
+  RUN_FAILED: 'Agent 运行失败，请查看服务端请求日志',
+} as const
+export type ErrorCode = keyof typeof errorMessages
+
+// 只接受白名单错误码，不把上游异常、原始片段或动态文案放进界面。
+export class RunError extends Error {
+  constructor(message: string, readonly code: ErrorCode = 'RUN_FAILED') {
+    super(message)
+  }
+}
+
+function isErrorCode(value: unknown): value is ErrorCode {
+  return typeof value === 'string' && Object.hasOwn(errorMessages, value)
+}
+
+export function runFailure(value: unknown, fallback?: string) {
+  if (isErrorCode(value)) return new RunError(errorMessages[value], value)
+  return new RunError(fallback ?? errorMessages.RUN_FAILED)
+}
+
 export type Fields = Record<string, unknown>
 export const MAX_INPUT = 6000
 
@@ -36,10 +62,11 @@ export function parseFields(source: string): Fields {
 
 export function requestBody(
   mode: Mode, text: string, id: string, protocol: Protocol = 'agui', fields: Fields = {},
+  thread = 'thread-' + id,
 ) {
   if (mode === 'json' || protocol === 'events') return { ...fields, text }
   return {
-    threadId: 'thread-' + id,
+    threadId: thread,
     runId: id,
     messages: [{ id: 'm-' + id, role: 'user', content: text }],
     state: {},

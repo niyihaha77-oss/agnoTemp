@@ -19,6 +19,8 @@ uv run --locked python -m app.main
 | [app/application.py](app/application.py) | 组装 FastAPI、鉴权中间件、静态页面和按需启用的 AgentOS |
 | [app/api/routes.py](app/api/routes.py) | 健康检查、入口清单、按请求类型生成 JSON 路由和错误响应 |
 | [app/api/middleware.py](app/api/middleware.py) | 服务鉴权、请求 ID、HTTP 访问日志与异常响应 |
+| [app/api/control.py](app/api/control.py) | 单次运行登记、凭证检查与取消 |
+| [app/api/events.py](app/api/events.py) | 复用 Agno AG-UI 编码，提供 Workflow 步骤流 |
 | [app/registry.py](app/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
 | [app/agents/factory.py](app/agents/factory.py) | 定义 `AgentSpec`，加载提示词并创建普通或流式实例 |
 | [app/agents/runner.py](app/agents/runner.py) | 分别适配原生调用与 AG-UI 流式调用 |
@@ -48,6 +50,24 @@ uv run --locked python -m app.main
 平台 JSON 与 Workflow 步骤流接收 `TextRequest`。`request.to_agent_input()` 默认返回去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。添加字段后需[显式映射](../documents/Agent开发操作手册.md#扩展-json-请求字段)，并把请求子类传入入口的 `request`。原生表单和 AG-UI 各自解析输入。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
 
 普通调用与 AG-UI 每次请求使用独立组件实例。模型客户端等资源可能被 SDK 复用，不在客户端对象或工具闭包中保存用户数据。
+
+### 单次运行控制
+
+空项目不提供取消接口。注册后，`GET /api/v1/catalog` 通过响应头 `X-Run-Control: cancel-v1` 声明支持，清单 JSON 保持不变。平台 JSON、AG-UI 和步骤流调用可按以下步骤启用控制。
+
+1. 每次 HTTP 请求单独生成 `X-Correlation-ID`。发起运行时另生成 `X-Run-ID`（随机 UUID，允许去掉连字符）和 `X-Run-Key`（32 个随机字节编码成 64 位小写十六进制）。这两个头一起发送，凭证仅供本次运行使用。AG-UI 正文的 `runId` 必须等于运行 ID，`threadId` 独立生成。不要用业务标识、服务令牌或会话 ID 代替控制凭证。
+2. 需要取消时，向下表的地址发送 POST，沿用本次 `X-Run-Key` 和服务鉴权，换新的请求 ID。保留原请求，等待其结果。不要自动重发任务。
+3. 202 表示接受取消意图。实际取消后，平台 JSON 返回 409 和 `X-Error-Code: RUN_CANCELLED`，已建立的流返回 `RUN_ERROR` 和 `code=RUN_CANCELLED`。如果执行先完成，以原调用通过校验的结果为准。断线后查日志，不推断执行结果。
+
+| 入口 | 取消地址 |
+| --- | --- |
+| Agent | `/agents/<id>/runs/<run_id>/cancel` |
+| Team | `/teams/<id>/runs/<run_id>/cancel` |
+| Workflow | `/workflows/<id>/runs/<run_id>/cancel` |
+
+无服务权限返回 401。控制头不成对、标识不一致或 AG-UI 带非空 `forwardedProps` 返回 422。重复启动仍在运行的 ID 返回 409。错误凭证、入口不匹配、尚未开始执行、已结束或不存在的运行统一返回 404。在途重复取消不会再次中断执行。原生表单也支持相同的控制头，保留原生流事件格式。无控制头仍可执行，仅凭 ID 无法取消。
+
+登记表仅属于当前服务进程，结束即清理。默认单进程可直接使用。多进程或多副本需将执行与控制路由至同一进程，不能保证路由时只使用停止接收。外部写入和阻塞调用需要工具自行处理幂等、超时和补偿。
 
 ### 输出校验与失败处理
 

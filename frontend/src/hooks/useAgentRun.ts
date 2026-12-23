@@ -1,15 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { runAgent, Unauthorized } from '../api/client'
-import { RunError, type Fields, type Mode, type StreamEvent } from '../api/protocol'
+import { cancelRun, createControl, runAgent, Unauthorized } from '../api/client'
+import { RunError, type ErrorCode, type Fields, type Mode, type StreamEvent } from '../api/protocol'
 import type { Entry } from '../features/catalog'
 import type { RunResult } from '../features/defineAgent'
 
-type Status = 'idle' | 'running' | 'success' | 'cancelled' | 'error'
+type Status = 'idle' | 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed' | 'timeout' | 'unknown'
 const eventLimit = 64
 
 export interface RunState {
   status: Status
   id?: string
+  runId?: string
+  connection?: 'connecting' | 'connected' | 'closed' | 'disconnected'
+  code?: ErrorCode
+  stopped?: boolean
+  cancelWarning?: string
   httpStatus?: number
   duration?: number
   firstContentMs?: number
@@ -23,17 +28,21 @@ export interface RunState {
 const initial: RunState = { status: 'idle', events: [] }
 
 function explain(error: unknown) {
-  if (error instanceof SyntaxError) return '接口未返回有效 JSON，请检查服务和代理配置'
-  if (error instanceof TypeError) return '网络请求失败，请检查后端连接'
-  return error instanceof RunError ? error.message : '运行失败，请用请求 ID 检查服务端日志'
+  if (error instanceof RunError) return error
+  if (error instanceof SyntaxError) return new RunError('接口未返回有效 JSON，请检查服务和代理配置', 'OUTPUT_INVALID')
+  return new RunError('网络请求中断，运行结果未确认，请检查后端连接和日志', 'STREAM_INTERRUPTED')
 }
 
-export function useAgentRun(onUnauthorized: (message: string) => void) {
+interface Pending {
+  controller: AbortController
+  snapshot: () => { duration: number; chunks: number }
+  requestCancel?: () => Promise<void>
+  cancelling?: boolean
+}
+
+export function useAgentRun(onUnauthorized: (message: string) => void, canCancel: boolean) {
   const [run, setRun] = useState<RunState>(initial)
-  const current = useRef<{
-    controller: AbortController
-    snapshot: () => { duration: number; chunks: number }
-  } | null>(null)
+  const current = useRef<Pending | null>(null)
 
   useEffect(() => () => current.current?.controller.abort(), [])
 
@@ -51,16 +60,20 @@ export function useAgentRun(onUnauthorized: (message: string) => void) {
     let chunks = 0
     let inText = false
     const snapshot = () => ({ duration: elapsed(), chunks })
-    const pending = { controller, snapshot }
+    const pending: Pending = { controller, snapshot }
     current.current = pending
     const active = () => current.current === pending && !controller.signal.aborted
-    setRun({ ...initial, status: 'running' })
+    setRun({ ...initial, status: 'running', connection: 'connecting' })
     try {
+      const control = canCancel ? createControl(agent.kind, agent.id) : undefined
+      if (control) pending.requestCancel = () => cancelRun(control, token, controller.signal)
       const raw = await runAgent({
-        endpoints: agent.endpoints, mode, text, token, fields,
+        endpoints: agent.endpoints, mode, text, token, fields, control,
         protocol: agent.protocol, signal: controller.signal,
-        onRequest: (id, httpStatus) => {
-          if (active()) setRun((prev) => ({ ...prev, id, httpStatus }))
+        onRequest: (id, httpStatus, runId) => {
+          if (active()) setRun((prev) => ({
+            ...prev, id, httpStatus, runId, connection: httpStatus ? 'connected' : 'connecting',
+          }))
         },
         onEvent: ({ type, stepName }) => {
           if (!active()) return
@@ -83,7 +96,7 @@ export function useAgentRun(onUnauthorized: (message: string) => void) {
       if (active()) {
         const result = agent.decode(raw)
         const stats = snapshot()
-        setRun((prev) => ({ ...prev, ...stats, status: 'success', result }))
+        setRun((prev) => ({ ...prev, ...stats, status: 'completed', connection: 'closed', result, cancelWarning: undefined }))
       }
     } catch (error) {
       if (!active()) return
@@ -92,20 +105,44 @@ export function useAgentRun(onUnauthorized: (message: string) => void) {
         return
       }
       const stats = snapshot()
-      const message = explain(error)
-      setRun((prev) => ({ ...prev, ...stats, status: 'error', error: message }))
+      const { message, code } = explain(error)
+      const status: Status = code === 'RUN_CANCELLED' ? 'cancelled' : code === 'RUN_TIMEOUT' ? 'timeout'
+        : code === 'STREAM_INTERRUPTED' ? 'unknown' : 'failed'
+      setRun((prev) => ({
+        ...prev, ...stats, status, code, error: message, cancelWarning: undefined,
+        connection: status === 'unknown' ? 'disconnected' : 'closed',
+      }))
     } finally {
       if (current.current === pending) current.current = null
     }
   }
 
-  function cancel() {
+  async function cancel() {
+    const pending = current.current
+    if (!pending?.requestCancel || pending.cancelling) return
+    pending.cancelling = true
+    setRun((prev) => ({ ...prev, status: 'cancelling', cancelWarning: undefined }))
+    try {
+      await pending.requestCancel()
+      // 202 仅代表受理，原请求负责确认取消、完成或失败。
+    } catch {
+      if (current.current !== pending) return
+      pending.cancelling = false
+      setRun((prev) => ({
+        ...prev, status: 'running', cancelWarning: '取消请求未确认，仍在接收响应。可重试取消或仅停止接收。',
+      }))
+    }
+  }
+
+  function stopReceiving() {
     if (!current.current) return
     const stats = current.current.snapshot()
     current.current.controller.abort()
     current.current = null
-    setRun((prev) => ({ ...prev, ...stats, status: 'cancelled' }))
+    setRun((prev) => ({
+      ...prev, ...stats, status: 'unknown', stopped: true, connection: 'disconnected', cancelWarning: undefined,
+    }))
   }
 
-  return { run, start, cancel, reset }
+  return { run, start, cancel, stopReceiving, reset }
 }

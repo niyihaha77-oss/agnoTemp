@@ -37,7 +37,9 @@ RESOURCES = (
     *(
         f"frontend/{directory}/icons/sample.{extension}"
         for directory in ("src", "public")
-        for extension in "json svg png jpg jpeg gif webp avif ico woff woff2 ttf otf".split()
+        for extension in (
+            "json", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf",
+        )
     ),
 )
 
@@ -141,7 +143,7 @@ class TemplateTest(unittest.TestCase):
         command = re.findall(
             r"^git archive --format=zip --prefix=([\w-]+)/ -o dist/([\w-]+\.zip) HEAD$",
             manual,
-            re.M,
+            re.MULTILINE,
         )
         self.assertEqual(len(command), 1)
         folder, archive = command[0]
@@ -422,6 +424,7 @@ class TemplateTest(unittest.TestCase):
             engine = subprocess.run(
                 [docker, "version", "--format", "{{.Server.Os}}"],
                 capture_output=True,
+                check=False,
                 timeout=10,
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -451,6 +454,7 @@ class TemplateTest(unittest.TestCase):
                 input=b"FROM scratch\nCOPY . /\n",
                 cwd=tmp,
                 capture_output=True,
+                check=False,
                 timeout=60,
             )
             self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
@@ -510,6 +514,8 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/api/routes.py",
                 "backend/app/api/middleware.py",
                 "backend/app/api/events.py",
+                "backend/app/api/control.py",
+                "backend/tests/test_control.py",
                 "frontend/src/features/catalog.tsx",
                 "documents/需求分析与架构选型指南.md",
                 "documents/日志与可观测性规范.md",
