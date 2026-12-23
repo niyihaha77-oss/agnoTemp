@@ -33,8 +33,8 @@
 - 模板默认不预置业务代码、示例包或验收数据。开发案例仅写入[操作手册](documents/Agent开发操作手册.md)，按手册在临时副本验证。通用协议探针只放在测试目录。
 - 遵循[日志与可观测性规范](documents/日志与可观测性规范.md)。请求用 `X-Correlation-ID` 关联，运行结果以 `run.finished` 为准。新增入口复用公共执行器，验证流中断、取消和脱敏。日志和追踪只记录允许的元数据，禁止写入用户标识、凭据、输入输出或工具参数。本机追踪默认关闭，数据库和日志不得进入 Git、独立服务、镜像或开发包。
 - 在[后端注册表](backend/app/registry.py)显式登记公开入口。Agent 和 Team 使用 AG-UI，Workflow 使用步骤 SSE，三者都提供 JSON 与原生表单。组合内部的成员或步骤不自动注册。调试台读取服务端清单，只有定制展示才写前端业务组件。
-- 为每个入口补齐[接口验收](tests/integration/smoke.py)和[页面预期](frontend/tests/previewCases.ts)。测试探针不得依赖实际业务 ID。需要独立评测时仅在 `tests/evals/` 放置脱敏用例。
-- 自定义接口使用同源固定路径，同步[开发代理](frontend/README.md#自定义接口代理)。核对原生表单，并分别经 Vite 和部署页面验证 HTTP JSON 与对应流式协议。
+- 每次登记公开入口时同步编写[接口样例](tests/integration/smoke.py)，再运行后端注册表测试。通用页面和定制页面都须补齐[页面预期](frontend/tests/previewCases.ts)。测试探针不得依赖实际业务 ID。需要独立评测时仅在 `tests/evals/` 放置脱敏用例。
+- 自定义接口使用同源固定路径，避开[保留路径](README.md#agent-id)，同步[开发代理](frontend/README.md#自定义接口代理)。核对原生表单，并分别经 Vite 和部署页面验证 HTTP JSON 与对应流式协议。
 - 调整配置时核对[三种启动方式](README.md#启动方式与配置来源)。并行验收按[独立服务步骤](documents/Agent开发操作手册.md#5-开发和测试)分别指定后端、Vite、代理目标、Compose 项目名与宿主端口，验证容器正常退出后再移除。
 - 禁止提交真实 `.env`、`*.openai.local.yml`、密钥、令牌、业务原文、模型响应日志、依赖目录、构建产物和镜像归档。只提交空密钥示例。提交前检查 `git diff --cached --check` 和 `git diff --cached --stat`。
 - 模型提供方变更需同步后端配置与模型适配、生产启动探测、前端健康契约及调试台显示。平台自动验收仅使用免令牌的 `local` 实例。云模型实测按[操作手册](documents/Agent开发操作手册.md#接入-openai-兼容接口)独立进行。

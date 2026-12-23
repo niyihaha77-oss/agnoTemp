@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 import runpy
+import sys
 import traceback
+from dataclasses import replace
 from io import StringIO
 
 import httpx
@@ -19,10 +21,12 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from probe import ProbeModel, probe_spec
 
 from app import registry
+from app.api.middleware import RequestMiddleware
 from app.application import create_app
 from app.core import config
 from app.core.config import load_settings
-from app.core.observability import RequestMiddleware, configure_agno_logging, log_event
+from app.core.contracts import TextRequest
+from app.core.observability import configure_agno_logging, log_event
 
 
 def test_initialization_failure_does_not_expose_config(monkeypatch, service_logs, caplog):
@@ -40,6 +44,60 @@ def test_initialization_failure_does_not_expose_config(monkeypatch, service_logs
     )
 
 
+@pytest.mark.parametrize(
+    ("problem", "code", "hint"),
+    [
+        ("mapping", "ENTRY_INPUT_MAPPING_MISSING", "to_agent_input()"),
+        ("duplicate", "ENTRY_DUPLICATE_ID", "ID"),
+        ("bad_id", "ENTRY_ID_INVALID", "ID"),
+        ("route", "ENTRY_ROUTE_CONFLICT", "路由"),
+        ("output", "ENTRY_OUTPUT_INVALID", "输出"),
+        ("import", "APP_IMPORT_FAILED", "导入"),
+        ("factory", "ENTRY_SETUP_FAILED", "入口"),
+    ],
+)
+def test_startup_classifies_failures_without_raw_messages(
+    settings, monkeypatch, service_logs, caplog, problem, code, hint
+):
+    class Choice(TextRequest):
+        part: str
+
+    def broken_factory(model, **kwargs):
+        if problem == "output":
+            component = entry.factory(model, **kwargs)
+            if kwargs.get("streaming"):
+                component.id = "private-output"
+            return component
+        raise ValueError("private-factory")
+
+    monkeypatch.setattr(config, "load_settings", lambda: settings)
+    for name in ("", "httpx", "httpcore"):
+        logger = logging.getLogger(name)
+        monkeypatch.setattr(logger, "level", logger.level)
+    for source in (agent_logger, team_logger, workflow_logger):
+        monkeypatch.setattr(source, "handlers", list(source.handlers))
+    monkeypatch.setattr(logging.getLogger("uvicorn.error"), "filters", [])
+    entry = probe_spec()
+    if problem == "import":
+        monkeypatch.setitem(sys.modules, "app.application", None)
+    elif problem == "mapping":
+        monkeypatch.setattr(registry, "ENTRIES", (replace(entry, request=Choice),))
+    elif problem == "duplicate":
+        monkeypatch.setattr(registry, "ENTRIES", (entry, entry))
+    elif problem == "bad_id":
+        monkeypatch.setattr(registry, "ENTRIES", (probe_spec("private-id"),))
+    elif problem == "route":
+        monkeypatch.setattr(registry, "ENTRIES", (replace(entry, json_path="/metrics"),))
+    else:
+        monkeypatch.setattr(registry, "ENTRIES", (replace(entry, factory=broken_factory),))
+    with pytest.raises(RuntimeError, match="服务初始化失败") as failure:
+        runpy.run_module("app.main")
+    [row] = service_logs("service.start_failed")
+    assert row["error_code"] == code
+    assert hint in str(failure.value)
+    assert "private-" not in caplog.text + "".join(traceback.format_exception(failure.value))
+
+
 def test_standalone_factory_scrubs_child_diagnostics(monkeypatch):
     output = StringIO()
     monkeypatch.setattr(agent_logger, "handlers", [logging.StreamHandler(output)])
@@ -47,6 +105,34 @@ def test_standalone_factory_scrubs_child_diagnostics(monkeypatch):
     logging.getLogger("agno.child").error("private-model\n%s", "private-argument")
     assert "private-" not in output.getvalue()
     assert json.loads(output.getvalue())["event"] == "sdk.diagnostic"
+
+
+@pytest.mark.parametrize("request_id", [None, "mapping-01"])
+async def test_unhandled_mapping_failure_is_correlated(
+    settings, monkeypatch, service_logs, caplog, request_id
+):
+    class BrokenInput(TextRequest):
+        def to_agent_input(self) -> str:
+            raise ValueError("private-mapping")
+
+    monkeypatch.setattr(registry, "ENTRIES", (replace(probe_spec(), request=BrokenInput),))
+    transport = httpx.ASGITransport(app=create_app(settings), raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        headers = {"X-Correlation-ID": request_id} if request_id else {}
+        reply = await client.post("/api/probe", json={"text": "private-input"}, headers=headers)
+    assert reply.status_code == 500
+    [failed] = service_logs("http.request.failed")
+    assert reply.headers["x-correlation-id"] == failed["correlation_id"]
+    if request_id:
+        assert failed["correlation_id"] == request_id
+    assert (failed["status"], failed["route"], failed["error_type"]) == (
+        500,
+        "/api/probe",
+        "ValueError",
+    )
+    assert reply.json()["detail"]["code"] == "internal_error"
+    assert "private-" not in caplog.text + reply.text
+    assert not service_logs("run.started")
 
 
 async def test_transport_failure_after_headers_does_not_log_success(settings, service_logs, caplog):

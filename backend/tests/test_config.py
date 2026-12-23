@@ -21,6 +21,20 @@ def test_default_config_is_relative_to_code(tmp_path, monkeypatch, config_root):
     assert settings.trace_file == config_root.parent / "logs/traces/dev.db"
 
 
+def test_observability_defaults_must_come_from_shared_config(tmp_path):
+    copytree(APP_DIR / "resources", tmp_path / "resources")
+    shared = tmp_path / "resources/application.yml"
+    keys = {"log_health_checks", "trace_enabled", "trace_sample_rate"}
+    content = shared.read_text(encoding="utf-8").splitlines()
+    shared.write_text(
+        "\n".join(line for line in content if line.partition(":")[0] not in keys),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValidationError) as failure:
+        load_settings(tmp_path, {})
+    assert {error["loc"][0] for error in failure.value.errors()} == keys
+
+
 def test_tracing_is_opt_in_and_profile_scoped(tmp_path):
     root = tmp_path / "app"
     copytree(APP_DIR / "resources", root / "resources")

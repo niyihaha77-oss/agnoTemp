@@ -1,7 +1,7 @@
 from agno.models.azure import AzureOpenAI
 from pydantic import BaseModel
 
-from app.harness.execution import ObservedModel
+from .observed import ObservedModel
 
 # Azure 严格结构化输出不接受这些校验关键字，返回值仍按原始 Pydantic 模型校验。
 _LOCAL_CONSTRAINTS = frozenset(

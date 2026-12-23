@@ -7,8 +7,8 @@ from pydantic import BaseModel
 
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
-from app.harness.execution import RunStats, observe_run
-from app.harness.outputs import RunError, public_output, require_completed
+from app.harness.execution import RunError, RunStats, observe_run
+from app.harness.outputs import public_output, require_completed, validated_object
 
 
 def _failed(steps) -> bool:
@@ -51,10 +51,9 @@ class ValidatedWorkflow(Workflow):
     def _checked(self, result):
         if _failed(result.step_results):
             raise RunError(self.id, "WORKFLOW_STEP_FAILED")
-        if isinstance(result.content, str):
-            result.content = self.output_schema.model_validate_json(result.content)
-        else:
-            result.content = self.output_schema.model_validate(result.content)
+        result.content = validated_object(
+            self, result.content, from_json=isinstance(result.content, str)
+        )
         return public_output(result)
 
     async def _result(self, *args, **kwargs):

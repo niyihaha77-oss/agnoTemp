@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from app.agents.factory import AgentSpec
 from app.agents.runner import ValidatedAgent, ValidatedStreamAgent
-from app.core.config import Settings
+from app.core.config import Settings, StartupError
 from app.core.contracts import (
     CatalogItem,
     EntryKind,
@@ -69,7 +69,9 @@ def _assemble(spec: Definition, settings: Settings) -> Entry:
     component = spec.factory(context)
     stream = spec.factory(context, streaming=True)
     if stream.id != component.id or stream.output_schema is not component.output_schema:
-        raise ValueError(f"{component.id} 的普通与流式入口必须使用相同的 ID 和输出类型")
+        raise StartupError(
+            "ENTRY_OUTPUT_INVALID", f"{component.id} 的普通与流式入口必须使用相同的 ID 和输出类型"
+        )
     if not (
         isinstance(component, normal_type)
         and component.parse_response
@@ -88,6 +90,20 @@ def _assemble(spec: Definition, settings: Settings) -> Entry:
     )
 
 
+def _object_output(schema: type[BaseModel]) -> bool:
+    # 递归模型的根节点可能引用对象，也可能引用数组。只解析根引用，不展开递归字段。
+    document = schema.model_json_schema(mode="serialization")
+    root = document
+    seen = set()
+    while "$ref" in root:
+        ref = root["$ref"]
+        if not ref.startswith("#/$defs/") or ref in seen:
+            return False
+        seen.add(ref)
+        root = document.get("$defs", {}).get(ref.removeprefix("#/$defs/"), {})
+    return root.get("type") == "object"
+
+
 def build_registry(settings: Settings) -> list[Entry]:
     result = []
     ids = set()
@@ -97,7 +113,7 @@ def build_registry(settings: Settings) -> list[Entry]:
         component = entry.component
         validate_agent_id(component.id)
         if component.id in ids:
-            raise ValueError(f"重复的入口 ID · {component.id}")
+            raise StartupError("ENTRY_DUPLICATE_ID", f"重复的入口 ID · {component.id}")
         ids.add(component.id)
         request = spec.request
         if not isinstance(request, type) or not issubclass(request, TextRequest):
@@ -106,20 +122,22 @@ def build_registry(settings: Settings) -> list[Entry]:
             request.model_fields.keys() - TextRequest.model_fields.keys()
             and request.to_agent_input is TextRequest.to_agent_input
         ):
-            raise ValueError(f"{component.id} 新增请求字段后请实现 to_agent_input() 映射")
+            raise StartupError(
+                "ENTRY_INPUT_MAPPING_MISSING",
+                f"{component.id} 新增请求字段后请实现 to_agent_input() 映射",
+            )
         schema = component.output_schema
         if not isinstance(schema, type) or not issubclass(schema, BaseModel):
-            raise ValueError(f"{component.id} 需要 Pydantic 输出类型")
-        output = schema.model_json_schema(mode="serialization")
-        if output.get("type") != "object" and "$ref" not in output:
-            raise ValueError(f"{component.id} 的输出必须是 JSON 对象")
+            raise StartupError("ENTRY_OUTPUT_INVALID", f"{component.id} 需要 Pydantic 输出类型")
+        if not _object_output(schema):
+            raise StartupError("ENTRY_OUTPUT_INVALID", f"{component.id} 的输出必须是 JSON 对象")
         paths = [entry.json_path, entry.stream_path]
         if entry.agui_prefix is not None:
             paths.append(f"{entry.agui_prefix}/status")
         for route in paths:
             validate_agent_route(route)
             if route in routes:
-                raise ValueError(f"重复的入口路由 · {route}")
+                raise StartupError("ENTRY_ROUTE_CONFLICT", f"重复的入口路由 · {route}")
             routes.add(route)
         result.append(entry)
     return result

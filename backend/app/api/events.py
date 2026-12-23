@@ -6,7 +6,7 @@ from agno.run.workflow import WorkflowRunEvent
 from fastapi.responses import StreamingResponse
 
 from app.core.contracts import TextRequest
-from app.harness.outputs import RunError
+from app.harness.execution import RunError
 from app.workflows import ValidatedWorkflow
 
 

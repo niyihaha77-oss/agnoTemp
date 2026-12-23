@@ -8,7 +8,7 @@ from agno.models.base import Model
 from agno.tools.function import Function
 from pydantic import BaseModel
 
-from app.core.config import APP_DIR
+from app.core.config import APP_DIR, StartupError
 from app.core.contracts import TextRequest, validate_agent_id
 from app.core.observability import configure_agno_logging
 from app.models import LocalModel
@@ -44,9 +44,12 @@ def build_structured_agent(
     configure_agno_logging()
     validate_agent_id(agent_id)
     if instructions is None:
-        instructions = (APP_DIR / "agents" / agent_id / "prompt.md").read_text(encoding="utf-8")
+        try:
+            instructions = (APP_DIR / "agents" / agent_id / "prompt.md").read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            raise StartupError("ENTRY_PROMPT_INVALID", f"{agent_id} 的提示词无法读取") from exc
     if not instructions.strip():
-        raise ValueError(f"{agent_id} 的提示词不能为空")
+        raise StartupError("ENTRY_PROMPT_INVALID", f"{agent_id} 的提示词不能为空")
     agent_class = ValidatedStreamAgent if streaming else ValidatedAgent
     return agent_class(
         id=agent_id,

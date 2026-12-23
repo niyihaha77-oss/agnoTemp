@@ -1,6 +1,5 @@
 """平台 JSON Lines 日志。请求只保留路由模板和可公开的运行元数据。"""
 
-import asyncio
 import json
 import logging
 import re
@@ -8,20 +7,13 @@ import tomllib
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from hmac import compare_digest
-from time import perf_counter
 from typing import TextIO
-from uuid import uuid4
 
 from agno.utils.log import agent_logger, team_logger, workflow_logger
 from openinference.instrumentation.agno import AgnoInstrumentor
 from opentelemetry.trace import Span, Tracer, get_current_span
-from starlette.datastructures import Headers, MutableHeaders
-from starlette.requests import ClientDisconnect
-from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .config import APP_DIR, Settings
+from .config import APP_DIR
 
 logger = logging.getLogger("agent_service")
 CORRELATION_ID = re.compile(r"[a-zA-Z0-9._-]{1,64}")
@@ -143,107 +135,3 @@ def _serialize(event: str, level: int, *, event_span: Span | None = None, **fiel
 def log_event(event: str, *, level: int = logging.INFO, **fields) -> None:
     if logger.isEnabledFor(level):
         logger.log(level, _serialize(event, level, **fields))
-
-
-class RequestMiddleware:
-    """在最外层同时保护 AgentOS、AG-UI 与业务路由，逐条转发 SSE。"""
-
-    def __init__(self, app: ASGIApp, settings: Settings, protocols: dict[str, str]):
-        self.app = app
-        self.key = settings.api_key
-        self.environment = settings.profile
-        self.provider = settings.model_provider
-        self.log_health_checks = settings.log_health_checks
-        self.protocols = protocols
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] not in {"http", "websocket"}:
-            await self.app(scope, receive, send)
-            return
-        headers = Headers(scope=scope)
-        path = scope["path"]
-        received = headers.get("x-correlation-id", "")
-        request_id = received if CORRELATION_ID.fullmatch(received) else uuid4().hex
-        token = request_context.set(
-            RequestContext(
-                request_id,
-                self.environment,
-                self.provider,
-                self.protocols.get(path, "native"),
-                getattr(scope["app"].state, "run_tracer", None) if "app" in scope else None,
-            )
-        )
-        started = perf_counter()
-        status = None
-        failure = None
-
-        async def send_with_id(message: Message) -> None:
-            nonlocal status
-            if message["type"] == "http.response.start":
-                status = message["status"]
-                MutableHeaders(scope=message)["x-correlation-id"] = request_id
-            elif message["type"] == "websocket.accept":
-                status = 101
-            await send(message)
-
-        try:
-            if (
-                self.key
-                and path not in {"/health", "/api/health", "/home"}
-                and not path.startswith("/home/")
-            ):
-                auth = headers.get("authorization", "")
-                if not compare_digest(
-                    auth.encode(), f"Bearer {self.key.get_secret_value()}".encode()
-                ):
-                    if scope["type"] == "websocket":
-                        status = 403
-                        await send({"type": "websocket.close", "code": 1008})
-                    else:
-                        error = JSONResponse(
-                            {"detail": "需要有效的服务访问令牌"},
-                            status_code=401,
-                            headers={"WWW-Authenticate": "Bearer"},
-                        )
-                        await error(scope, receive, send_with_id)
-                    return
-            await self.app(scope, receive, send_with_id)
-        except (asyncio.CancelledError, Exception) as exc:
-            failure = exc
-            raise
-        finally:
-            try:
-                self._log_request(scope, status, started, failure)
-            finally:
-                request_context.reset(token)
-
-    def _log_request(
-        self, scope: Scope, status: int | None, started: float, failure: BaseException | None
-    ) -> None:
-        event, level = "http.request.completed", logging.INFO
-        reason = {}
-        if isinstance(failure, (asyncio.CancelledError, ClientDisconnect)):
-            event = "http.request.cancelled"
-        elif failure is not None:
-            event, level = "http.request.failed", logging.ERROR
-            reason["error_type"] = type(failure).__name__
-        elif status in {401, 403}:
-            event, level = "auth.denied", logging.WARNING
-            reason["error_code"] = "AUTH_FAILED"
-        elif status is None or status >= 500:
-            event, level = "http.request.failed", logging.ERROR
-        elif status >= 400:
-            event, level = "http.request.rejected", logging.WARNING
-            if status == 422:
-                reason["error_code"] = "INPUT_VALIDATION_FAILED"
-        elif scope["path"] in {"/health", "/api/health"} and not self.log_health_checks:
-            level = logging.DEBUG
-        log_event(
-            event,
-            level=level,
-            method=scope.get("method", "WS"),
-            route=getattr(scope.get("route"), "path", "unmatched"),
-            status=status,
-            duration_ms=round((perf_counter() - started) * 1000, 1),
-            **reason,
-        )

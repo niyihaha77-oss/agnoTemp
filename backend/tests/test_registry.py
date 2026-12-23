@@ -6,7 +6,7 @@ import httpx
 import pytest
 from agno.agent import Agent
 from probe import probe_spec
-from pydantic import RootModel
+from pydantic import BaseModel, RootModel
 from tests.integration.smoke import SAMPLES
 
 from app import registry
@@ -119,6 +119,28 @@ def test_rejects_non_object_output_at_registration(settings, monkeypatch, regist
         create_app(settings)
 
 
+def test_registration_resolves_recursive_output_schemas(settings, monkeypatch, registration):
+    class Branch(BaseModel):
+        child: "Branch | None" = None
+
+    class NestedList(RootModel[list["NestedList"]]):
+        pass
+
+    _, spec = registration
+
+    def build(model, *, streaming=False):
+        component = spec.factory(model, streaming=streaming)
+        component.output_schema = schema
+        return component
+
+    monkeypatch.setattr(registry, "ENTRIES", (replace(spec, factory=build),))
+    schema = Branch
+    assert registry.build_registry(settings)[0].component.output_schema is Branch
+    schema = NestedList
+    with pytest.raises(ValueError, match="probe.*JSON 对象"):
+        registry.build_registry(settings)
+
+
 def test_registration_rejects_unmapped_fields(settings, monkeypatch, registration):
     class UnmappedRequest(TextRequest):
         part: str
@@ -155,6 +177,11 @@ def test_ambiguous_registrations_fail_at_startup(
         {"json_path": "/home/review"},
         {"json_path": "/health"},
         {"json_path": "/api/v1/catalog"},
+        {"json_path": "/metrics"},
+        {"json_path": "/metrics/refresh"},
+        {"json_path": "/traces"},
+        {"json_path": "/trace_session_stats"},
+        {"agui_prefix": "/traces/custom"},
         {"json_path": "/agents/other/runs"},
         {"json_path": "/workflows"},
         {"json_path": "/openapi.json"},
@@ -182,6 +209,11 @@ def test_custom_routes_allow_distinct_prefixes(settings, monkeypatch, registrati
     paths = create_app(settings).openapi()["paths"]
     assert "post" in paths["/homework/review"]
     assert "post" in paths["/business/v1.1/agui"]
+    custom = replace(spec, json_path="/metrics-v2", agui_prefix="/traces_view")
+    monkeypatch.setattr(registry, "ENTRIES", (custom,))
+    paths = create_app(settings).openapi()["paths"]
+    assert "post" in paths["/metrics-v2"]
+    assert "post" in paths["/traces_view/agui"]
 
 
 def test_inconsistent_stream_id_is_rejected(settings, monkeypatch, registration):

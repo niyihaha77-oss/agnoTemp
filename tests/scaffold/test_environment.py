@@ -1,4 +1,4 @@
-"""模拟工具版本，并在 Compose 可用时只读解析编排，不连接 Docker 引擎。"""
+"""核对工具版本、镜像运行依赖和 Compose 配置，不连接 Docker 引擎。"""
 
 import io
 import json
@@ -15,6 +15,31 @@ from backend.app.core.profile import select_profile
 
 
 class EnvironmentTest(unittest.TestCase):
+    def test_runtime_requirements_match_uv_lock(self):
+        backend = Path(__file__).resolve().parents[2] / "backend"
+        exported = subprocess.check_output(
+            [
+                "uv",
+                "export",
+                "--locked",
+                "--no-dev",
+                "--no-emit-project",
+                "--no-hashes",
+                "--no-annotate",
+                "--no-header",
+            ],
+            cwd=backend,
+            encoding="utf-8",
+            timeout=30,
+        )
+        installed = (backend / "requirements.txt").read_text(encoding="utf-8")
+        rows = [line for line in installed.splitlines() if line and not line.startswith("#")]
+        self.assertEqual(
+            rows,
+            exported.splitlines(),
+            "Docker 运行依赖与 uv.lock 不一致，请按 backend/AGENTS.md 重新导出 requirements.txt",
+        )
+
     def run_checks(self, *args, python="3.13.4", missing="", environ=None, **overrides):
         from scripts import check_env
 

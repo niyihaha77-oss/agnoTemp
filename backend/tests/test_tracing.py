@@ -5,6 +5,7 @@ import json
 import logging
 from contextlib import asynccontextmanager, closing
 from dataclasses import replace
+from datetime import timedelta, timezone
 from hashlib import sha256
 from shutil import copytree
 
@@ -255,6 +256,43 @@ async def test_concurrent_json_and_failed_stream_are_separate(options, monkeypat
     assert sha256(settings.trace_file.read_bytes()).digest() == digest
 
 
+async def test_report_filters_roots_before_limit(options, monkeypatch, service_logs, capsys):
+    settings = options()
+    path = settings.trace_file
+    async with client_for(settings, monkeypatch) as client:
+        response = await client.post("/api/probe", json={"text": "private-text"})
+        assert response.status_code == 200
+        response = await client.post(
+            "/agents/probe/runs", data={"message": "private-input", "stream": "false"}
+        )
+        assert response.status_code == 200
+    [first, last] = service_logs("run.finished")
+    with closing(SqliteDb(db_file=str(path))) as db:
+        start, stop = [
+            span.end_time.astimezone(timezone(timedelta(hours=8))).isoformat()
+            for row in (first, last)
+            for span in db.get_spans(trace_id=row["trace_id"])
+            if not span.parent_span_id
+        ]
+    monkeypatch.setattr(trace_report, "APP_DIR", path.parents[2] / "app")
+    capsys.readouterr()
+
+    def summary(*args):
+        trace_report.main(["--profile", "dev", *args])
+        report = capsys.readouterr().out
+        assert "private-" not in report
+        return json.loads(report)
+
+    digest = sha256(path.read_bytes()).digest()
+    groups = summary("--by-protocol")["entries"]
+    assert [(g["protocol"], g["runs"]) for g in groups] == [("json", 1), ("native", 1)]
+    assert summary("--limit", "1", "--protocol", "json")["entries"] == groups[:1]
+    assert summary("--since", start, "--until", stop, "--by-protocol")["entries"] == groups[:1]
+    assert summary("--since", stop, "--protocol", "json")["runs"] == 0
+    assert summary("--until", start)["runs"] == 0
+    assert sha256(path.read_bytes()).digest() == digest
+
+
 def test_report_cli_is_read_only_without_traces(options, monkeypatch, capsys):
     path = options().trace_file
     monkeypatch.setattr(trace_report, "APP_DIR", path.parents[2] / "app")
@@ -266,6 +304,12 @@ def test_report_cli_is_read_only_without_traces(options, monkeypatch, capsys):
         ["--limit", "1001"],
         ["--trace-id", "not-a-trace"],
         ["--correlation-id", "a b"],
+        ["--protocol", "unknown"],
+        ["--since", "2026-01-01T10:00:00"],
+        ["--until", "not-a-date"],
+        ["--since", "2026-01-01T08:00:00+08:00", "--until", "2026-01-01T00:00:00Z"],
+        ["--correlation-id", "req-1", "--by-protocol"],
+        ["--trace-id", "a" * 32, "--protocol", "agui"],
         ["--profile", "../local"],
     ):
         with pytest.raises(SystemExit) as exc:

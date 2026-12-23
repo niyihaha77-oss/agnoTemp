@@ -20,9 +20,7 @@ FROM python:3.13-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    AGNO_TELEMETRY=false \
-    AGENT_HOST=127.0.0.1 \
-    AGENT_PORT=7777
+    AGNO_TELEMETRY=false
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nginx \

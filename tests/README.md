@@ -48,15 +48,17 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
-uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env
+uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
+uv run --directory backend --locked pytest -q tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 npm --prefix frontend ci --no-audit --no-fund
-npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts
+npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
-前三条命令只需 Python 标准库。若本机的 `python` 不是 3.13，可在这三条命令前加 `uv run --python 3.13`。本地 `git hook run pre-commit` 仅检查暂存区。
+若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run --python 3.13`。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
 
-后端和手册回归使用锁定依赖。前端在原脚手架验证请求 ID、运行诊断、事件合并和失败脱敏。`npm ci` 会重新安装前端依赖。手册回归在临时源码副本中提取示例，执行后端接口测试、前端类型检查、契约测试和构建。首次运行需下载依赖。测试使用 `local` 模型，不复制本机私有配置，不执行手册中的 shell 代码。
+后端和前端分别检查当前项目的公开入口与验收样例。`npm ci` 会重新安装前端依赖。手册回归在临时源码副本中重建示例，先验证后端接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。已有业务扩展保留在原项目中。首次运行需下载依赖。测试使用 `local` 模型，不复制本机私有配置，不执行手册中的 shell 代码。
 
 ### 本机平台验收
 

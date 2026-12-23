@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from app.agents import factory
 from app.agents.factory import build_structured_agent
 from app.agents.runner import ValidatedStreamAgent
+from app.core.config import StartupError
 from app.core.contracts import validate_agent_id
 from app.models import build_model
 
@@ -58,6 +59,15 @@ def test_agent_ids_match_source_packages_and_portable_filenames():
     ):
         with pytest.raises(ValueError, match="Agent ID"):
             validate_agent_id(agent_id)
+
+
+def test_missing_prompt_has_a_specific_startup_code(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory, "APP_DIR", tmp_path)
+    with pytest.raises(StartupError) as error:
+        build_structured_agent(
+            ProbeModel(), agent_id="probe", name="协议探针", output_schema=ProbeResult
+        )
+    assert error.value.code == "ENTRY_PROMPT_INVALID"
 
 
 def test_factory_rejects_non_id_before_loading_a_prompt():

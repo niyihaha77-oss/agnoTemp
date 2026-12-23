@@ -13,9 +13,12 @@ it('新增业务包按 ID 获得 JSON 和流式地址', () => {
 it('自定义地址使用同源接口路径，避开调试台和健康检查', () => {
   const endpoints = { json: '/homework/review', stream: '/business/v1.1/agui' }
   expect(probe('probe', endpoints).endpoints).toEqual(endpoints)
+  const similar = { json: '/metrics-v2', stream: '/traces_view/agui' }
+  expect(probe('probe', similar).endpoints).toEqual(similar)
   for (const path of [
     '', 'relative', '//other.example', 'https://other.example/review', '/\\other.example',
     '/home', '/home/review', '/health', '/api/health', '/api/../home', '/api/%2e%2e/home',
+    '/metrics', '/metrics/refresh', '/traces', '/traces/custom', '/trace_session_stats',
     '/teams/alpha/runs', '/agents', '/workflows', '/api/v1/catalog', '/docs', '/api//review', '/api/review/', '/api/review?source=app', '/api/review#preview',
   ]) {
     for (const mode of ['json', 'stream'] as const) {

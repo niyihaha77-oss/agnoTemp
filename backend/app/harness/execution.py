@@ -2,17 +2,15 @@
 
 import asyncio
 import logging
-from collections import defaultdict, deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from time import perf_counter, time_ns
+from time import perf_counter
 from uuid import uuid4
 
 import httpx
 from agno.exceptions import ModelAuthenticationError, ModelProviderError
 from agno.metrics import RunMetrics
-from agno.models.response import ModelResponse, ModelResponseEvent
 from agno.team import Team
 from agno.workflow import Workflow
 from openai import APITimeoutError
@@ -25,7 +23,7 @@ from app.core.tracing import finish_span, record_detail, start_run
 from .deadline import active_deadline
 
 
-def _ms(seconds: float | None) -> float | None:
+def milliseconds(seconds: float | None) -> float | None:
     return round(seconds * 1000, 2) if seconds is not None else None
 
 
@@ -43,12 +41,12 @@ class RunStats:
 
     @contextmanager
     def capture(self):
-        token = _active.set(self)
+        token = active_run.set(self)
         try:
             with suppress_tracing():
                 yield
         finally:
-            _active.reset(token)
+            active_run.reset(token)
 
     async def result(self, invoke, *args, **kwargs):
         with self.capture():
@@ -82,7 +80,7 @@ class RunStats:
         metrics = getattr(response, "metrics", None)
         key = getattr(response, "run_id", None) or getattr(response, "step_run_id", None)
         if key == self.identity["run_id"] and isinstance(metrics, RunMetrics):
-            self.ttft_ms = _ms(metrics.time_to_first_token)
+            self.ttft_ms = milliseconds(metrics.time_to_first_token)
         if (
             key
             and isinstance(metrics, RunMetrics)
@@ -101,7 +99,7 @@ class RunStats:
                 self.identity,
                 tool_name=name,
                 outcome=outcome,
-                duration_ms=_ms(perf_counter() - started),
+                duration_ms=milliseconds(perf_counter() - started),
             ),
         )
 
@@ -114,7 +112,7 @@ class RunStats:
                 self.identity,
                 step_name=name,
                 outcome="success" if success else "error",
-                duration_ms=_ms(duration),
+                duration_ms=milliseconds(duration),
             ),
         )
 
@@ -132,7 +130,7 @@ class RunStats:
         return totals
 
 
-_active = ContextVar[RunStats | None]("active_run", default=None)
+active_run = ContextVar[RunStats | None]("active_run", default=None)
 
 
 class RunError(Exception):
@@ -146,7 +144,7 @@ class RunError(Exception):
         super().__init__(self.message)
 
 
-def _error_code(exc: Exception) -> str:
+def error_code(exc: Exception) -> str:
     if isinstance(exc, RunError):
         return exc.code
     if isinstance(exc, ValidationError):
@@ -168,121 +166,8 @@ def _error_code(exc: Exception) -> str:
 
 
 @contextmanager
-def _observe_model(model, kwargs):
-    # Agno 会把异常转成只含失败状态和原文的结果。在转换前只保留错误类别。
-    stats = _active.get()
-    response = kwargs.get("run_response")
-    if stats is None or response is None:
-        yield
-        return
-    messages = kwargs.get("messages", ())
-    offset = len(messages)
-    component = getattr(response, "agent_id", None) or getattr(response, "team_id", None)
-    identity = dict(stats.identity, component_id=component, model_id=model.id)
-    started = perf_counter()
-    failure = None
-    outcome = "error"
-    try:
-        yield
-    except (asyncio.CancelledError, GeneratorExit):
-        failure = "RUN_CANCELLED"
-        outcome = "cancelled"
-        raise
-    except Exception as exc:
-        failure = stats.errors[response.run_id] = _error_code(exc)
-        raise
-    finally:
-        stats.collect(response)
-        # Agno 将每轮模型调用的指标放在本轮新增的助手消息上。只读指标，不复制正文。
-        for message in messages[offset:]:
-            if message.role != model.assistant_message_role or message.from_history:
-                continue
-            stats.model_calls += 1
-            metrics = message.metrics
-            end = metrics.timer.end_time if metrics and metrics.timer else None
-            metered = metrics and (metrics.input_tokens or metrics.output_tokens)
-            record_detail(
-                "model.finished",
-                dict(
-                    identity,
-                    outcome="success",
-                    duration_ms=_ms(metrics.duration) if metrics else None,
-                    ttft_ms=_ms(metrics.time_to_first_token) if metrics else None,
-                    input_tokens=metrics.input_tokens if metered else None,
-                    output_tokens=metrics.output_tokens if metered else None,
-                ),
-                end=time_ns() - int((perf_counter() - end) * 1e9) if end else None,
-            )
-        # 最后一条仍是本轮助手消息时，模型已返回，执行工具中断不能多算一轮。
-        completed = len(messages) > offset and messages[-1].role == model.assistant_message_role
-        if failure and not completed:
-            stats.model_calls += 1
-            record_detail(
-                "model.finished",
-                dict(
-                    identity,
-                    # 多轮失败时 Agno 缺少最后一轮计时，不能算上前几轮和工具耗时。
-                    duration_ms=_ms(perf_counter() - started) if len(messages) == offset else None,
-                    outcome=outcome,
-                    error_code=failure,
-                ),
-            )
-
-
-class ObservedModel:
-    """沿用 Agno 的异步执行、重试和工具循环。"""
-
-    async def aresponse(self, *args, **kwargs):
-        with _observe_model(self, kwargs):
-            return await super().aresponse(*args, **kwargs)
-
-    async def aresponse_stream(self, *args, **kwargs):
-        messages = kwargs.get("messages")
-        with _observe_model(self, kwargs):
-            async for event in super().aresponse_stream(*args, **kwargs):
-                # Agno 合并流片段时保留新计时器，但部分供应商只停止了合并前的计时器。
-                if (
-                    messages
-                    and isinstance(event, ModelResponse)
-                    and event.event == ModelResponseEvent.model_request_completed
-                ):
-                    metrics = messages[-1].metrics
-                    if metrics and metrics.duration is None:
-                        metrics.stop_timer()
-                yield event
-
-    async def arun_function_calls(self, *args, **kwargs):
-        # 生成器工具返回后还要迭代，Agno 在迭代结束时才报告真实结果。
-        stats = _active.get()
-        pending = defaultdict(deque)
-        outcome = "error"
-        try:
-            async for event in super().arun_function_calls(*args, **kwargs):
-                if stats and isinstance(event, ModelResponse):
-                    for tool in event.tool_executions or ():
-                        key = (tool.tool_call_id, tool.tool_name)
-                        if event.event == ModelResponseEvent.tool_call_started:
-                            stats.tool_calls += 1
-                            pending[key].append(perf_counter())
-                        elif event.event == ModelResponseEvent.tool_call_completed and pending[key]:
-                            stats.tool(
-                                tool.tool_name,
-                                "error" if tool.tool_call_error else "success",
-                                pending[key].popleft(),
-                            )
-                yield event
-        except (asyncio.CancelledError, GeneratorExit):
-            outcome = "cancelled"
-            raise
-        finally:
-            for (_, name), timers in pending.items():
-                for started in timers:
-                    stats.tool(name, outcome, started)
-
-
-@contextmanager
 def observe_run(component, kwargs):
-    if parent := _active.get():
+    if parent := active_run.get():
         yield parent
         return
 
@@ -314,7 +199,7 @@ def observe_run(component, kwargs):
         outcome = "cancelled"
         raise
     except Exception as exc:
-        fields["error_code"] = _error_code(exc)
+        fields["error_code"] = error_code(exc)
         if fields["error_code"] == "RUN_FAILED":
             fields["error_code"] = stats.errors.get(run_id, "RUN_FAILED")
         fields["error_type"] = type(exc).__name__

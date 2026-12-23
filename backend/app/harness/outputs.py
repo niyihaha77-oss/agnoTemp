@@ -34,6 +34,19 @@ def require_completed(component_id: str, status: RunStatus) -> None:
         raise RunError(component_id)
 
 
+def validated_object(component, content, *, from_json=False):
+    schema = component.output_schema
+    result = schema.model_validate_json(content) if from_json else schema.model_validate(content)
+    # 自定义序列化器的实际返回类型可能与声明的 JSON Schema 不同。
+    try:
+        serialized = result.model_dump(mode="json", by_alias=True)
+    except ValueError:
+        raise RunError(component.id, "OUTPUT_VALIDATION_FAILED") from None
+    if not isinstance(serialized, dict):
+        raise RunError(component.id, "OUTPUT_VALIDATION_FAILED")
+    return result
+
+
 def _check_event(component, event, completed) -> None:
     family = component.event_family
     if event.event == family.run_cancelled:
@@ -54,7 +67,7 @@ class StructuredRun:
     def _checked_output(self, result):
         require_completed(self.id, result.status)
         # 解析失败时 Agno 有可能仍返回 COMPLETED 和原始字符串。
-        result.content = self.output_schema.model_validate(result.content)
+        result.content = validated_object(self, result.content)
         return public_output(result)
 
     async def _checked_run(self, *args, **kwargs):
@@ -87,7 +100,7 @@ class StructuredRun:
                     ):
                         continue
                     if event.event in (family.run_content, family.run_completed):
-                        event.content = self.output_schema.model_validate(event.content)
+                        event.content = validated_object(self, event.content)
                     if event.event == family.run_completed:
                         completed = event
                         continue
@@ -123,7 +136,7 @@ class StructuredStream:
                 async for event in run.events(super(StructuredStream, component).arun, **kwargs):
                     _check_event(self, event, completed)
                     if event.event == family.run_completed:
-                        self.output_schema.model_validate_json(event.content)
+                        validated_object(self, event.content, from_json=True)
                         completed = event
                     elif event.event in (family.run_started, family.run_content):
                         yield public_output(event)

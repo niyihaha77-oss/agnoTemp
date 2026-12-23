@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .config import APP_DIR
+from .config import APP_DIR, StartupError
 
 _RULES = json.loads((APP_DIR / "resources/agent_id.json").read_text(encoding="utf-8"))
 
@@ -36,14 +36,22 @@ class TextRequest(BaseModel):
 
 def validate_agent_id(agent_id: str | None) -> None:
     if not isinstance(agent_id, str) or not re.fullmatch(_RULES["pattern"], agent_id):
-        raise ValueError(f"无效的 Agent ID · {agent_id!r}，请使用小写蛇形命名，如 data_review")
+        raise StartupError(
+            "ENTRY_ID_INVALID",
+            f"无效的 Agent ID · {agent_id!r}，请使用小写蛇形命名，如 data_review",
+        )
     if agent_id in _RULES["reservedNames"] or any(
         part in _RULES["reservedParts"] for part in agent_id.split("_")
     ):
-        raise ValueError(f"无效的 Agent ID · {agent_id} 使用了保留名称或测试标记")
+        raise StartupError(
+            "ENTRY_ID_INVALID", f"无效的 Agent ID · {agent_id} 使用了保留名称或测试标记"
+        )
 
 
 def validate_agent_route(path: str) -> None:
     # 两端只注册同源固定路径。页面目录和公开健康检查不接收业务请求。
     if not isinstance(path, str) or not re.fullmatch(_RULES["routePattern"], path):
-        raise ValueError("无效的 Agent 路由，请使用独立的同源绝对路径，如 /api/data_review")
+        raise StartupError(
+            "ENTRY_ROUTE_CONFLICT",
+            "无效的 Agent 路由，请使用独立的同源绝对路径，如 /api/data_review",
+        )

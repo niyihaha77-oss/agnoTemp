@@ -5,29 +5,48 @@ import sys
 
 import uvicorn
 
-from app.application import create_app
-from app.core.config import load_settings
+from app.core.config import StartupError, load_settings
 from app.core.observability import configure_agno_logging, log_event
+
+_HINTS = {
+    "INITIALIZATION_FAILED": "检查环境名称、配置文件和必填项",
+    "APP_IMPORT_FAILED": "检查入口模块的导入路径、依赖和语法",
+    "ENTRY_SETUP_FAILED": "检查公开入口工厂和组件装配",
+    "ENTRY_ID_INVALID": "检查入口 ID 的命名格式与保留字",
+    "ENTRY_DUPLICATE_ID": "检查公开入口是否使用了相同 ID",
+    "ENTRY_ROUTE_CONFLICT": "检查接口路径是否重复或使用了平台保留路由",
+    "ENTRY_INPUT_MAPPING_MISSING": "新增请求字段后请实现 to_agent_input()",
+    "ENTRY_OUTPUT_INVALID": "检查普通与流式入口的 ID 和输出模型是否一致，输出必须序列化为 JSON 对象",
+    "ENTRY_PROMPT_INVALID": "检查入口的 prompt.md 是否存在、非空且为 UTF-8",
+}
 
 logging.basicConfig(format="%(message)s", stream=sys.stdout)
 settings = None
+stage = "INITIALIZATION_FAILED"
 try:
     settings = load_settings()
     logging.getLogger().setLevel(settings.log_level)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     configure_agno_logging(stream=sys.stdout, level=settings.log_level)
+    stage = "APP_IMPORT_FAILED"
+    from app.application import create_app
+
+    stage = "ENTRY_SETUP_FAILED"
     app = create_app(settings)
 except Exception as exc:
+    code = stage
+    if isinstance(exc, StartupError) and isinstance(exc.code, str) and exc.code in _HINTS:
+        code = exc.code
     log_event(
         "service.start_failed",
         level=logging.ERROR,
         environment=settings.profile if settings else "unknown",
-        error_code="INITIALIZATION_FAILED",
+        error_code=code,
         error_type=type(exc).__name__,
     )
     # 解析器和业务工厂抛出的异常可能包含整行配置，不能交给启动器打印。
-    raise RuntimeError("服务初始化失败，请检查环境、配置文件和公开入口") from None
+    raise RuntimeError(f"服务初始化失败 [{code}]，{_HINTS[code]}") from None
 
 if __name__ == "__main__":
     uvicorn.run(

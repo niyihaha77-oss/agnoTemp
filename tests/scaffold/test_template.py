@@ -115,10 +115,12 @@ LOCAL_ONLY = (
 )
 
 
-def copy_template(tmp: str) -> Path:
+def copy_template(tmp: str, *, source_root: Path = ROOT, exclude=()) -> Path:
     root = Path(tmp).resolve()
-    for source in sources(ROOT):
-        copy = root / source.relative_to(ROOT)
+    for source in sources(source_root):
+        copy = root / source.relative_to(source_root)
+        if copy.relative_to(root).as_posix() in exclude:
+            continue
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(source, copy)
     return root
@@ -475,6 +477,7 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/agents/factory.py",
                 "backend/app/registry.py",
                 "backend/app/teams/__init__.py",
+                "backend/app/teams/factory.py",
                 "backend/app/workflows/runner.py",
                 "backend/app/harness/outputs.py",
                 "backend/app/harness/deadline.py",
@@ -482,12 +485,16 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/skills/__init__.py",
                 "backend/app/core/profile.py",
                 "backend/app/core/observability.py",
+                "backend/app/core/tracing.py",
+                "backend/app/core/trace_report.py",
                 "backend/app/harness/execution.py",
                 "backend/app/models/factory.py",
+                "backend/app/models/observed.py",
                 "backend/app/models/azure.py",
                 "backend/app/models/local.py",
                 "backend/app/resources/agent_id.json",
                 "backend/app/api/routes.py",
+                "backend/app/api/middleware.py",
                 "backend/app/api/events.py",
                 "frontend/src/features/catalog.tsx",
                 "documents/需求分析与架构选型指南.md",

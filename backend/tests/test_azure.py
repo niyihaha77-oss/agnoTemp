@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from app.application import create_app
 from app.core.config import load_settings
-from app.harness.outputs import RunError
+from app.harness.execution import RunError
 from app.models import build_model
 
 AZURE = {

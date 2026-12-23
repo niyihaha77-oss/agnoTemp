@@ -11,13 +11,32 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import api_router, run_error_response
+from .api.middleware import RequestMiddleware
 from .core.config import APP_DIR, Settings
-from .core.observability import RequestMiddleware, configure_agno_logging, log_event
+from .core.observability import configure_agno_logging, log_event
 from .core.tracing import trace_store
 from .harness.deadline import RunDeadline
-from .harness.outputs import RunError
+from .harness.execution import RunError
 from .models import check_model_access
 from .registry import build_registry
+
+
+def _hide_unavailable_routes(app: FastAPI) -> None:
+    # Agno 2.5.5 即使没有可查询的数据库也会挂载这些接口，请求会返回 500。
+    # 本机追踪库只供离线查询。仅移除这些原生接口，避免按路径误删其他方法。
+    unavailable = {
+        "/metrics": "GET",
+        "/metrics/refresh": "POST",
+        "/traces": "GET",
+        "/traces/{trace_id}": "GET",
+        "/trace_session_stats": "GET",
+    }
+    app.router.routes[:] = [
+        route
+        for route in app.routes
+        if route.path not in unavailable
+        or unavailable[route.path] not in (getattr(route, "methods", None) or ())
+    ]
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -85,16 +104,7 @@ def create_app(settings: Settings) -> FastAPI:
         )
         app = os.get_app()
         if not os.dbs:
-            # Agno 2.5.5 即使没有可查询的数据库也会挂载这些接口，请求会返回 500。
-            # 本机追踪库仅供离线查询，不能作为 AgentOS 的数据源。
-            unavailable = {
-                "/metrics",
-                "/metrics/refresh",
-                "/traces",
-                "/traces/{trace_id}",
-                "/trace_session_stats",
-            }
-            app.router.routes[:] = [route for route in app.routes if route.path not in unavailable]
+            _hide_unavailable_routes(app)
     else:
         # Agno 2.5.5 要求至少提供一个运行组件或数据库。空项目只开放平台接口。
         app = base

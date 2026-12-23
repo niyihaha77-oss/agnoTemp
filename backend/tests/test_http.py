@@ -1,5 +1,6 @@
 import json
 import logging
+from dataclasses import replace
 
 import httpx
 import pytest
@@ -7,7 +8,8 @@ from agno.agent import Agent
 from agno.models.response import ModelResponse
 from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunErrorEvent
 from agno.utils.log import agent_logger
-from probe import ProbeModel, probe_spec
+from probe import ProbeModel, ProbeResult, probe_spec
+from pydantic import model_serializer
 
 from app import registry
 from app.application import create_app
@@ -255,6 +257,32 @@ async def test_invalid_structured_output_fails_closed(registered_client, invalid
     assert reply.json()["detail"]["code"] == "probe_failed"
     assert "private-output" not in reply.text
     assert "COMPLETED" not in reply.text
+
+
+async def test_runtime_checks_the_serialized_object(settings, monkeypatch, service_logs):
+    class ArraySerializer(ProbeResult):
+        @model_serializer
+        def as_array(self):
+            return [self.value]
+
+    entry = probe_spec()
+
+    def build(model, *, streaming=False):
+        component = entry.factory(model, streaming=streaming)
+        component.output_schema = ArraySerializer
+        return component
+
+    monkeypatch.setattr(registry, "ENTRIES", (replace(entry, factory=build),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        reply = await client.post("/api/probe", json={"text": "合成输入"})
+        assert reply.status_code == 502
+        assert (await native_stream(client))[-1]["event"] == "RunError"
+        assert (await run_stream(client))[-1]["type"] == "RUN_ERROR"
+    assert [row["error_code"] for row in service_logs("run.finished")] == [
+        "OUTPUT_VALIDATION_FAILED"
+    ] * 3
 
 
 async def native_stream(client, **options):

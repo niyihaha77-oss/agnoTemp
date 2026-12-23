@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.config import Settings
 from app.core.contracts import CatalogItem
-from app.harness.outputs import RunError
+from app.harness.execution import RunError
 from app.registry import Entry
 
 from .events import workflow_events

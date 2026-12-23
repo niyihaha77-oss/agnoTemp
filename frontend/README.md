@@ -36,7 +36,7 @@ npm run dev
 | 页面样式 | [styles/workbench.css](src/styles/workbench.css) | 响应式布局、长文本与业务结果样式 |
 | 测试 | [tests/](tests) | 流式字节边界、服务契约、组件交互及真实后端联调 |
 
-`GET /api/v1/catalog` 是调试台入口来源。后端[注册](../backend/app/registry.py)后重启并刷新入口即可运行。没有专用组件时，页面校验并展示 JSON 对象。Agent 和 Team 支持 AG-UI，Workflow 支持步骤 SSE。HTTP JSON 与 Workflow 步骤流可在「附加参数」中输入额外字段，正文通过主输入框填写。
+`GET /api/v1/catalog` 是调试台入口来源。后端[注册](../backend/app/registry.py)后重启并刷新入口即可运行。通用页面初始正文为空，手动填入正文后可运行并查看 JSON 对象。Agent 和 Team 支持 AG-UI，Workflow 支持步骤 SSE。HTTP JSON 与 Workflow 步骤流可在「附加参数」中输入额外字段，正文通过主输入框填写。
 
 需要专用视图时，按[手册](../documents/Agent开发操作手册.md#前端开发)默认导出 `defineAgent(...)`，文件名或目录名与 ID 一致。`order` 越小越靠前，默认 100，同值沿用服务端顺序。更新前端代码后重启 Vite 或重新构建页面。
 
@@ -46,7 +46,7 @@ npm run dev
 
 默认 URL 为 `/api/<id>`、`/api/<id>/agui` 或 `/api/<id>/events`。Vite 开发和预览共用[代理清单](vite.config.ts)，按路径段匹配 `/api`、`/agents`、`/teams`、`/workflows`、`/health`、`/docs` 和 `/openapi.json`。`API_PROXY_TARGET` 只改变后端地址。
 
-需要其他同源路径时同步设置后端 `json_path`、可用时的 `agui_prefix`，如有显式设置则核对前端 `endpoints`，并更新平台 `Sample.json_path`、`stream_path`。AG-UI 在前缀后追加 `/agui`，Workflow 在 JSON 路径后追加 `/events`。在 `agentProxyPrefixes` 登记额外的最小前缀，末尾不加斜杠。重启后经 Vite 和部署页面分别核验。Nginx 保留 `/home/` 给前端，其余接口原路径转发。
+其他同源路径先核对[保留路径](../README.md#agent-id)。同步设置后端 `json_path`、可用时的 `agui_prefix`，核对显式配置的前端 `endpoints`，更新平台 `Sample.json_path`、`stream_path`。AG-UI 在前缀后追加 `/agui`，Workflow 在 JSON 路径后追加 `/events`。在 `agentProxyPrefixes` 登记额外的最小前缀，末尾不加斜杠。重启后经 Vite 和部署页面分别核验。Nginx 保留 `/home/` 给前端，其余接口原路径转发。
 
 ## 业务资源
 

@@ -223,6 +223,23 @@ describe('Agent 调试台', () => {
     expect(document.body.textContent).not.toMatch(/private-request|private-meta|trace_report|run\.finished/)
   })
 
+  it('HTTP 500 优先提示检查请求失败日志，避免假定已进入执行器', async () => {
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
+      new Response('private-reason', {
+        status: 500, headers: { 'X-Correlation-ID': 'req-before-run' },
+      }),
+    )
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByText(/请求失败，HTTP 500/)
+    const panel = await openDiagnostics(user)
+    expect(panel.textContent).toContain('req-before-run')
+    expect(panel.textContent).toContain('http.request.failed')
+    expect(panel.textContent).toContain('run.started')
+    expect(document.body.textContent).not.toContain('private-reason')
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
   it('清单鉴权失败时丢弃被错误回显为关联 ID 的令牌', async () => {
     request.mockResolvedValueOnce(Response.json({ ...health, auth_required: true }))
     catalogRequest.mockResolvedValueOnce(new Response('private-reason', {

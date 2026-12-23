@@ -48,6 +48,14 @@ _OVERRIDES = {
 }
 
 
+class StartupError(ValueError):
+    """注册失败保留本机校验详情，启动入口只公开已知错误码对应的固定提示。"""
+
+    def __init__(self, code: str, detail: str):
+        super().__init__(detail)
+        self.code = code
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
@@ -55,9 +63,9 @@ class Settings(BaseModel):
     host: str = Field(min_length=1)
     port: int = Field(ge=1, le=65535)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"]
-    log_health_checks: bool = False
-    trace_enabled: bool = False
-    trace_sample_rate: float = Field(default=1, ge=0, le=1)
+    log_health_checks: bool
+    trace_enabled: bool
+    trace_sample_rate: float = Field(ge=0, le=1)
     trace_file: Path = Field(exclude=True, repr=False)
     model_provider: Literal["local", "azure", "openai"]
     run_timeout_seconds: float | None = Field(default=None, gt=0, le=110)

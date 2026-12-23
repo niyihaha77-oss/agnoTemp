@@ -9,6 +9,8 @@ uv run --locked python -m app.main
 
 打开 [健康检查](http://127.0.0.1:7777/api/health)、[公开入口](http://127.0.0.1:7777/api/v1/catalog) 或 [接口文档](http://127.0.0.1:7777/docs)。需要热更新时，停止上面的进程并执行 `uv run --locked uvicorn app.main:app --reload --host 127.0.0.1 --port 7777 --no-access-log`。编辑提示词或 YAML 后重启进程。
 
+业务代码使用 [load_settings()](app/core/config.py) 按[配置加载顺序](../README.md#后端加载顺序)读取默认值。探针日志、追踪开关和采样率统一在 [application.yml](app/resources/application.yml) 定义。直接构造 `Settings` 时须传入 `log_health_checks`、`trace_enabled`、`trace_sample_rate`。
+
 ## 请求路径
 
 | 入口 | 职责 |
@@ -16,17 +18,18 @@ uv run --locked python -m app.main
 | [app/main.py](app/main.py) | 读取配置，设置日志，启动 Uvicorn |
 | [app/application.py](app/application.py) | 组装 FastAPI、鉴权中间件、静态页面和按需启用的 AgentOS |
 | [app/api/routes.py](app/api/routes.py) | 健康检查、入口清单、按请求类型生成 JSON 路由和错误响应 |
+| [app/api/middleware.py](app/api/middleware.py) | 服务鉴权、请求 ID、HTTP 访问日志与异常响应 |
 | [app/registry.py](app/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
 | [app/agents/factory.py](app/agents/factory.py) | 定义 `AgentSpec`，加载提示词并创建普通或流式实例 |
 | [app/agents/runner.py](app/agents/runner.py) | 分别适配原生调用与 AG-UI 流式调用 |
 | [app/core/contracts.py](app/core/contracts.py) | 共享 `TextRequest`、入口清单、ID 与路由校验 |
-| [app/models/](app/models/) | 离线模型基类、Azure OpenAI 和 OpenAI 兼容客户端、输出模式选择 |
-| [app/teams/](app/teams/) | 团队工厂、成员和委派模式 |
+| [app/models/](app/models/) | 离线、Azure OpenAI 和 OpenAI 兼容模型，统一记录[模型与工具调用](app/models/observed.py) |
+| [app/teams/factory.py](app/teams/factory.py) | 团队工厂、成员和委派模式，公开接口从 `app.teams` 导入 |
 | [app/workflows/](app/workflows/) | 组合步骤、最终输出校验与[步骤流](app/api/events.py) |
 | [app/tools/](app/tools/)、[app/skills/](app/skills/) | 按组件绑定工具与只读技能 |
 | [app/harness/](app/harness/) | 运行时限、普通和流式结果校验、[执行结果和用量统计](app/harness/execution.py) |
 | [app/config/](app/config/) | 服务配置样例与[模型文件模板](app/config/openai.example.yml)。本机私有文件不进入源码包或镜像 |
-| [app/core/](app/core/) | 环境选择、配置、服务令牌、请求日志、本机追踪与[只读查询](app/core/trace_report.py) |
+| [app/core/](app/core/) | 环境与配置校验、日志字段与脱敏、本机追踪和[只读查询](app/core/trace_report.py) |
 
 空项目由 FastAPI 提供 `/api/health`、`/health`、`/api/v1/catalog` 和三类原生清单，未开启鉴权时列表返回 `[]`。Agno 2.5.5 要求 AgentOS 至少有一个运行组件或数据库，注册后才创建 AgentOS。开发和测试环境提供 `/docs`、`/openapi.json`。如已有 `frontend/dist/index.html`，后端也能提供 `/home/`。镜像中页面由 Nginx 提供。
 
@@ -48,7 +51,7 @@ uv run --locked python -m app.main
 
 ### 输出校验与失败处理
 
-注册时拒绝不带输出校验的组件、普通和流式实例的 ID 或契约不一致、路由冲突。公开入口的 Pydantic 输出必须是 JSON 对象。客户端需检查完成事件和实际内容。
+注册时检查组件的输出校验、普通与流式实例的 ID 和契约、路由冲突。公开入口的 Pydantic 序列化 Schema 和实际输出都须为 JSON 对象。递归对象可用，根节点为列表或标量时会被拒绝。使用自定义序列化器时也要核对最终 JSON。客户端需检查完成事件和实际内容。
 
 | 入口 | 成功条件 | 模型异常或输出不合规 |
 | --- | --- | --- |
@@ -67,9 +70,9 @@ OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，�
 
 ## 运行日志
 
-用响应头 `X-Correlation-ID` 查找相同 `correlation_id` 的 JSON 事件。HTTP 日志反映传输状态，`run.finished` 记录公开入口的执行结果、错误码、耗时和已取得的 Agno 用量。组合调用只记录一次顶层运行。正常探针默认使用 DEBUG 级别，可设置 `AGENT_LOG_HEALTH_CHECKS=true` 切到 INFO。
+用响应头 `X-Correlation-ID` 查找相同 `correlation_id` 的 JSON 事件。出现 5xx 时先找 `http.request.failed`。若已进入执行器，再看 `run.finished` 的执行结果、错误码、耗时和用量。组合调用只记录一次顶层运行。正常探针默认使用 DEBUG 级别，可设置 `AGENT_LOG_HEALTH_CHECKS=true` 切到 INFO。
 
-设置 `AGENT_LOG_LEVEL=DEBUG` 可查看模型、工具和步骤明细。需要本机追踪时，在所选环境的 `.env` 配置 `AGENT_TRACE_ENABLED=true`，重启服务并执行已注册的入口。运行 `uv run --locked python -m app.core.trace_report` 查看最近 100 次已采样运行的指标，追加 `--correlation-id 请求关联ID` 查看一次运行。
+设置 `AGENT_LOG_LEVEL=DEBUG` 可查看模型、工具和步骤明细。需要本机追踪时，在所选环境的 `.env` 配置 `AGENT_TRACE_ENABLED=true`，重启服务并执行已注册的入口。运行 `uv run --locked python -m app.core.trace_report` 查看最近 100 次已采样运行的指标。追加 `--by-protocol` 按协议分组，或单独使用 `--correlation-id=请求关联ID` 查看一次运行。
 
 [追踪模块](app/core/tracing.py)独立管理 Agno SQLite 存储。默认关闭，空注册表或采样率为 0 时不建库。首次流式执行遇到已启用的进程级 Agno 自动插桩时，会停用该插桩并告警，保留宿主的 OpenTelemetry Provider 和平台本机追踪。详见[日志与可观测性规范](../documents/日志与可观测性规范.md)和[存储回归用例](tests/test_tracing.py)。
 

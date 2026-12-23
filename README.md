@@ -109,9 +109,9 @@ agnoTemp/
 │   │   ├── tools/       显式绑定的工具
 │   │   ├── skills/      只读技能
 │   │   ├── harness/     执行时限、输出校验与运行统计
-│   │   ├── api/         HTTP 与步骤事件
-│   │   ├── models/      本地、Azure、OpenAI 兼容适配
-│   │   ├── core/        请求契约、配置读取、鉴权、日志与本机追踪
+│   │   ├── api/         HTTP、鉴权、请求关联与步骤事件
+│   │   ├── models/      本地、Azure、OpenAI 兼容适配与调用统计
+│   │   ├── core/        请求契约、配置读取、日志与本机追踪
 │   │   ├── config/      各环境与模型的配置样例
 │   │   └── resources/   环境默认值与前后端共用的命名规则
 │   └── tests/          后端测试、pytest 与覆盖率配置
@@ -131,7 +131,7 @@ agnoTemp/
 ├── documents/          选型指南、开发手册、日志规范与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
-├── .github/workflows/  测试边界、开发包命名、启动、注册、日志与手册回归
+├── .github/workflows/  测试边界、开发包、依赖一致性和关键路径回归
 ├── AGENTS.md           跨端协作规范
 ├── README.md           技术规范与启动说明
 ├── Dockerfile          镜像构建
@@ -157,7 +157,7 @@ agnoTemp/
 | --- | --- | --- | --- |
 | 本机 Python | 读取 `backend/app/config/<环境>.env`，启动进程的同名变量优先 | 自动读取同目录的 `<环境>.openai.local.yml` | `AGENT_PORT`，默认 7777 |
 | [Docker Compose](compose.yaml) | `env_file` 读取同一份环境文件。宿主终端的模型参数和令牌不会自动传入容器 | 追加 [compose.openai.yaml](deploy/compose.openai.yaml) 只读挂载 | `AGENT_HTTP_PORT`，默认 7777 |
-| 直接运行镜像 | 用 `--env-file` 指定文件，另用 `--env SPRING_PROFILES_ACTIVE=环境名` 选择环境 | 通过 `--mount` 只读挂载到 `/app/app/config/<环境>.openai.local.yml` | `-p 127.0.0.1:宿主端口:80` |
+| 直接运行镜像 | 用 `--env-file` 指定文件，另用 `--env SPRING_PROFILES_ACTIVE=环境名` 选择环境。入口脚本固定内部监听 | 通过 `--mount` 只读挂载到 `/app/app/config/<环境>.openai.local.yml` | `-p 127.0.0.1:宿主端口:80` |
 
 Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTIVE` 和 `AGENT_HTTP_PORT`。首次启动可省略这些设置。服务参数写入上表的环境文件，修改后重建容器。运行命令见[部署手册](documents/Agent开发操作手册.md#生产配置与离线交付)。
 
@@ -171,13 +171,15 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 4. 后端进程环境变量（包括容器通过环境文件注入的变量）
 5. 已启用的私有模型文件 `backend/app/config/<环境>.openai.local.yml`，整体选择 OpenAI 兼容接口
 
+各环境的 `.env.example` 将 `MODEL_PROVIDER` 保持为注释。沿用 YAML 默认模型时无需设置该项。
+
 | 环境 | 默认模型 | 文件与行为 |
 | --- | --- | --- |
 | `dev` | `local` | [开发样例](backend/app/config/dev.env.example)，可直接启动 |
 | `test` | `local` | [测试样例](backend/app/config/test.env.example)，无模型重试。pytest 使用隔离配置 |
 | `prod` | `azure` | [生产样例](backend/app/config/prod.env.example)，也可选择 `openai`。需要服务令牌，关闭文档，启动时探测模型服务 |
 
-`AGENT_HOST`、`AGENT_PORT` 调整本机监听。容器内后端保持 `127.0.0.1:7777`，Nginx 监听 80。前端开发用的 `API_PROXY_TARGET` 写在 [frontend/.env.example](frontend/.env.example) 的本地副本。并行调试参见[独立服务端口设置](documents/Agent开发操作手册.md#5-开发和测试)。任何令牌都不能写入浏览器构建变量。
+`AGENT_HOST`、`AGENT_PORT` 调整本机 Python 监听。Compose 和直接运行镜像时，[容器入口](deploy/entrypoint.sh)均将这两项固定为 `127.0.0.1:7777`，Nginx 监听 80。更改外部端口时分别使用 `AGENT_HTTP_PORT` 或 `-p`。前端开发用的 `API_PROXY_TARGET` 写在 [frontend/.env.example](frontend/.env.example) 的本地副本。并行调试参见[独立服务端口设置](documents/Agent开发操作手册.md#5-开发和测试)。任何令牌都不能写入浏览器构建变量。
 
 默认开发环境使用 `local`，无需密钥。注册 Agent 后可选择云模型。
 
@@ -203,7 +205,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 空注册表只装配 FastAPI 和平台接口。注册后重启后端即可启用 AgentOS。JSON 请求接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。扩展字段需在请求类中[实现输入映射](documents/Agent开发操作手册.md#扩展-json-请求字段)。原生表单和 AG-UI 各有独立的请求结构。
 
-输出不合规时，平台 JSON 返回 502。请求超时且尚未发送响应头时返回 504。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
+平台 JSON 在输出不合规时返回 502。发送响应头前，执行超时返回 504，未处理异常返回 500 和请求 ID。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
 
 配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
 
@@ -216,6 +218,8 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 ### Agent ID
 
 ID 以小写字母开头，单词由小写字母或数字组成，用单个下划线分隔。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。
+
+业务路由优先使用 `/api/<id>`。自定义路径须避开平台及框架保留的根路径和子路径，包括 `/metrics`、`/traces` 和 `/trace_session_stats`。例如 `/api/metrics` 可用，`/metrics/report` 会被拒绝。
 
 `<id>` 表示公开入口标识。一个项目可以只发布一个入口，内部复用多个成员、函数和技能。
 

@@ -5,10 +5,10 @@ from agno.models.base import Model
 from agno.models.openai import OpenAILike
 
 from app.core.config import Settings
-from app.harness.execution import ObservedModel
 
 from .azure import StructuredAzureOpenAI
 from .local import LocalModel
+from .observed import ObservedModel
 
 
 class CompatibleChat(ObservedModel, OpenAILike):

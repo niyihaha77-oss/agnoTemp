@@ -35,9 +35,9 @@ npm ci
 cd ..
 ```
 
-每条命令成功后再执行下一条。默认 `dev + local` 可直接运行。`SPRING_PROFILES_ACTIVE` 只能是 `dev`、`test` 或 `prod`，清除冲突的 `APP_ENV`。免令牌联调前确认当前终端与本机开发配置未设置 `AGENT_API_KEY`，不要在对外服务上关闭鉴权。
+除明确标注预期失败的测试外，每条命令成功后再执行下一条。默认 `dev + local` 可直接运行。`SPRING_PROFILES_ACTIVE` 只能是 `dev`、`test` 或 `prod`，清除冲突的 `APP_ENV`。免令牌联调前确认当前终端与本机开发配置未设置 `AGENT_API_KEY`，不要在对外服务上关闭鉴权。
 
-需要覆盖默认值时，复制 `backend/app/config/dev.env.example` 到同目录 `dev.env`，保留 `MODEL_PROVIDER=local`。若已启用 `dev.openai.local.yml`，可在独立副本中使用默认配置做离线验收。后端监听端口为 `AGENT_PORT`，前端代理目标在 `frontend/.env` 的 `API_PROXY_TARGET` 中填写，可复制 `frontend/.env.example`。切换端口后同时更新代理并重启。参见[三种启动方式的配置对照表](../README.md#启动方式与配置来源)。
+需要覆盖默认值时，复制 `backend/app/config/dev.env.example` 到同目录 `dev.env`。只取消需要覆盖的配置项的注释。开发环境从 `application-dev.yml` 读取默认模型 `local`。若已启用 `dev.openai.local.yml`，可在独立副本中使用默认配置做离线验收。后端监听端口为 `AGENT_PORT`，前端代理目标在 `frontend/.env` 的 `API_PROXY_TARGET` 中填写，可复制 `frontend/.env.example`。切换端口后同时更新代理并重启。参见[三种启动方式的配置对照表](../README.md#启动方式与配置来源)。
 
 ## 验证空项目
 
@@ -198,6 +198,14 @@ ENTRIES: tuple[Definition, ...] = (FIRST_LINE,)
 
 工厂默认读取同目录的 `prompt.md`。普通实例与流式实例拥有同一个 ID 和输出模型，使用三条独立入口。业务 JSON 由 `TextRequest` 校验，原生表单与 AG-UI 不经过该请求类。可选的参数扩展见[扩展 JSON 请求字段](#扩展-json-请求字段)。
 
+在 `tests/integration/smoke.py` 的 `SAMPLES: dict[str, Sample] = {}` 声明之后加入下列代码。保留已有样例。注册表测试会比对所有公开入口与接口样例的 ID，运行前必须同时完成登记。
+
+```python
+SAMPLES["first_line"] = Sample("春日计划\n确定范围", {"line": "春日计划"})
+```
+
+从根目录执行以下命令，确认接口、注册表和代码格式均通过。
+
 ```sh
 cd backend
 uv run --locked pytest -q tests/test_first_line.py tests/test_registry.py
@@ -210,7 +218,11 @@ cd ..
 
 ## 前端开发
 
-后端注册并重启后，清单中的新入口已能在通用调试台运行。以下前两小节提供自定义渲染练习。只使用通用展示时直接登记验收预期，页面结果按 JSON 文本匹配，测试命令中移除未创建的 `tests/firstLine.test.ts`。
+后端注册并重启后，清单中的新入口已能在通用调试台运行。按展示需要选择一条路径。
+
+- **通用展示**。直接[登记页面验收预期](#登记页面验收预期)。页面显示 JSON，输入框初始为空。测试命令中移除未创建的 `tests/firstLine.test.ts`。
+- **自定义展示**。依次完成以下小节，页面会预填示例正文，并用专用组件展示结果。
+
 ### 先写契约测试
 
 新建 `frontend/tests/firstLine.test.ts`。
@@ -263,7 +275,7 @@ export default defineAgent({
 })
 ```
 
-### 登记两端验收预期
+### 登记页面验收预期
 
 在 `frontend/tests/previewCases.ts` 的 `export const previewCases = ...` 声明之后加入下列代码。定制组件的首条正文必须和调试台的默认输入一致，预期结果独立填写。最后一条样例在 A 和 B 之间有两个半角空格，`pre-wrap` 让预览按原样显示。浏览器会同时核对预览和 JSON。
 
@@ -288,12 +300,6 @@ previewCases.set('first_line', [
     absent: ['A B', '下一行'],
   },
 ])
-```
-
-在 `tests/integration/smoke.py` 的 `SAMPLES: dict[str, Sample] = {}` 声明之后加入下列代码。既有样例保留。使用默认接口时无需设置额外路径。
-
-```python
-SAMPLES["first_line"] = Sample("春日计划\n确定范围", {"line": "春日计划"})
 ```
 
 ### 复验并构建前端
@@ -323,7 +329,7 @@ uv run --python 3.13 python -m tests platform --port 5173
 ```
 
 1. 列表应含 `first_line`。空模板只接入本例时列表应有一项。非流式原生响应应有 `status=COMPLETED` 和 `content.line=Hello`。原生事件流应以 `RunCompleted` 结束，最终内容与非流式结果一致。
-2. 调试台选择「首行提取」。点击「运行 Agent」，结果预览只出现「春日计划」。切到「事件流」，末尾应有 `RUN_FINISHED`。切到「JSON」核对 `line`。
+2. 调试台选择「首行提取」。使用通用展示时，先在空输入框分两行输入「春日计划」和「确定范围」，运行按钮随正文启用。使用自定义展示时，确认预填了相同的两行。点击「运行 Agent」，通用预览应显示 `{"line":"春日计划"}` 对象，自定义预览只显示「春日计划」。切到「事件流」，末尾应有 `RUN_FINISHED`。切到「JSON」核对 `line`。
 3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。把第一行改为 `A  B`，核对预览与 JSON 均显示两个空格。
 4. 比对后端公开清单、原生清单、接口样例与页面预期。只有 ID 集合一致且响应通过断言才可继续。`platform` 使用真实 HTTP 和 jsdom，容器验收会另外启动浏览器。
 
@@ -712,10 +718,12 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 ```sh
 uv run --locked python -m app.core.trace_report --profile dev --correlation-id=check-01
-uv run --locked python -m app.core.trace_report --profile dev --limit 20
+uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-protocol
 ```
 
-第一条返回根 Span 和模型、工具或步骤明细。第二条按入口汇总最近 20 次采样运行。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
+第一条返回根 Span 和模型、工具或步骤明细。第二条按入口和协议汇总最近 20 次采样运行。要比较同一时段的请求，按[查询说明](日志与可观测性规范.md#本机追踪与查询)添加 `--since` 和 `--until`。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
+
+启动失败时查看 `service.start_failed` 的[错误码与排查方向](日志与可观测性规范.md#结果与错误)。收到 HTTP 500 时先用请求 ID 找 `http.request.failed`。如果输入映射在运行前失败，检查 `to_agent_input()`，此时没有 `run.finished` 或运行追踪。
 
 ## 容器部署
 
@@ -763,10 +771,10 @@ docker compose -p agent-check down
 
 本机可用进程变量覆盖服务配置。Compose 的 `env_file` 只读取 `backend/app/config/<环境>.env`，宿主终端的 `MODEL_*`、`AZURE_OPENAI_*` 和 `AGENT_API_KEY` 不会自动传入。根目录 `.env` 用于编排变量替换。兼容模型密钥始终保存在单独的私有 YAML 中。参见 [Compose 环境文件](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)和 [docker run 参数](https://docs.docker.com/reference/cli/docker/container/run/#env)。
 
-先按下文打包或 `docker load` 导入 `agno-starter:latest`。仅执行 `docker compose -p agent-check up --build` 时使用的是 Compose 项目标签，需要先确认实际镜像名。已有对应标签且已准备 `backend/app/config/dev.env` 时，可从根目录直接运行。为避免本机监听设置覆盖容器的 Nginx 上游，显式固定后端地址和端口。请在空闲端口使用未占用的容器名。
+先按下文打包或 `docker load` 导入 `agno-starter:latest`。仅执行 `docker compose -p agent-check up --build` 时使用的是 Compose 项目标签，需要先确认实际镜像名。已有对应标签且已准备 `backend/app/config/dev.env` 时，可从根目录直接运行。容器入口固定后端监听 `127.0.0.1:7777`，可共用带本机端口的环境文件。用 `-p` 调整宿主端口，使用未占用的容器名。
 
 ```sh
-docker run --rm --name agent-file-check --env-file backend/app/config/dev.env --env SPRING_PROFILES_ACTIVE=dev --env AGENT_HOST=127.0.0.1 --env AGENT_PORT=7777 -p 127.0.0.1:18777:80 agno-starter:latest
+docker run --rm --name agent-file-check --env-file backend/app/config/dev.env --env SPRING_PROFILES_ACTIVE=dev -p 127.0.0.1:18777:80 agno-starter:latest
 ```
 
 使用兼容模型时，在镜像名之前加 `--mount "type=bind,source=$PWD/backend/app/config/dev.openai.local.yml,target=/app/app/config/dev.openai.local.yml,readonly"`（PowerShell 或 Bash）。在另一终端检查 `http://127.0.0.1:18777/api/health`，结束后运行 `docker stop agent-file-check`。共用环境文件时建议每行写一个 `KEY=value`，避免依赖 Compose 专用的变量替换。
