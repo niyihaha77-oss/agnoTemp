@@ -1,5 +1,5 @@
-import { healthSchema, requestBody, RunError, runFailure } from './protocol'
-import type { Endpoints, Fields, Health, Mode, Protocol, StreamEvent } from './protocol'
+import { healthSchema, readCapabilities, requestBody, RunError, runFailure } from './protocol'
+import type { Endpoints, Fields, Health, Mode, Protocol, RunCapabilities, StreamEvent } from './protocol'
 import { readEventStream } from './stream'
 
 export async function getHealth(signal: AbortSignal): Promise<Health> {
@@ -28,7 +28,7 @@ export async function getCatalog(signal: AbortSignal, token: string) {
   if (response.status === 401) throw new Unauthorized(responseId(response, token))
   if (!response.ok) throw new Error('获取入口清单失败')
   const items: unknown = await response.json()
-  return { items, canCancel: response.headers.get('X-Run-Control') === 'cancel-v1' }
+  return { items, capabilities: readCapabilities(response.headers) }
 }
 
 interface RunOptions {
@@ -38,10 +38,12 @@ interface RunOptions {
   mode: Mode
   text: string
   token: string
+  capabilities: RunCapabilities
   control?: RunControl
   signal: AbortSignal
   onRequest: (id: string, httpStatus?: number, runId?: string) => void
   onEvent: (event: StreamEvent) => void
+  onHeartbeat?: () => void
 }
 
 function randomHex(length: number): string {
@@ -80,7 +82,30 @@ export async function cancelRun(control: RunControl, token: string, signal: Abor
 }
 
 export async function runAgent(options: RunOptions): Promise<unknown> {
-  const { endpoints, mode, text, token, signal, onRequest, onEvent, control } = options
+  const { keepalive, timeoutSeconds } = options.capabilities
+  const clock = new AbortController()
+  const signal = AbortSignal.any([options.signal, clock.signal])
+  // 给服务端留出回送终态的时间。心跳可延长空闲等待，不能延长已声明的总时限。
+  const deadline = timeoutSeconds ? performance.now() + (timeoutSeconds + 10) * 1000 : Infinity
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function arm(wait: number) {
+    clearTimeout(timer)
+    timer = setTimeout(() => clock.abort(), Math.min(wait, Math.max(0, deadline - performance.now())))
+  }
+  const activity = () => arm(keepalive ? 45_000 : 130_000)
+  arm(options.mode === 'stream' && keepalive ? 30_000 : 130_000)
+  try {
+    return await sendRun(options, signal, activity)
+  } catch (error) {
+    if (clock.signal.aborted) throw runFailure('TRANSPORT_TIMEOUT')
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function sendRun(options: RunOptions, signal: AbortSignal, activity: () => void): Promise<unknown> {
+  const { endpoints, mode, text, token, onRequest, onEvent, control } = options
   const id = requestId()
   onRequest(id, undefined, control?.runId)
   const headers: Record<string, string> = {
@@ -109,9 +134,16 @@ export async function runAgent(options: RunOptions): Promise<unknown> {
   }
   if (response.status === 504) throw runFailure('RUN_TIMEOUT')
   if (!response.ok) throw runFailure(code, '请求失败，HTTP ' + response.status + '。请用请求 ID 查看服务端日志')
-  if (mode === 'json') return response.json()
-  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
-    throw new RunError('未收到事件流，请检查服务地址')
+  const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+  if (mode === 'json' && mime === 'application/json') return response.json()
+  if (mode === 'json' || !response.body || mime !== 'text/event-stream') {
+    await response.body?.cancel().catch(() => undefined)
+    throw new RunError(mode === 'json' ? '未收到 JSON 响应，请检查服务地址' : '未收到事件流，请检查服务地址',
+      'OUTPUT_INVALID')
   }
-  return readEventStream(response.body, onEvent, control?.runId)
+  activity()
+  return readEventStream(response.body, onEvent, control?.runId, {
+    threadId: thread, requireStepIds: options.protocol === 'events' && options.capabilities.stepIds,
+    onHeartbeat: options.onHeartbeat, onActivity: activity,
+  })
 }

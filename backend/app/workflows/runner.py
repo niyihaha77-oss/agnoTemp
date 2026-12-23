@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from itertools import count
 from time import perf_counter
 
 from agno.run.workflow import WorkflowErrorEvent, WorkflowRunEvent
@@ -11,8 +12,15 @@ from app.harness.execution import RunError, RunStats, observe_run
 from app.harness.outputs import public_output, require_completed, validated_object
 
 
-def _failed(steps) -> bool:
-    return any(not step.success or _failed(step.steps) for step in steps or ())
+def _failed_step_ids(steps) -> set[str | None]:
+    failed = set()
+    for step in steps or ():
+        if not step.success:
+            # 缺少 SDK 标识仍算失败，但不能用于关联步骤进度。
+            failed.add(step.step_id)
+        if step.steps:
+            failed.update(_failed_step_ids(step.steps))
+    return failed
 
 
 def _record_steps(run: RunStats, steps) -> None:
@@ -49,7 +57,7 @@ class ValidatedWorkflow(Workflow):
         return self._result(*args, **kwargs)
 
     def _checked(self, result):
-        if _failed(result.step_results):
+        if _failed_step_ids(result.step_results):
             raise RunError(self.id, "WORKFLOW_STEP_FAILED")
         result.content = validated_object(
             self, result.content, from_json=isinstance(result.content, str)
@@ -72,8 +80,11 @@ class ValidatedWorkflow(Workflow):
         run_id = kwargs.get("run_id")
         completed = None
         started = {}
+        sequence = count(1)
         try:
             with observe_run(self, kwargs) as run:
+                # 内部按 Agno 步骤、父节点与位置配对。循环每次重新编号，原生接口保留 SDK ID。
+                public_steps = run.identity["protocol"] == "events"
                 async for event in run.events(super().arun, *args, **kwargs):
                     run_id = run_id or event.run_id
                     if completed is not None:
@@ -81,23 +92,41 @@ class ValidatedWorkflow(Workflow):
                     match event.event:
                         case WorkflowRunEvent.workflow_started:
                             yield event
-                        case WorkflowRunEvent.step_started:
-                            started[event.step_index, event.step_name] = perf_counter()
-                            yield event
-                        case WorkflowRunEvent.step_completed:
-                            start = started.pop((event.step_index, event.step_name), None)
-                            failed = event.step_response and _failed([event.step_response])
-                            run.step(
-                                event.step_name,
-                                not failed,
-                                perf_counter() - start if start else None,
-                            )
+                        case WorkflowRunEvent.step_started | WorkflowRunEvent.step_completed:
+                            key = (event.parent_step_id, event.step_id, event.step_index)
+                            progress = public_output(event)
+                            if event.event == WorkflowRunEvent.step_started:
+                                if key in started:
+                                    raise RunError(self.id, "STREAM_INCOMPLETE")
+                                step_id = f"s{next(sequence)}" if public_steps else None
+                                started[key] = (event.step_name, step_id, perf_counter())
+                                if public_steps:
+                                    progress.step_id = step_id
+                                yield progress
+                                continue
+                            match_start = started.pop(key, None)
+                            if not match_start or match_start[0] != event.step_name:
+                                raise RunError(self.id, "STREAM_INCOMPLETE")
+                            _, step_id, start = match_start
+                            failed = event.step_response and _failed_step_ids([event.step_response])
+                            run.step(event.step_name, not failed, perf_counter() - start, step_id)
                             if failed:
                                 raise RunError(self.id, "WORKFLOW_STEP_FAILED")
-                            progress = public_output(event)
+                            if public_steps:
+                                progress.step_id = step_id
                             progress.content = None
                             yield progress
                         case WorkflowRunEvent.workflow_completed:
+                            if started:
+                                # Agno 跳过异常步骤时可能只在最终结果中标明失败。
+                                # 只关联有证据的实例，不给客户端补造完成事件。
+                                failed_ids = _failed_step_ids(event.step_results)
+                                if not failed_ids:
+                                    raise RunError(self.id, "STREAM_INCOMPLETE")
+                                for (_, original, _), (name, step_id, start) in started.items():
+                                    if original and original in failed_ids:
+                                        run.step(name, False, perf_counter() - start, step_id)
+                                raise RunError(self.id, "WORKFLOW_STEP_FAILED")
                             completed = self._checked(event)
                         case WorkflowRunEvent.workflow_cancelled:
                             raise RunError(self.id, "RUN_CANCELLED")
@@ -106,7 +135,13 @@ class ValidatedWorkflow(Workflow):
                             | WorkflowRunEvent.step_paused
                             | WorkflowRunEvent.router_paused
                         ):
-                            run.step(getattr(event, "step_name", None), False, None)
+                            key = (event.parent_step_id, event.step_id, event.step_index)
+                            match_start = started.get(key)
+                            if match_start and match_start[0] == event.step_name:
+                                name, step_id, start = match_start
+                                run.step(name, False, perf_counter() - start, step_id)
+                            else:
+                                run.step(event.step_name, False, None)
                             raise RunError(self.id, "WORKFLOW_STEP_FAILED")
                         case WorkflowRunEvent.workflow_error:
                             raise RunError(self.id)

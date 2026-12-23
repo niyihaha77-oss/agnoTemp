@@ -80,6 +80,10 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     if (mode === 'stream') {
       await output.getByRole('tab', { name: '事件流' }).click()
       await output.getByText('RUN_FINISHED', { exact: true }).waitFor()
+      if (agent.protocol === 'events') {
+        const steps = await output.locator('.event-log li span').allTextContents()
+        for (const step of steps) expect(step, label).toMatch(/^s[1-9]\d* · .+/)
+      }
     }
     const toggle = output.getByRole('button', { name: '运行诊断' })
     await toggle.click()
@@ -88,6 +92,11 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     expect(await info.innerText(), label).toContain(runId)
     expect(await info.locator('.trace-command').textContent(), label).toContain('--correlation-id=' + requestId)
     expect(await info.getByText('首段内容').count(), label).toBe(mode === 'stream' ? 1 : 0)
+    expect(await info.getByText('响应头耗时').count(), label).toBe(1)
+    expect(await info.getByText('首个事件').count(), label).toBe(mode === 'stream' ? 1 : 0)
+    expect(await info.getByText('心跳次数').count(), label).toBe(mode === 'stream' ? 1 : 0)
+    expect(await info.getByRole('button', { name: '复制诊断' }).count(), label).toBe(1)
+    expect(await info.innerText(), label).not.toContain(response.request().headers()['x-run-key']!)
     await toggle.click()
   }
 }
@@ -119,6 +128,15 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
       if (agents.length) {
         const switcher = page.locator('.agent-switch')
         expect(await switcher.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+        await page.getByRole('button', { name: '请求示例' }).click()
+        const drawer = page.getByRole('dialog')
+        await drawer.getByText('入口能力').waitFor()
+        expect(await drawer.innerText()).toContain('支持请求取消')
+        expect(await drawer.innerText()).toContain('空闲时发送心跳')
+        const body = drawer.locator('.ant-drawer-body')
+        expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+        await page.keyboard.press('Escape')
+        await drawer.waitFor({ state: 'hidden' })
       }
     }
     if (viewport) await page.setViewportSize(viewport)

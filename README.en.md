@@ -14,7 +14,9 @@ Open the [workbench](http://127.0.0.1:7777/home/index.html) and check that the o
 
 ## Run controls
 
-The workbench reads the `X-Run-Control: cancel-v1` catalog header. **Cancel run** requests cancellation and waits for the original response to confirm the outcome. **Stop receiving** closes the browser connection and leaves the outcome unconfirmed. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制).
+The workbench reads the catalog headers `X-Run-Control`, `X-Stream-Features` and `X-Run-Timeout-Seconds`. **Request example** shows what the selected entry accepts. Workflow streams pair each step by its run-local `stepId`. Idle SSE connections send heartbeat comments.
+
+**Cancel run** waits for the original response to confirm the outcome. After **Stop receiving** or a browser timeout, check the server logs before retrying. **Copy diagnostics** includes only IDs, status, timings and counters. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制).
 
 ## Development
 

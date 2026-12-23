@@ -4,7 +4,7 @@ import {
 } from '@ant-design/icons'
 import { Alert, Button, Input, Segmented } from 'antd'
 import { useState } from 'react'
-import { MAX_INPUT, parseFields, type Fields, type Health, type Mode } from '../api/protocol'
+import { MAX_INPUT, parseFields, type Fields, type Health, type Mode, type RunCapabilities } from '../api/protocol'
 import { Connection } from '../components/Connection'
 import { OutputPanel } from '../components/OutputPanel'
 import { RequestExample } from '../components/RequestExample'
@@ -25,7 +25,7 @@ export function Workbench() {
           <Access connect={connect} error={connection.error} />}
         {ready && (connection.entries[0]
           ? <Runner first={connection.entries[0]} agents={connection.entries}
-              token={connection.token} profile={connection.health.profile} canCancel={connection.canCancel} lock={lock} />
+              token={connection.token} profile={connection.health.profile} capabilities={connection.capabilities} lock={lock} />
           : <EmptyWorkbench />)}
       </main>
     </>
@@ -75,13 +75,14 @@ interface RunnerProps {
   first: Entry
   agents: Entry[]
   token: string
-  canCancel: boolean
+  capabilities: RunCapabilities
   profile: Health['profile']
   lock: (error: string) => void
 }
 
-function Runner({ first, agents, token, profile, canCancel, lock }: RunnerProps) {
-  const { run, start, cancel, stopReceiving, reset } = useAgentRun(lock, canCancel)
+function Runner({ first, agents, token, profile, capabilities, lock }: RunnerProps) {
+  const { canCancel } = capabilities
+  const { run, start, cancel, stopReceiving, reset } = useAgentRun(lock, capabilities)
   const [agent, setAgent] = useState(first)
   const [drafts, setDrafts] = useState(() => new Map<string, string>())
   const [options, setOptions] = useState(() => new Map<string, string>())
@@ -188,7 +189,7 @@ function Runner({ first, agents, token, profile, canCancel, lock }: RunnerProps)
           {!fields && <Alert type="error" showIcon title="附加参数需为有效的 JSON 对象，不能覆盖 text。" />}
           <div className="endpoint">
             <code><b>POST</b> {agent.endpoints[mode]}</code>
-            <RequestExample agent={agent} mode={mode} auth={!!token} />
+            <RequestExample agent={agent} mode={mode} auth={!!token} capabilities={capabilities} />
           </div>
           <footer className="submit-row">
             {running && canCancel

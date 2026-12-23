@@ -639,7 +639,7 @@ uv run --directory backend --locked pytest -q tests/test_entries.py
 uv run python -m tests platform --port 5173
 ```
 
-在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。所有流最后都应看到 `RUN_FINISHED`。按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
+在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。在「事件流」中核对每个步骤开始和完成时的 `stepId` 一致，两个步骤分别为 `s1`、`s2`。同名并行步骤也按编号区分。所有流最后都应看到 `RUN_FINISHED`。按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
 
 ## 按需接入工具与技能
 
@@ -732,7 +732,11 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 核对运行 ID 与 `X-Run-ID`、服务端 `run_id` 一致。运行期间「取消运行」会发出独立 POST。202 表示受理，原请求返回 `RUN_CANCELLED` 才确认已取消。若运行已先完成，保留其校验结果。「停止接收」只断开浏览器连接，不能据此判断工具是否已经执行。控制凭证仅随请求发送，禁止复制到文档或日志。详见[单次运行控制](../backend/README.md#单次运行控制)。
 
-本地示例通常很快完成。需要稳定复现取消时，在 `backend/` 执行 `uv run --locked pytest -q tests/test_control.py`。用例在独立测试目录中让模型或工作流步骤等待，覆盖三类入口和两种调用方式，正式代码无需加入延时。
+打开「请求示例」检查当前入口的能力。在浏览器网络面板核对 `GET /api/v1/catalog` 的响应头 `X-Stream-Features`、`X-Run-Timeout-Seconds` 和 `X-Run-Control`。首次拉取的空项目不声明这些能力。注册后，步骤流应声明 `step-id`，平台流应声明 `keepalive`。
+
+在「运行诊断」中比较响应头、首个事件和首段内容的耗时。空闲约 15 秒时服务端发送 `: ping`，短任务的心跳次数可以是 0。「复制诊断」供联调排查，检查内容不含正文、输出或凭据。出现 `TRANSPORT_TIMEOUT` 先核对 `run.finished`，切勿直接重复提交。`RUN_TIMEOUT` 则按服务端执行时限排查。参阅[浏览器等待时限](../frontend/README.md#入口能力与连接)。
+
+本地示例通常很快完成。要复现取消、心跳和总时限，在 `backend/` 执行 `uv run --locked pytest -q tests/test_control.py`。在 `frontend/` 执行 `pnpm test tests/contracts.test.ts tests/stream.test.ts` 检查浏览器等待、分帧和事件配对。所有延时和模拟都在测试目录中。
 
 需要定位慢请求时，在 `backend/app/config/dev.env` 设置 `AGENT_TRACE_ENABLED=true` 和 `AGENT_TRACE_SAMPLE_RATE=1`，重启后端并重新运行。在[运行诊断](日志与可观测性规范.md#调试台运行诊断)中复制查询命令，进入对应服务的 `backend/` 执行。手动查询时把 `check-01` 替换为本次关联 ID。
 

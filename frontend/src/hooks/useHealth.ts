@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getCatalog, getHealth, Unauthorized } from '../api/client'
-import type { Health } from '../api/protocol'
+import type { Health, RunCapabilities } from '../api/protocol'
 import { agents } from '../features/agents'
 import { resolveCatalog, type Entry } from '../features/catalog'
 
@@ -8,7 +8,7 @@ export type ConnectionState =
   | { state: 'checking'; token?: string; health?: Health }
   | { state: 'offline'; error: string }
   | { state: 'locked'; health: Health; error?: string }
-  | { state: 'ready'; health: Health; entries: Entry[]; token: string; canCancel: boolean }
+  | { state: 'ready'; health: Health; entries: Entry[]; token: string; capabilities: RunCapabilities }
 
 export function useHealth() {
   const [connection, setConnection] = useState<ConnectionState>({ state: 'checking' })
@@ -28,9 +28,9 @@ export function useHealth() {
           setConnection({ state: 'locked', health })
           return
         }
-        const { items, canCancel } = await getCatalog(signal, token)
+        const { items, capabilities } = await getCatalog(signal, token)
         const entries = resolveCatalog(items, agents)
-        if (!controller.signal.aborted) setConnection({ state: 'ready', health, entries, token, canCancel })
+        if (!controller.signal.aborted) setConnection({ state: 'ready', health, entries, token, capabilities })
       } catch (error) {
         if (controller.signal.aborted) return
         if (health && error instanceof Unauthorized) {

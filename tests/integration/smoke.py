@@ -79,6 +79,18 @@ def local_service(port: int):
     return request, agents
 
 
+def _read_events(response):
+    # 以空行分帧，忽略心跳注释。一个事件的 JSON 可以分布在多条 data 行上。
+    body = response.read().decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+    data = []
+    for line in (body + "\n").split("\n"):
+        if line == "data" or line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif not line and data:
+            yield json.loads("\n".join(data))
+            data.clear()
+
+
 def compare_stream(request, path: str, sample: Sample, result: dict, workflow: bool) -> int:
     payload = (
         {**(sample.fields or {}), "text": sample.text}
@@ -97,10 +109,11 @@ def compare_stream(request, path: str, sample: Sample, result: dict, workflow: b
         if response.headers.get_content_type() != "text/event-stream":
             raise RuntimeError("未返回事件流")
         try:
-            events = [json.loads(line[5:]) for line in response if line.startswith(b"data:")]
+            events = list(_read_events(response))
         except (UnicodeError, json.JSONDecodeError):
             raise RuntimeError("流式事件不是有效的 JSON") from None
-    if not all(isinstance(event, dict) for event in events):
+        run_id = response.headers.get("X-Run-ID")
+    if not all(isinstance(event, dict) and isinstance(event.get("type"), str) for event in events):
         raise RuntimeError("流式事件格式异常")
     types = [event.get("type") for event in events]
     if "RUN_ERROR" in types:
@@ -109,8 +122,16 @@ def compare_stream(request, path: str, sample: Sample, result: dict, workflow: b
         raise RuntimeError("事件流缺少开始或完成标志")
     if types.count("RUN_STARTED") != 1 or types.count("RUN_FINISHED") != 1:
         raise RuntimeError("事件流包含重复的开始或完成标志")
+    if run_id and any(
+        event.get("runId") != run_id
+        for event in events
+        if "runId" in event or event["type"] in ("RUN_STARTED", "RUN_FINISHED")
+    ):
+        raise RuntimeError("流式响应 runId 不匹配")
     if workflow:
         active = Counter()
+        identified = any("stepId" in event for event in events)
+        seen = set()
         ends = []
         for event in events:
             if event.get("type") not in ("STEP_STARTED", "STEP_FINISHED"):
@@ -118,10 +139,19 @@ def compare_stream(request, path: str, sample: Sample, result: dict, workflow: b
             name = event.get("stepName")
             if not isinstance(name, str) or not name.strip():
                 raise RuntimeError("工作流步骤缺少名称")
+            step_id = event.get("stepId")
+            if identified and (
+                not isinstance(step_id, str) or not re.fullmatch(r"s[1-9][0-9]{0,8}", step_id)
+            ):
+                raise RuntimeError("工作流步骤标识无效")
+            key = (step_id, name)
             if event["type"] == "STEP_STARTED":
-                active[name] += 1
-            elif active[name]:
-                active[name] -= 1
+                if identified and step_id in seen:
+                    raise RuntimeError("工作流步骤标识重复")
+                seen.add(step_id)
+                active[key] += 1
+            elif active[key]:
+                active[key] -= 1
                 ends.append(name)
             else:
                 raise RuntimeError("工作流步骤缺少开始事件")

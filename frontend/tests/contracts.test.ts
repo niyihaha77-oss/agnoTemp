@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { healthSchema, requestBody, parseFields } from '../src/api/protocol'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { healthSchema, requestBody, parseFields, readCapabilities } from '../src/api/protocol'
+import { runAgent } from '../src/api/client'
 import { probe } from './probe'
 
 describe('前后端约定', () => {
@@ -38,4 +39,90 @@ it('Workflow 两种调用都发送校验字段，AG-UI 只发送正文', () => {
   for (const invalid of ['null', '[]', '1', '{"text":"覆盖"}', '{"__proto__":{}}', '{']) {
     expect(() => parseFields(invalid)).toThrow()
   }
+})
+
+describe('入口能力与等待时限', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('只接受约定的控制能力、心跳、步骤标识和运行时限', () => {
+    const parse = (limit: string) => readCapabilities(new Headers({
+      'X-Run-Control': 'cancel-v1', 'X-Stream-Features': 'step-id, other, keepalive',
+      'X-Run-Timeout-Seconds': limit,
+    }))
+    expect(parse('0.5')).toEqual({ canCancel: true, keepalive: true, stepIds: true, timeoutSeconds: 0.5 })
+    expect(parse('off').timeoutSeconds).toBeNull()
+    for (const bad of ['0', '111', '-1', 'NaN', '1e500', '30 private']) {
+      expect(parse(bad).timeoutSeconds).toBeUndefined()
+    }
+    expect(readCapabilities(new Headers({ 'X-Stream-Features': 'no-keepalive, no-step-id' })))
+      .toEqual({ canCancel: false, keepalive: false, stepIds: false })
+  })
+
+  const options = {
+    mode: 'stream', protocol: 'events', fields: {}, endpoints: { json: '/api/p', stream: '/api/p/events' },
+    text: 'private-input', token: '', onRequest: () => {}, onEvent: () => {},
+    capabilities: { canCancel: false, keepalive: true, stepIds: false },
+  } as const
+
+  it.each(['stream', 'json'] as const)('等待 %s 响应受时限保护，超时不自动重发', async (mode) => {
+    vi.useFakeTimers()
+    const pending = vi.fn((_path: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new Error('private-detail')))
+    }))
+    vi.stubGlobal('fetch', pending)
+    const result = runAgent({ ...options, mode, signal: new AbortController().signal,
+      capabilities: { ...options.capabilities, timeoutSeconds: 5 } })
+    const check = expect(result).rejects.toMatchObject({ code: 'TRANSPORT_TIMEOUT' })
+    await vi.advanceTimersByTimeAsync(14_999)
+    expect(pending.mock.calls[0]?.[1].signal?.aborted).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(pending.mock.calls[0]?.[1].signal?.aborted).toBe(true)
+    await check
+    expect(pending).toHaveBeenCalledTimes(1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([
+    { timeoutSeconds: null, remaining: 45_000 },
+    { timeoutSeconds: 50, remaining: 20_000 },
+  ])('心跳刷新空闲等待但不延长总时限 $timeoutSeconds，静默中断不视作取消', async ({
+    timeoutSeconds, remaining,
+  }) => {
+    vi.useFakeTimers()
+    const connection = new AbortController()
+    let send!: () => void
+    vi.stubGlobal('fetch', async (_path: string, init: RequestInit) => new Response(new ReadableStream({
+      start(controller) {
+        init.signal!.addEventListener('abort', () => controller.error(new Error('private-error')))
+        send = () => controller.enqueue(new TextEncoder().encode(': ping\n\n'))
+      },
+    }), { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } }))
+    const result = runAgent({ ...options, signal: connection.signal,
+      capabilities: { ...options.capabilities, timeoutSeconds } })
+    const check = expect(result).rejects.toMatchObject({ code: 'TRANSPORT_TIMEOUT' })
+    await vi.advanceTimersByTimeAsync(40_000)
+    send()
+    await vi.advanceTimersByTimeAsync(remaining - 1)
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(vi.getTimerCount()).toBe(0)
+    await check
+    expect(connection.signal.aborted).toBe(false)
+  })
+
+  it.each([['stream', 'text/event-stream-extra'], ['json', 'text/plain']] as const)(
+    '拒绝错误的 %s 响应类型并释放连接', async (mode, contentType) => {
+      const cancel = vi.fn()
+      vi.stubGlobal('fetch', async () => new Response(new ReadableStream({
+        start(controller) { controller.enqueue(new TextEncoder().encode('private-data\n\n')) },
+        cancel,
+      }), { headers: { 'Content-Type': contentType } }))
+      const result = runAgent({ ...options, mode, signal: new AbortController().signal })
+      await expect(result).rejects.toMatchObject({ code: 'OUTPUT_INVALID' })
+      expect(cancel).toHaveBeenCalledOnce()
+    },
+  )
 })

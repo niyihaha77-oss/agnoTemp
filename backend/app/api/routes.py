@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
+from fastapi.sse import EventSourceResponse
 
 from app.core.config import Settings
 from app.core.contracts import CatalogItem
@@ -54,8 +55,14 @@ def api_router(settings: Settings, registry: list[Entry]) -> APIRouter:
     @router.get("/api/v1/catalog")
     async def catalog(response: Response) -> list[CatalogItem]:
         """按注册顺序返回调试台所需的公开入口，不暴露内部模型与凭据。"""
+        response.headers["Cache-Control"] = "no-store"
         if items:
             response.headers["X-Run-Control"] = "cancel-v1"
+            features = ["keepalive"]
+            if any(item.protocol == "events" for item in items):
+                features.append("step-id")
+            response.headers["X-Stream-Features"] = ", ".join(features)
+            response.headers["X-Run-Timeout-Seconds"] = str(settings.run_timeout_seconds or "off")
         return items
 
     for entry in registry:
@@ -74,7 +81,7 @@ def api_router(settings: Settings, registry: list[Entry]) -> APIRouter:
                 workflow_events(entry.component, entry.spec.request),
                 methods=["POST"],
                 name=f"stream_{entry.component.id}",
-                response_class=StreamingResponse,
+                response_class=EventSourceResponse,
                 responses={200: {"content": {"text/event-stream": {}}}},
             )
 

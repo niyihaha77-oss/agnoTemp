@@ -11,18 +11,40 @@ export type Health = z.infer<typeof healthSchema>
 export type Mode = 'stream' | 'json'
 export type Endpoints = Record<Mode, string>
 export type Protocol = 'agui' | 'events'
+
+export interface RunCapabilities {
+  canCancel: boolean
+  keepalive: boolean
+  stepIds: boolean
+  timeoutSeconds?: number | null
+}
+
+// 旧版或经代理丢失声明时不推断能力。off 与未声明的时限分别展示。
+export function readCapabilities(headers: Headers): RunCapabilities {
+  const features = headers.get('X-Stream-Features')?.split(',').map((item) => item.trim()) ?? []
+  const limit = headers.get('X-Run-Timeout-Seconds') ?? ''
+  const seconds = Number(limit)
+  return {
+    canCancel: headers.get('X-Run-Control') === 'cancel-v1',
+    keepalive: features.includes('keepalive'),
+    stepIds: features.includes('step-id'),
+    timeoutSeconds: limit === 'off' ? null
+      : /^\d+(?:\.\d+)?(?:e-\d+)?$/.test(limit) && seconds > 0 && seconds <= 110 ? seconds : undefined,
+  }
+}
 // 仅为已知类型保留名称，扩展事件的内容与工具参数不进入运行诊断。
 export const eventType = z.enum([
   'RUN_STARTED', 'RUN_FINISHED', 'RUN_ERROR', 'STEP_STARTED', 'STEP_FINISHED',
   'TEXT_MESSAGE_START', 'TEXT_MESSAGE_CONTENT', 'TEXT_MESSAGE_END',
   'TOOL_CALL_START', 'TOOL_CALL_ARGS', 'TOOL_CALL_END', 'TOOL_CALL_RESULT', 'CUSTOM', 'OTHER',
 ]).catch('OTHER')
-export type StreamEvent = { type: z.infer<typeof eventType>; stepName?: string }
+export type StreamEvent = { type: z.infer<typeof eventType>; stepName?: string; stepId?: string }
 
 const errorMessages = {
   AUTH_FAILED: '访问令牌无效，请重新输入',
   INPUT_VALIDATION_FAILED: '输入不符合接口要求，请检查正文、长度和附加参数',
   RUN_TIMEOUT: '执行超时，请缩短输入或检查运行时限',
+  TRANSPORT_TIMEOUT: '浏览器等待响应超时，运行结果未确认。重新运行前请核对服务端日志。',
   RUN_CANCELLED: '服务端已取消本次运行',
   MODEL_UNAVAILABLE: '模型服务暂时不可用，请用请求 ID 查看服务端日志',
   OUTPUT_INVALID: '输出未通过校验，请核对响应字段与输出契约',

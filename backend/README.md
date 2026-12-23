@@ -53,7 +53,15 @@ uv run --locked python -m app.main
 
 ### 单次运行控制
 
-空项目不提供取消接口。注册后，`GET /api/v1/catalog` 通过响应头 `X-Run-Control: cancel-v1` 声明支持，清单 JSON 保持不变。平台 JSON、AG-UI 和步骤流调用可按以下步骤启用控制。
+`GET /api/v1/catalog` 返回入口数组，响应禁止缓存。空项目返回 `[]`，不发布运行能力，也不提供取消接口。注册后，清单每项的 `kind`、`protocol`、`json_path` 和 `stream_path` 指明该入口的调用方式。响应头补充服务能力。
+
+| 响应头 | 含义 |
+| --- | --- |
+| `X-Run-Control: cancel-v1` | 平台 JSON、AG-UI 和步骤流支持单次运行控制 |
+| `X-Stream-Features` | 逗号分隔。`keepalive` 表示平台流支持空闲心跳。有 Workflow 时增加 `step-id`，仅适用于步骤流 |
+| `X-Run-Timeout-Seconds` | `off` 表示关闭服务端总时限。数值为秒，大于 0 且不超过 110 |
+
+代理需保留这些响应头。缺失时客户端按未声明处理。启用控制时遵守以下约定。
 
 1. 每次 HTTP 请求单独生成 `X-Correlation-ID`。发起运行时另生成 `X-Run-ID`（随机 UUID，允许去掉连字符）和 `X-Run-Key`（32 个随机字节编码成 64 位小写十六进制）。这两个头一起发送，凭证仅供本次运行使用。AG-UI 正文的 `runId` 必须等于运行 ID，`threadId` 独立生成。不要用业务标识、服务令牌或会话 ID 代替控制凭证。
 2. 需要取消时，向下表的地址发送 POST，沿用本次 `X-Run-Key` 和服务鉴权，换新的请求 ID。保留原请求，等待其结果。不要自动重发任务。
@@ -84,7 +92,11 @@ AG-UI 校验实际文本分片拼出的对象和上游完成事件。两者不�
 | 原生流 | `RunCompleted`、`TeamRunCompleted` 或 `WorkflowCompleted` | `RunError`、`TeamRunError` 或 `WorkflowError` |
 | AG-UI 与步骤流 | 收到 `RUN_FINISHED` 后解析完整 JSON | 收到 `RUN_ERROR` 或流中断时丢弃片段 |
 
-Agent 和 Team 设置 `stream_events=false` 时只保留原生内容或错误事件。工作流步骤流通过 `STEP_STARTED` 和 `STEP_FINISHED` 携带步骤名，最终结果在 `TEXT_MESSAGE_CONTENT` 中发送。所有流的 HTTP 200 仅表示已建立连接。
+Agent 和 Team 设置 `stream_events=false` 时只保留原生内容或错误事件。平台 AG-UI 复用 Agno 的事件转换。平台 AG-UI 和步骤流均由 FastAPI 分帧，空闲约 15 秒发送一条 `: ping` 注释。Nginx 关闭缓冲、压缩和上游重试，读取空闲时限为 120 秒。心跳不延长执行总时限。所有流的 HTTP 200 仅表示已建立连接。
+
+步骤流的 `STEP_STARTED` 与 `STEP_FINISHED` 携带相同的 `stepId` 和 `stepName`。每次运行按开始顺序分配 `s1`、`s2` 等标识，同名并行步骤和循环中的每次执行都有独立编号。每次运行重新编号，日志联查还需 `run_id`。名称使用不含业务数据的静态标签。只在最终 `TEXT_MESSAGE_CONTENT` 发送结果，步骤缺失、重复或不匹配时流不能成功。原生接口保留 Agno 标识。
+
+平台为每次调用复制工作流。当前锁定的 Agno 2.5.5 在 `Workflow.deep_copy()` 中重新构建 `Step`，未保留自定义 `on_error`，不能依赖该选项实现暂停或审批。若 Agno 仅在最终结果中标明某步失败，平台按内部标识关联已开始的步骤，在日志和追踪中记录失败，向客户端发送 `RUN_ERROR`，不补造 `STEP_FINISHED`。
 
 `AGENT_RUN_TIMEOUT_SECONDS` 是可选的 HTTP POST 执行总时限。开发和测试默认关闭，生产默认 90 秒，显式设为 `off` 可关闭。超时后尚未发响应头时返回 504，已建立的事件流发送对应错误事件。工具调用次数按组件限制。阻塞 I/O、外部写入和跨进程任务仍要自行设置终止与补偿策略。
 

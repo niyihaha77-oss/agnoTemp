@@ -1,23 +1,44 @@
 import { CodeOutlined } from '@ant-design/icons'
 import { Button, Drawer, Typography } from 'antd'
 import { useState } from 'react'
-import { requestBody, type Mode } from '../api/protocol'
-import type { Entry } from '../features/catalog'
+import { requestBody, type Mode, type RunCapabilities } from '../api/protocol'
+import { kindNames, type Entry } from '../features/catalog'
 
-export function RequestExample({ agent, mode, auth }: {
+export function RequestExample({ agent, mode, auth, capabilities }: {
   agent: Entry
   mode: Mode
   auth: boolean
+  capabilities: RunCapabilities
 }) {
   const [open, setOpen] = useState(false)
-  const json = JSON.stringify(requestBody(mode, agent.example || '请输入正文', 'demo-001', agent.protocol), null, 2)
+  const { canCancel, timeoutSeconds, keepalive, stepIds } = capabilities
+  const workflow = agent.protocol === 'events'
+  const json = JSON.stringify(requestBody(mode, agent.example || '请输入正文',
+    '00000000-0000-4000-8000-000000000001', agent.protocol), null, 2)
   return (
     <>
-      <Button type="link" icon={<CodeOutlined />} onClick={() => setOpen(true)}>请求示例</Button>
+      <Button type="link" icon={<CodeOutlined aria-hidden="true" />} onClick={() => setOpen(true)}>请求示例</Button>
       <Drawer title={agent.name + ' · 请求示例'} open={open} onClose={() => setOpen(false)}>
+        <Typography.Title level={5}>入口能力</Typography.Title>
+        <Typography.Paragraph>
+          {kindNames[agent.kind]} · HTTP JSON 与{workflow ? '步骤流 SSE' : ' AG-UI'}。
+          {workflow ? '两种方式都接受入口声明的附加参数。' : 'AG-UI 仅发送正文，附加参数请用 JSON。'}
+          {workflow && stepIds && '按 stepId 区分同名或并行步骤。'}
+        </Typography.Paragraph>
+        <Typography.Paragraph>
+          服务端时限{timeoutSeconds === null ? '已关闭' : timeoutSeconds ? '为 ' + timeoutSeconds + ' 秒' : '未声明'}。
+          {keepalive && '流式连接空闲时发送心跳。'}
+          {canCancel ? '支持请求取消，以原调用的终态为准。' : '仅停止接收，服务端可能继续运行。'}
+        </Typography.Paragraph>
         <Typography.Paragraph copyable>POST {agent.endpoints[mode]}</Typography.Paragraph>
         <p>Content-Type: application/json</p>
+        <p>Accept: {mode === 'stream' ? 'text/event-stream' : 'application/json'}</p>
         {auth && <p>Authorization: Bearer &lt;服务令牌&gt;</p>}
+        {canCancel && <Typography.Paragraph>
+          如需取消，每次新建独立的 X-Run-ID 和随机的 X-Run-Key，仅通过请求头传递凭证。
+          {mode === 'stream' && !workflow && '请求体 runId 与 X-Run-ID 保持一致。'}
+          X-Correlation-ID 用于关联单次 HTTP 请求。
+        </Typography.Paragraph>}
         <Typography.Paragraph copyable={{ text: json }}>示例请求体</Typography.Paragraph>
         <pre className="request-code">{json}</pre>
         <p>{mode === 'stream' && agent.protocol === 'events'

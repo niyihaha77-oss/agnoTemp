@@ -1,6 +1,6 @@
 import { expect } from 'vitest'
 import { z } from 'zod'
-import { healthSchema } from '../src/api/protocol'
+import { healthSchema, readCapabilities } from '../src/api/protocol'
 import { agents } from '../src/features/agents'
 import { resolveCatalog } from '../src/features/catalog'
 import type { AgentFeature } from '../src/features/defineAgent'
@@ -43,6 +43,12 @@ export async function localService(port: string | undefined) {
   const catalog = await fetch(base + '/api/v1/catalog', { redirect: 'error' })
   expect(catalog.ok).toBe(true)
   const entries = resolveCatalog(await catalog.json(), agents)
+  expect(catalog.headers.get('Cache-Control')).toContain('no-store')
+  const capabilities = readCapabilities(catalog.headers)
+  expect(capabilities.canCancel).toBe(entries.length > 0)
+  expect(capabilities.keepalive).toBe(entries.length > 0)
+  expect(capabilities.stepIds).toBe(entries.some((entry) => entry.kind === 'workflow'))
+  expect(capabilities.timeoutSeconds !== undefined).toBe(entries.length > 0)
   checkEntryProxies(entries)
   const ids = entries.map(({ id }) => id).sort()
   expect([...previewCases.keys()].sort()).toEqual(ids)

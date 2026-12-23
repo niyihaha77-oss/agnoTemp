@@ -193,6 +193,66 @@ async def test_control_headers_and_stream_identity(settings, monkeypatch, servic
         assert legacy.headers["X-Run-ID"] == service_logs("run.finished")[-1]["run_id"]
 
 
+async def test_catalog_declares_only_available_stream_features(settings, monkeypatch):
+    async with client(settings, monkeypatch) as api:
+        reply = await api.get("/api/v1/catalog")
+        assert reply.json() == []
+        for header in ("X-Run-Control", "X-Stream-Features", "X-Run-Timeout-Seconds"):
+            assert header not in reply.headers
+    async with client(settings, monkeypatch, probe_spec()) as api:
+        reply = await api.get("/api/v1/catalog")
+        assert reply.headers["X-Stream-Features"] == "keepalive"
+        assert reply.headers["X-Run-Timeout-Seconds"] == "off"
+    limited = settings.model_copy(update={"run_timeout_seconds": 1.5})
+    async with client(limited, monkeypatch, GROUP, workflow(finish)) as api:
+        reply = await api.get("/api/v1/catalog")
+        assert reply.headers["X-Stream-Features"] == "keepalive, step-id"
+        assert reply.headers["X-Run-Timeout-Seconds"] == "1.5"
+        assert reply.headers["Cache-Control"] == "no-store"
+        assert reply.headers["X-Run-Control"] == "cancel-v1"
+
+
+@pytest.mark.parametrize("entry", ["probe", "group", "pipe"])
+async def test_idle_heartbeat_does_not_extend_deadline(settings, monkeypatch, entry, service_logs):
+    # 只缩短框架的心跳间隔，使用真实流、调度与运行预算。
+    monkeypatch.setattr("fastapi.routing._PING_INTERVAL", 0.02)
+    closed = asyncio.Event()
+
+    async def wait(*args, **kwargs):
+        try:
+            await asyncio.Event().wait()
+        finally:
+            closed.set()
+
+    async def slow_stream(*args, **kwargs):
+        yield await wait()
+
+    async def wait_step(step_input: StepInput) -> StepOutput:
+        return await wait()
+
+    monkeypatch.setattr(ProbeModel, "ainvoke_stream", slow_stream)
+    settings = settings.model_copy(update={"run_timeout_seconds": 0.4})
+    flow = workflow(Step(name="work", executor=wait_step))
+    h = headers()
+    path = f"/api/{entry}/agui"
+    body = {**agui("合成"), "runId": h["X-Run-ID"]}
+    if entry == "pipe":
+        path, body = "/api/pipe/events", {"text": "合成"}
+    async with client(settings, monkeypatch, probe_spec(), GROUP, flow) as api, asyncio.timeout(5):
+        response = await api.post(path, headers=h, json=body)
+        frames = events(response)
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["X-Accel-Buffering"] == "no"
+        assert response.text.count(": ping\n\n") >= 1
+        assert frames[0]["runId"] == h["X-Run-ID"]
+        assert frames[-1]["type"] == "RUN_ERROR"
+        assert frames[-1]["code"] == "RUN_TIMEOUT"
+        assert "RUN_FINISHED" not in response.text
+        assert closed.is_set()
+        assert h["X-Run-ID"] not in await aget_active_runs()
+        assert service_logs("run.finished")[0]["outcome"] == "timeout"
+
+
 async def test_cancel_still_requires_service_auth(settings, monkeypatch):
     settings = settings.model_copy(update={"api_key": SecretStr("service-token")})
     async with client(settings, monkeypatch, probe_spec()) as api:

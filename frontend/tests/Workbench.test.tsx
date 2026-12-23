@@ -89,6 +89,50 @@ async function controlledRequest() {
 }
 
 describe('Agent 调试台', () => {
+  it('按入口声明解释能力，步骤可区分，复制的诊断只含本次运行元数据', async () => {
+    catalogRequest.mockResolvedValueOnce(Response.json([flow], { headers: {
+      'X-Stream-Features': 'keepalive, step-id, private-extension', 'X-Run-Timeout-Seconds': '90',
+    } }))
+    const stream = [
+      { type: 'RUN_STARTED' },
+      { type: 'STEP_STARTED', stepName: 'Prepare', stepId: 's1' },
+      { type: 'STEP_FINISHED', stepName: 'Prepare', stepId: 's1' },
+      { type: 'TEXT_MESSAGE_CONTENT', delta: '{"value":"private-result"}' },
+      { type: 'RUN_FINISHED' },
+    ].map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('')
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
+      new Response(': ping\n\n' + stream, { headers: {
+        'Content-Type': 'text/event-stream', 'X-Correlation-ID': 'flow-123',
+      } }),
+    )
+    const user = await setup()
+    fireEvent.change(screen.getByLabelText('输入正文'), { target: { value: 'private-input' } })
+    await user.click(screen.getByRole('button', { name: '请求示例' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText('入口能力')).toBeTruthy()
+    expect(dialog.getByText(/90 秒/)).toBeTruthy()
+    expect(dialog.getByText(/stepId/)).toBeTruthy()
+    expect(dialog.getByText(/仅停止接收/)).toBeTruthy()
+    expect(screen.getByRole('dialog').textContent).not.toContain('private')
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: /运行 Workflow/ }))
+    await screen.findByText('已完成')
+    await user.click(screen.getByRole('tab', { name: '事件流' }))
+    expect(screen.getAllByText(/s1 · Prepare/)).toHaveLength(2)
+    const details = await openDiagnostics(user)
+    expect(details.textContent).toContain('响应头耗时')
+    expect(details.textContent).toContain('首个事件')
+    expect(details.textContent).toContain('心跳次数1')
+    expect(details.textContent).not.toContain('private')
+    await user.click(within(details).getByRole('button', { name: '复制诊断' }))
+    const copied = await navigator.clipboard.readText()
+    expect(copied).not.toMatch(/private|Prepare|stepName|token|key|delta/i)
+    expect(JSON.parse(copied)).toMatchObject({
+      correlationId: 'flow-123', protocol: 'events', status: 'completed', heartbeats: 1, chunks: 1,
+    })
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
   it('取消用独立请求，202 后继续等终态，凭证和不完整输出不能进入页面', async () => {
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
     const { user, runId, key, id, respond, signal } = await controlledRequest()
@@ -113,6 +157,11 @@ describe('Agent 调试台', () => {
     expect(info.textContent).not.toContain('http.request.rejected')
     expect(document.body.textContent).not.toContain(key)
     expect(document.body.textContent).not.toMatch(/已完成|返回内容|private-error/)
+    await user.click(within(info).getByRole('button', { name: '复制诊断' }))
+    const copied = await navigator.clipboard.readText()
+    expect(JSON.parse(copied)).toMatchObject({ runId, status: 'cancelled', code: 'RUN_CANCELLED' })
+    expect(copied).not.toContain(key)
+    expect(copied).not.toMatch(/private-error|初始内容|返回内容|delta/)
   })
 
   it('响应运行 ID 不匹配时释放流，拒绝把其他运行的结果显示为成功', async () => {

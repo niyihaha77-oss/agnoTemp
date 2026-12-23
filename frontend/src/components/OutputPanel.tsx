@@ -39,11 +39,29 @@ const resultNames = {
 const connections = { connecting: '连接中', connected: '已连接', closed: '已关闭', disconnected: '已断开' }
 
 function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 'profile'>) {
+  const { message } = App.useApp()
   const [expanded, setExpanded] = useState(false)
   const canInspect = run.id && run.duration !== undefined
   const rejected = run.status !== 'cancelled' && run.httpStatus !== undefined && run.httpStatus >= 400 && run.httpStatus < 500
   const command = 'uv run --locked python -m app.core.trace_report --profile ' + profile
     + ' --correlation-id=' + run.id
+  async function copyDiagnostics() {
+    // 仅复制白名单标识、结果和计时，不序列化整个状态、事件或步骤名。
+    const data = {
+      correlationId: run.id, runId: run.runId, profile, protocol, httpStatus: run.httpStatus,
+      status: run.status, code: run.code, connection: run.connection, stopped: run.stopped,
+      durationMs: run.duration, headersMs: run.headersMs,
+      firstEventMs: run.firstEventMs, firstContentMs: run.firstContentMs,
+      chunks: protocol === 'json' ? undefined : run.chunks,
+      heartbeats: protocol === 'json' ? undefined : run.heartbeats,
+    }
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(data, null, 2))
+      void message.success('已复制本次运行诊断')
+    } catch {
+      void message.info('浏览器未授权剪贴板，请手动复制诊断信息')
+    }
+  }
   return (
     <footer>
       <div className="run-meta" aria-live="polite">
@@ -67,13 +85,18 @@ function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 
             {run.connection && <div><dt>连接状态</dt><dd>{connections[run.connection]}</dd></div>}
             <div><dt>客户端结果</dt><dd>{run.stopped ? '已停止接收' : resultNames[run.status]}</dd></div>
             <div><dt>客户端耗时</dt><dd>{run.duration} ms</dd></div>
+            {run.headersMs !== undefined && <div><dt>响应头耗时</dt><dd>{run.headersMs} ms</dd></div>}
+            {run.firstEventMs !== undefined && <div><dt>首个事件</dt><dd>{run.firstEventMs} ms</dd></div>}
             {run.firstContentMs !== undefined &&
               <div><dt>首段内容</dt><dd>{run.firstContentMs} ms</dd></div>}
             {protocol !== 'json' && <div><dt>文本分片</dt><dd>{run.chunks}</dd></div>}
+            {protocol !== 'json' && <div><dt>心跳次数</dt><dd>{run.heartbeats}</dd></div>}
           </dl>
           <p>请求 ID <code>{run.id}</code></p>
           {run.runId && <p>运行 ID <code>{run.runId}</code></p>}
           {run.code && <p>错误码 <code>{run.code}</code></p>}
+          <Button size="small" icon={<CopyOutlined aria-hidden="true" />}
+            onClick={() => void copyDiagnostics()}>复制诊断</Button>
           {!run.httpStatus && <p>浏览器未收到响应头。用请求 ID 检查请求是否到达服务端。</p>}
           {rejected && <p>按 <code>correlation_id</code> 查找 <code>
             {run.httpStatus === 403 ? 'auth.denied' : 'http.request.rejected'}
@@ -137,7 +160,7 @@ export function OutputPanel({ run, profile, protocol, tab, onTab }: Props) {
                   <li key={index}>
                     <code>{event.type}</code>
                     <small>+{event.offsetMs} ms</small>
-                    {event.stepName && <span>{event.stepName}</span>}
+                    {event.stepName && <span>{event.stepId && event.stepId + ' · '}{event.stepName}</span>}
                   </li>
                 ))}
               </ol>
@@ -147,7 +170,7 @@ export function OutputPanel({ run, profile, protocol, tab, onTab }: Props) {
             {tab === 'preview' && protocol !== 'json' && run.events.some((e) => e.stepName) &&
               <ol className="steps" aria-label="工作流步骤">
                 {run.events.filter((e) => e.stepName).map((e, i) => (
-                  <li key={i}>{e.stepName} · {e.type === 'STEP_STARTED' ? '开始' : '完成'}</li>
+                  <li key={i}>{e.stepId && e.stepId + ' · '}{e.stepName} · {e.type === 'STEP_STARTED' ? '开始' : '完成'}</li>
                 ))}
               </ol>}
             {running && <div className="processing" role="status"><Spin size="small" />

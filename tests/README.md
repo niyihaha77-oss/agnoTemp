@@ -48,13 +48,13 @@ uv run python -m tests check tests.scaffold.test_environment
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme tests.scaffold.test_template.TemplateTest.test_git_ignores_local_files_but_keeps_team_hooks tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes
-python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http
+python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http tests.integration.test_smoke.WorkflowSmokeTest
 uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
 uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_http.py::test_agui_stream_has_deltas_and_typed_final_content tests/test_http.py::test_agui_checks_delivered_object tests/test_http.py::test_agui_preserves_omitted_defaults tests/test_http.py::test_agui_normalizes_the_delivered_text tests/test_http.py::test_non_json_numbers_do_not_log_success tests/test_http.py::test_agui_delivers_the_normalized_object tests/test_http.py::test_local_aliases_across_protocols
 uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_control.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 corepack enable pnpm
 (cd frontend && pnpm install --frozen-lockfile)
-(cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts)
+(cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts tests/contracts.test.ts)
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
@@ -103,7 +103,9 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 在 `frontend/` 执行 `pnpm test tests/agents.test.ts` 可检查定制组件、默认输入、样例和代理规则。`test_current_project` 与 `platform` 还会检查真实清单中每个入口的 JSON 与流式路径能否命中开发和预览代理，覆盖通用页面。路径按原文登记，传输时自动编码。同名入口通过 ID 选择并核对展示名。新增[自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 
-`smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都需要独立的合成输入与预期输出。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 可用 `steps` 检查完成顺序。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对页面预期、`/openapi.json` 路由和页面选择器。
+`smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都需要独立的合成输入与预期输出。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 用 `stepId` 核对同名步骤配对，存在固定完成顺序时还可设置 `steps`。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对清单能力、页面预期、`/openapi.json` 路由和页面选择器。
+
+心跳、服务端总时限和取消运行在 `backend/tests/test_control.py` 验证。浏览器等待时限与事件配对分别在 `frontend/tests/contracts.test.ts`、`frontend/tests/stream.test.ts` 验证。部署页面检查窄屏请求示例、步骤编号和诊断元数据。
 
 短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。
 

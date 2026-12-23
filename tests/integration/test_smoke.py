@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.__main__ import main
-from tests.integration.smoke import Sample, check, local_service
+from tests.integration.smoke import Sample, check, compare_stream, local_service
 
 
 def response(data, content_type="text/event-stream"):
@@ -154,6 +154,45 @@ class SmokeTest(unittest.TestCase):
 
 
 class WorkflowSmokeTest(unittest.TestCase):
+    def test_interleaved_step_ids_and_multiline_frames(self):
+        def verify(steps, *, end_id="run"):
+            events = [
+                {"type": "RUN_STARTED", "runId": "run"},
+                *steps,
+                {"type": "TEXT_MESSAGE_CONTENT", "delta": '{"ok":true}'},
+                {"type": "RUN_FINISHED", "runId": end_id},
+            ]
+            frames = [
+                b"\r\n".join(
+                    b"data: " + line for line in json.dumps(event, indent=2).encode().splitlines()
+                )
+                for event in events
+            ]
+            stream = response(b"\r\n\r\n: ping\r\n\r\n".join(frames))
+            stream.headers["X-Run-ID"] = "run"
+            sample = Sample("处理", {"ok": True})
+            return compare_stream(
+                lambda *args: stream, "/api/pipe/events", sample, sample.expected, True
+            )
+
+        a = {"type": "STEP_STARTED", "stepId": "s1", "stepName": "prepare"}
+        b = {**a, "stepId": "s2"}
+        done_a = {**a, "type": "STEP_FINISHED"}
+        done_b = {**b, "type": "STEP_FINISHED"}
+        self.assertEqual(verify([a, b, done_b, done_a]), 1)
+        for invalid in (
+            [a, done_b],
+            [a, a, done_a, done_a],
+            [a, done_a, a, done_a],
+            [a, {**done_a, "stepName": "different"}],
+            [a, {"type": "STEP_FINISHED", "stepName": "prepare"}],
+            [{**a, "stepId": "private"}, {**done_a, "stepId": "private"}],
+        ):
+            with self.subTest(steps=invalid), self.assertRaisesRegex(RuntimeError, "步骤"):
+                verify(invalid)
+        with self.assertRaisesRegex(RuntimeError, "runId"):
+            verify([a, done_a], end_id="different")
+
     def run_flow(self, *, mismatch=False, step="prepare", reversed_steps=False):
         calls = []
 

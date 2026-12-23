@@ -1,67 +1,146 @@
 import { eventType, RunError, runFailure, type StreamEvent } from './protocol'
 
-// 对浏览器按任意字节切分的响应做 UTF-8 解码，再按 SSE 空行划分事件。
+interface StreamOptions {
+  threadId?: string
+  requireStepIds?: boolean
+  onHeartbeat?: () => void
+  onActivity?: () => void
+}
+
+function invalid(reason: string): never {
+  throw new RunError(reason, 'OUTPUT_INVALID')
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    // 浏览器的 SyntaxError 可能带上原始片段。
+    invalid('事件流未返回有效 JSON，请检查服务和代理配置')
+  }
+}
+
+// 新步骤流以运行内的实例 ID 配对。旧清单允许按同名步骤的未完成次数配对。
+function stepTracker(requireIds: boolean) {
+  const opened = new Map<string, string>()
+  const seen = new Set<string>()
+  const counts = new Map<string, number>()
+  let identified = requireIds ? true : undefined
+  return {
+    accept(type: 'STEP_STARTED' | 'STEP_FINISHED', data: Record<string, unknown>): StreamEvent {
+      const { stepName, stepId } = data
+      if (typeof stepName !== 'string' || !stepName.trim()) invalid('步骤事件缺少名称')
+      const name = /^[\p{L}\p{N}_.: -]{1,96}$/u.test(stepName) ? stepName : '未显示步骤名'
+      identified ??= stepId !== undefined
+      if (identified !== (stepId !== undefined)) invalid('步骤标识不一致')
+      if (stepId !== undefined) {
+        if (typeof stepId !== 'string' || !/^s[1-9]\d{0,8}$/.test(stepId)) invalid('步骤标识无效')
+        if (type === 'STEP_STARTED') {
+          if (seen.has(stepId)) invalid('步骤标识重复')
+          seen.add(stepId)
+          opened.set(stepId, stepName)
+        } else {
+          if (opened.get(stepId) !== stepName) invalid('步骤完成事件不匹配')
+          opened.delete(stepId)
+        }
+        return { type, stepId, stepName: name }
+      }
+      const count = counts.get(stepName) ?? 0
+      if (type === 'STEP_STARTED') counts.set(stepName, count + 1)
+      else if (!count) invalid('工作流步骤缺少开始事件')
+      else if (count === 1) counts.delete(stepName)
+      else counts.set(stepName, count - 1)
+      return { type, stepName: name }
+    },
+    complete() {
+      if (opened.size || counts.size) invalid('工作流步骤尚未完成')
+    },
+  }
+}
+
 export async function readEventStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: StreamEvent) => void,
   runId?: string,
+  options: StreamOptions = {},
 ): Promise<unknown> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  let buffer = ''
+  const steps = stepTracker(!!options.requireStepIds)
   let output = ''
   let started = false
   let finished = false
   let eof = false
-  const activeSteps = new Map<string, number>()
+  let message: string | undefined
+  let expectedRun = runId
+  let expectedThread = options.threadId
+  const messages = new Set<string>()
 
-  function accept(frame: string) {
-    const data = frame.split(/\r?\n/).filter((line) => line.startsWith('data:'))
-      .map((line) => line.slice(5).trimStart()).join('\n')
-    if (!data) return
-    const event: unknown = JSON.parse(data)
-    if (!event || typeof event !== 'object' || !('type' in event)
-      || typeof event.type !== 'string' || finished) {
-      throw new RunError('事件流格式异常')
+  function accept(data: string) {
+    const raw = parseJson(data)
+    if (!raw || typeof raw !== 'object' || !('type' in raw) || typeof raw.type !== 'string' || finished) {
+      invalid('事件流格式异常')
     }
+    const event = raw as Record<string, unknown>
     const type = eventType.parse(event.type)
-    if (runId && (type === 'RUN_STARTED' || type === 'RUN_FINISHED')
-      && (!('runId' in event) || event.runId !== runId)) {
-      throw new RunError('事件流运行 ID 不匹配', 'OUTPUT_INVALID')
+    if (type === 'RUN_STARTED') {
+      if (typeof event.runId === 'string') expectedRun ??= event.runId
+      if (typeof event.threadId === 'string') expectedThread ??= event.threadId
     }
-    const delta = 'delta' in event ? event.delta : undefined
+    if (expectedRun && (type === 'RUN_STARTED' || type === 'RUN_FINISHED' || 'runId' in event)
+      && event.runId !== expectedRun) invalid('事件流运行 ID 不匹配')
+    if (expectedThread && 'threadId' in event && event.threadId !== expectedThread) {
+      invalid('事件流线程 ID 不匹配')
+    }
     if (type === 'RUN_ERROR') {
       onEvent({ type })
-      throw runFailure('code' in event ? event.code : undefined)
+      throw runFailure(event.code)
     }
     if (type === 'RUN_STARTED') {
-      if (started) throw new RunError('收到重复的运行开始事件')
+      if (started) invalid('收到重复的运行开始事件')
       started = true
     }
-    if (!started) throw new RunError('事件流缺少开始标记')
-    if (type === 'TEXT_MESSAGE_CONTENT') {
-      if (typeof delta !== 'string') throw new RunError('文本分片格式异常')
-      output += delta
-      if (delta) onEvent({ type })
-    } else if (type === 'STEP_STARTED' || type === 'STEP_FINISHED') {
-      if (!('stepName' in event) || typeof event.stepName !== 'string' || !event.stepName.trim()) {
-        throw new RunError('步骤事件缺少名称')
+    if (!started) invalid('事件流缺少开始标记')
+    const { messageId, delta } = event
+    if (type === 'TEXT_MESSAGE_START') {
+      if (message || (output && !messages.size) || typeof messageId !== 'string'
+        || !messageId.trim() || messages.has(messageId)) {
+        invalid('消息开始事件无效或重复')
       }
-      const { stepName } = event
-      // 并行或循环中可能多次出现同名步骤，每次完成都要有对应的开始。
-      const count = activeSteps.get(stepName) ?? 0
-      if (type === 'STEP_STARTED') activeSteps.set(stepName, count + 1)
-      else if (!count) throw new RunError('工作流步骤缺少开始事件')
-      else if (count === 1) activeSteps.delete(stepName)
-      else activeSteps.set(stepName, count - 1)
-      const name = /^[\p{L}\p{N}_.: -]{1,96}$/u.test(stepName) ? stepName : '未显示步骤名'
-      onEvent({ type, stepName: name })
-    } else {
-      onEvent({ type })
-    }
-    if (type === 'RUN_FINISHED') {
-      if (activeSteps.size) throw new RunError('工作流步骤尚未完成')
+      messages.add(messageId)
+      message = messageId
+    } else if (type === 'TEXT_MESSAGE_END') {
+      if (!message || messageId !== message) invalid('消息结束事件不匹配')
+      message = undefined
+    } else if (type === 'TEXT_MESSAGE_CONTENT') {
+      // Workflow 只发送无 messageId 的最终 JSON。AG-UI 消息须在开始和结束之间。
+      if (messageId !== message || (!message && messages.size)) invalid('消息分片不匹配')
+      if (typeof delta !== 'string') invalid('文本分片格式异常')
+      output += delta
+      if (!delta) return
+    } else if (type === 'STEP_STARTED' || type === 'STEP_FINISHED') {
+      onEvent(steps.accept(type, event))
+      return
+    } else if (type === 'RUN_FINISHED') {
+      steps.complete()
+      if (message) invalid('文本消息尚未完成')
       finished = true
+    }
+    onEvent({ type })
+  }
+
+  // SSE 支持 CR、LF 和 CRLF。跨读取边界的 CRLF 只能计为一次换行。
+  let partial = ''
+  let afterCR = false
+  const data: string[] = []
+  function line(text: string) {
+    if (text === '' && data.length) {
+      accept(data.join('\n'))
+      data.length = 0
+    } else if (text === ': ping') {
+      options.onHeartbeat?.()
+    } else if (text === 'data' || text.startsWith('data:')) {
+      data.push(text.slice(5).replace(/^ /, ''))
     }
   }
 
@@ -69,18 +148,25 @@ export async function readEventStream(
     while (!eof) {
       const { done, value } = await reader.read()
       eof = done
+      if (value?.length) options.onActivity?.()
+      let chunk: string
       try {
-        buffer += decoder.decode(value, { stream: !done })
+        chunk = decoder.decode(value, { stream: !done })
       } catch {
-        throw new RunError('事件流包含无效的 UTF-8 数据')
+        invalid('事件流包含无效的 UTF-8 数据')
       }
-      const frames = buffer.split(/\r?\n\r?\n/)
-      buffer = frames.pop() ?? ''
-      for (const frame of frames) accept(frame)
+      if (!chunk) continue
+      if (afterCR && chunk.startsWith('\n')) chunk = chunk.slice(1)
+      afterCR = chunk.endsWith('\r')
+      const lines = chunk.split(/\r\n|[\r\n]/)
+      lines[0] = partial + lines[0]
+      partial = lines.pop() ?? ''
+      for (const text of lines) line(text)
     }
-    if (buffer.trim()) accept(buffer)
+    if (partial) line(partial)
+    line('')
     if (!finished) throw runFailure('STREAM_INTERRUPTED')
-    return JSON.parse(output) as unknown
+    return parseJson(output)
   } finally {
     if (!eof) await reader.cancel().catch(() => undefined)
     reader.releaseLock()

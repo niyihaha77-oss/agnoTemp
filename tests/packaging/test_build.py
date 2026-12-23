@@ -115,6 +115,14 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(listener, "127.0.0.1:7777")
         nginx = (ROOT / "deploy/nginx.conf").read_text(encoding="utf-8")
         self.assertIn(f"proxy_pass http://{listener};", nginx)
+        for directive in (
+            "gzip off;",
+            "proxy_next_upstream off;",
+            "proxy_buffering off;",
+            "proxy_read_timeout 120s;",
+            "proxy_hide_header X-Run-Key;",
+        ):
+            self.assertIn(directive, nginx)
 
     def run_script(self, stage: str, expected: int, calls: list[str], *, existing=True):
         with tempfile.TemporaryDirectory() as tmp:

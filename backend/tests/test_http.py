@@ -533,7 +533,7 @@ async def test_native_stream_must_end_cleanly(
 
 
 async def test_agno_warnings_never_log_model_data(registered_client, invalid_model, caplog, capsys):
-    # Agno 使用独立的 RichHandler，默认不向根日志器传播。
+    # Agno 的独立处理器默认不向根日志器传播。
     agent_logger.addHandler(caplog.handler)
     try:
         reply = await registered_client.post("/api/probe", json={"text": "private-input"})

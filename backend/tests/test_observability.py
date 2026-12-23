@@ -14,7 +14,7 @@ import httpx
 import pytest
 from agno.agent import Agent
 from agno.models.openai import OpenAILike
-from agno.utils.log import agent_logger, team_logger, workflow_logger
+from agno.utils.log import ColoredRichHandler, agent_logger, team_logger, workflow_logger
 from openinference.instrumentation.agno import AgnoInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -191,6 +191,44 @@ def test_server_emits_one_json_line_per_agno_diagnostic(monkeypatch):
     diagnostics = [json.loads(line) for line in output.getvalue().splitlines()]
     assert len(diagnostics) == 4
     assert all(row["event"] == "sdk.diagnostic" and row["level"] == "ERROR" for row in diagnostics)
+
+
+def test_standalone_uses_json_and_keeps_host_handlers(monkeypatch, capsys):
+    host = StringIO()
+    custom = logging.StreamHandler(host)
+    previous = type(
+        ColoredRichHandler.__name__,
+        (logging.StreamHandler,),
+        {"__module__": ColoredRichHandler.__module__},
+    )
+    for source in (agent_logger, team_logger, workflow_logger):
+        monkeypatch.setattr(source, "handlers", [previous(), ColoredRichHandler(), custom])
+    configure_agno_logging()
+    configure_agno_logging()
+    for source in (agent_logger, team_logger, workflow_logger):
+        source.error("private-model")
+    out, err = capsys.readouterr()
+    assert "private-" not in out + err + host.getvalue()
+    assert len(host.getvalue().splitlines()) == 3
+    assert [json.loads(line)["event"] for line in (out + err).splitlines()] == [
+        "sdk.diagnostic"
+    ] * 3
+
+
+def test_handler_failure_never_prints_original_exception(monkeypatch, capsys):
+    for source in (agent_logger, team_logger, workflow_logger):
+        monkeypatch.setattr(source, "handlers", list(source.handlers))
+    monkeypatch.setattr(logging.getLogger("uvicorn.error"), "filters", [])
+    output = StringIO()
+    configure_agno_logging(stream=output)
+    output.close()
+    try:
+        raise RuntimeError("private-trace")
+    except RuntimeError:
+        agent_logger.exception("private-argument")
+    out, err = capsys.readouterr()
+    assert "private-" not in out + err
+    assert json.loads(err)["event"] == "sdk.write_failed"
 
 
 def test_server_does_not_repeat_raw_asgi_errors(caplog, monkeypatch):

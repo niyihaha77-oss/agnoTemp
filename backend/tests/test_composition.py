@@ -10,9 +10,15 @@ import pytest
 from agno.agent import Agent
 from agno.metrics import MessageMetrics
 from agno.models.response import ModelResponse
+from agno.run.workflow import (
+    StepCompletedEvent,
+    StepErrorEvent,
+    StepStartedEvent,
+    WorkflowCompletedEvent,
+)
 from agno.team import Team
 from agno.team.mode import TeamMode
-from agno.workflow import Step, StepInput, StepOutput
+from agno.workflow import Loop, Parallel, Step, StepInput, StepOutput, Workflow
 from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
 from pydantic import Field
 
@@ -271,6 +277,98 @@ async def test_workflow_native_json_and_steps(settings, monkeypatch, service_log
     assert all(row["outcome"] == "success" for row in details)
     assert all(row["duration_ms"] >= 0 for row in details[-2:])
     assert [row["workflow_steps"] for row in service_logs("run.finished")] == [1] * 4
+
+
+async def test_step_ids_pair_parallel_and_repeated_steps(
+    settings, monkeypatch, service_logs, caplog
+):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+    release = asyncio.Event()
+
+    async def left(step_input: StepInput) -> StepOutput:
+        await release.wait()
+        return finish(step_input)
+
+    async def right(step_input: StepInput) -> StepOutput:
+        release.set()
+        return finish(step_input)
+
+    entry = workflow(
+        Parallel(
+            Step(name="work", step_id="private-left", executor=left),
+            Step(name="work", step_id="private-right", executor=right),
+        ),
+        Loop(
+            steps=[Step(name="work", step_id="private-repeat", executor=finish)], max_iterations=2
+        ),
+        Step(name="done", executor=finish),
+    )
+    async with connect(settings, monkeypatch, entry) as client, asyncio.timeout(8):
+        response = await client.post("/api/pipe/events", json={"text": "合成"})
+        frames = events(response)
+        assert frames[-1]["type"] == "RUN_FINISHED"
+        start = [e for e in frames if e["type"] == "STEP_STARTED"]
+        end = [e for e in frames if e["type"] == "STEP_FINISHED"]
+        assert [e["stepName"] for e in start] == ["work"] * 4 + ["done"]
+        assert [e["stepId"] for e in start] == ["s1", "s2", "s3", "s4", "s5"]
+        assert sorted(e["stepId"] for e in end) == [e["stepId"] for e in start]
+        assert all(set(e) == {"type", "stepName", "stepId"} for e in start + end)
+        details = service_logs("workflow.step.finished")
+        assert [row["step_id"] for row in details] == [e["stepId"] for e in end]
+        assert "private-" not in response.text + str(details)
+        assert service_logs("run.finished")[0]["workflow_steps"] == 5
+
+
+async def test_workflow_filters_unsafe_step_metadata(settings, monkeypatch, service_logs, caplog):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+    entry = workflow(Step(name="unsafe=private", step_id="private-id", executor=finish))
+    async with connect(settings, monkeypatch, entry) as client:
+        response = await client.post("/api/pipe/events", json={"text": "合成"})
+        frames = events(response)
+        assert frames[1]["stepName"] == frames[2]["stepName"] == "未显示步骤名"
+        assert frames[1]["stepId"] == frames[2]["stepId"] == "s1"
+        assert "private" not in response.text + str(service_logs("workflow.step.finished"))
+
+
+async def test_explicit_step_error_keeps_instance_id(settings, monkeypatch, service_logs, caplog):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+
+    async def stream(*args, **kwargs):
+        step = dict(step_id="private-id", step_name="same", step_index=0)
+        yield StepStartedEvent(**step)
+        yield StepErrorEvent(**step, error="private-error")
+
+    monkeypatch.setattr(Workflow, "arun", stream)
+    async with connect(settings, monkeypatch, workflow(finish)) as client:
+        response = await client.post("/api/pipe/events", json={"text": "合成"})
+    frames = events(response)
+    assert [frame["type"] for frame in frames] == ["RUN_STARTED", "STEP_STARTED", "RUN_ERROR"]
+    [record] = service_logs("workflow.step.finished")
+    assert record["step_id"] == frames[1]["stepId"] == "s1"
+    assert record["outcome"] == "error"
+    assert "private-" not in response.text + caplog.text
+
+
+@pytest.mark.parametrize("broken", ["missing", "duplicate", "mismatch", "renamed"])
+async def test_invalid_step_pairs_never_report_success(settings, monkeypatch, service_logs, broken):
+    async def stream(*args, **kwargs):
+        yield StepStartedEvent(step_id="first", step_name="same", step_index=0)
+        if broken == "duplicate":
+            yield StepStartedEvent(step_id="first", step_name="same", step_index=0)
+        if broken != "missing":
+            yield StepCompletedEvent(
+                step_id="other" if broken == "mismatch" else "first",
+                step_name="other" if broken == "renamed" else "same",
+                step_index=0,
+            )
+        yield WorkflowCompletedEvent(content=ProbeResult(value="private-result"))
+
+    monkeypatch.setattr(Workflow, "arun", stream)
+    async with connect(settings, monkeypatch, workflow(finish)) as client:
+        response = await client.post("/api/pipe/events", json={"text": "合成"})
+        assert events(response)[-1]["code"] == "STREAM_INTERRUPTED"
+        assert "RUN_FINISHED" not in response.text and "private-result" not in response.text
+        assert service_logs("run.finished")[0]["outcome"] == "error"
 
 
 @pytest.mark.parametrize("succeeds", [True, False])

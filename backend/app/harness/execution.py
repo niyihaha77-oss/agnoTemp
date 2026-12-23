@@ -115,7 +115,9 @@ class RunStats:
             ),
         )
 
-    def step(self, name: str | None, success: bool, duration: float | None) -> None:
+    def step(
+        self, name: str | None, success: bool, duration: float | None, step_id: str | None = None
+    ) -> None:
         self.workflow_steps += 1
         self.step_errors += int(not success)
         record_detail(
@@ -123,6 +125,7 @@ class RunStats:
             dict(
                 self.identity,
                 step_name=name,
+                step_id=step_id,
                 outcome="success" if success else "error",
                 duration_ms=milliseconds(duration),
             ),

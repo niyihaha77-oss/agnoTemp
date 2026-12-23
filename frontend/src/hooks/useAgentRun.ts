@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { cancelRun, createControl, runAgent, Unauthorized } from '../api/client'
-import { RunError, type ErrorCode, type Fields, type Mode, type StreamEvent } from '../api/protocol'
+import { RunError, type ErrorCode, type Fields, type Mode, type RunCapabilities, type StreamEvent } from '../api/protocol'
 import type { Entry } from '../features/catalog'
 import type { RunResult } from '../features/defineAgent'
 
@@ -17,6 +17,9 @@ export interface RunState {
   cancelWarning?: string
   httpStatus?: number
   duration?: number
+  headersMs?: number
+  firstEventMs?: number
+  heartbeats?: number
   firstContentMs?: number
   chunks?: number
   result?: RunResult
@@ -35,12 +38,12 @@ function explain(error: unknown) {
 
 interface Pending {
   controller: AbortController
-  snapshot: () => { duration: number; chunks: number }
+  snapshot: () => { duration: number; chunks: number; heartbeats: number }
   requestCancel?: () => Promise<void>
   cancelling?: boolean
 }
 
-export function useAgentRun(onUnauthorized: (message: string) => void, canCancel: boolean) {
+export function useAgentRun(onUnauthorized: (message: string) => void, capabilities: RunCapabilities) {
   const [run, setRun] = useState<RunState>(initial)
   const current = useRef<Pending | null>(null)
 
@@ -58,24 +61,27 @@ export function useAgentRun(onUnauthorized: (message: string) => void, canCancel
     const started = performance.now()
     const elapsed = () => Math.round(performance.now() - started)
     let chunks = 0
+    let heartbeats = 0
     let inText = false
-    const snapshot = () => ({ duration: elapsed(), chunks })
+    const snapshot = () => ({ duration: elapsed(), chunks, heartbeats })
     const pending: Pending = { controller, snapshot }
     current.current = pending
     const active = () => current.current === pending && !controller.signal.aborted
     setRun({ ...initial, status: 'running', connection: 'connecting' })
     try {
-      const control = canCancel ? createControl(agent.kind, agent.id) : undefined
+      const control = capabilities.canCancel ? createControl(agent.kind, agent.id) : undefined
       if (control) pending.requestCancel = () => cancelRun(control, token, controller.signal)
       const raw = await runAgent({
-        endpoints: agent.endpoints, mode, text, token, fields, control,
+        endpoints: agent.endpoints, mode, text, token, fields, control, capabilities,
         protocol: agent.protocol, signal: controller.signal,
         onRequest: (id, httpStatus, runId) => {
+          const headersMs = httpStatus ? elapsed() : undefined
           if (active()) setRun((prev) => ({
-            ...prev, id, httpStatus, runId, connection: httpStatus ? 'connected' : 'connecting',
+            ...prev, id, httpStatus, runId, headersMs, connection: httpStatus ? 'connected' : 'connecting',
           }))
         },
-        onEvent: ({ type, stepName }) => {
+        onHeartbeat: () => { heartbeats++ },
+        onEvent: ({ type, stepName, stepId }) => {
           if (!active()) return
           const textEvent = type === 'TEXT_MESSAGE_CONTENT'
           if (textEvent) {
@@ -87,9 +93,10 @@ export function useAgentRun(onUnauthorized: (message: string) => void, canCancel
           const offsetMs = elapsed()
           setRun((prev) => ({
             ...prev,
+            firstEventMs: prev.firstEventMs ?? offsetMs,
             firstContentMs: prev.firstContentMs ?? (textEvent ? offsetMs : undefined),
             truncated: prev.truncated || prev.events.length === eventLimit,
-            events: [...prev.events, { type, stepName, offsetMs }].slice(-eventLimit),
+            events: [...prev.events, { type, stepName, stepId, offsetMs }].slice(-eventLimit),
           }))
         },
       })
@@ -107,7 +114,7 @@ export function useAgentRun(onUnauthorized: (message: string) => void, canCancel
       const stats = snapshot()
       const { message, code } = explain(error)
       const status: Status = code === 'RUN_CANCELLED' ? 'cancelled' : code === 'RUN_TIMEOUT' ? 'timeout'
-        : code === 'STREAM_INTERRUPTED' ? 'unknown' : 'failed'
+        : code === 'STREAM_INTERRUPTED' || code === 'TRANSPORT_TIMEOUT' ? 'unknown' : 'failed'
       setRun((prev) => ({
         ...prev, ...stats, status, code, error: message, cancelWarning: undefined,
         connection: status === 'unknown' ? 'disconnected' : 'closed',

@@ -3,7 +3,9 @@
 import json
 import logging
 import re
+import sys
 import tomllib
+from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,7 +27,7 @@ _LOG_FIELDS = frozenset(
     "environment provider port entry_count entry_id entry_kind protocol run_id method route status "
     "outcome duration_ms input_tokens output_tokens budget_ms error_code error_type source "
     "component_id model_id model_calls ttft_ms tool_name tool_calls tool_errors "
-    "step_name workflow_steps step_errors trace_enabled trace_sample_rate".split()
+    "step_id step_name workflow_steps step_errors trace_enabled trace_sample_rate".split()
 )
 RUN_ID = re.compile(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
 with (APP_DIR.parent / "pyproject.toml").open("rb") as manifest:
@@ -71,17 +73,36 @@ def _redact_child(record: logging.LogRecord) -> bool:
     return True
 
 
+class _DiagnosticHandler(logging.StreamHandler):
+    def handleError(self, record: logging.LogRecord) -> None:
+        # 标准处理器写入失败时会打印当前异常链，即使 LogRecord 已脱敏。
+        with suppress(OSError, ValueError):
+            print(_serialize("sdk.write_failed", logging.ERROR), file=sys.stderr)
+
+
 def configure_agno_logging(*, stream: TextIO | None = None, level: str = "INFO") -> None:
     sources = (agent_logger, team_logger, workflow_logger)
     if stream is not None:
         # 服务进程使用单行输出，避免 RichHandler 自动换行。
-        handler = logging.StreamHandler(stream)
+        handler = _DiagnosticHandler(stream)
         handler.setLevel(level)
         for source in sources:
             source.handlers = [handler]
         # Uvicorn 会在应用异常退出时再次记录 ASGI 堆栈。
         logging.getLogger("uvicorn.error").addFilter(_redact_sdk)
     for source in sources:
+        # 模块重新载入后旧处理器的类对象会改变。按来源识别，合并 Agno 默认输出，保留宿主处理器。
+        installed = any(isinstance(handler, _DiagnosticHandler) for handler in source.handlers)
+        for handler in tuple(source.handlers):
+            kind = type(handler)
+            if kind.__module__ != "agno.utils.log" or kind.__name__ != "ColoredRichHandler":
+                continue
+            source.removeHandler(handler)
+            if not installed:
+                plain = _DiagnosticHandler()
+                plain.setLevel(handler.level)
+                source.addHandler(plain)
+                installed = True
         for handler in source.handlers:
             handler.addFilter(_redact_child)
     # 在创建 Agent 时安装，直接调用和 HTTP 服务均受保护。重复注册同一过滤器只生效一次。
@@ -110,6 +131,10 @@ def public_fields(fields: dict) -> dict:
     data = {}
     for key, value in fields.items():
         if key not in _LOG_FIELDS:
+            continue
+        if key == "step_id" and not (
+            isinstance(value, str) and re.fullmatch(r"s[1-9][0-9]{0,8}", value)
+        ):
             continue
         if key in {"component_id", "model_id", "tool_name", "step_name"} and not (
             isinstance(value, str) and re.fullmatch(r"[\w.:-]{1,96}", value)

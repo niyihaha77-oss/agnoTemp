@@ -14,9 +14,11 @@ import pytest
 from agno.db.sqlite import SqliteDb
 from agno.knowledge.knowledge import Knowledge
 from agno.models.response import ModelResponse
+from agno.workflow import Step, StepInput, StepOutput
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.trace import NonRecordingSpan, SpanContext, get_tracer_provider, use_span
 from probe import ProbeModel, probe_spec
+from test_composition import events, finish, workflow
 
 from app import registry
 from app.application import create_app
@@ -36,8 +38,8 @@ def options(tmp_path):
 
 
 @asynccontextmanager
-async def client_for(settings, monkeypatch, *, empty=False):
-    monkeypatch.setattr(registry, "ENTRIES", () if empty else (probe_spec(),))
+async def client_for(settings, monkeypatch, *, empty=False, entry=None):
+    monkeypatch.setattr(registry, "ENTRIES", () if empty else (entry or probe_spec(),))
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
@@ -189,6 +191,44 @@ async def test_agui_run_id_never_records_the_bearer(
     assert {row["name"] for row in spans} >= {"agent.run", "model.finished"}
     assert key not in json.dumps(spans)
     assert key.encode() not in settings.trace_file.read_bytes()
+
+
+@pytest.mark.parametrize("fails", [False, True])
+async def test_workflow_trace_matches_public_step_id(
+    options, monkeypatch, caplog, service_logs, fails
+):
+    def execute(step_input: StepInput) -> StepOutput:
+        if fails:
+            raise RuntimeError("private-error")
+        return finish(step_input)
+
+    entry = workflow(
+        Step(
+            name="check",
+            step_id="private-identifier",
+            executor=execute,
+            max_retries=0,
+        )
+    )
+    settings = options()
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+    async with client_for(settings, monkeypatch, entry=entry) as client:
+        response = await client.post("/api/pipe/events", json={"text": "private-input"})
+        frames = events(response)
+        assert frames[-1]["type"] == ("RUN_ERROR" if fails else "RUN_FINISHED")
+        assert frames[1]["type"] == "STEP_STARTED"
+        assert "private-identifier" not in response.text and "private-error" not in response.text
+    correlation = response.headers["X-Correlation-ID"]
+    spans = trace_report.report(settings.trace_file, correlation_id=correlation)
+    [detail] = [row for row in spans if row["name"] == "workflow.step.finished"]
+    [record] = service_logs("workflow.step.finished")
+    assert detail["run_id"] == record["run_id"] == response.headers["X-Run-ID"]
+    assert detail["step_id"] == record["step_id"] == frames[1]["stepId"] == "s1"
+    assert detail["outcome"] == record["outcome"] == ("error" if fails else "success")
+    if fails:
+        assert service_logs("run.finished")[0]["error_code"] == "WORKFLOW_STEP_FAILED"
+        assert not any(frame["type"] == "STEP_FINISHED" for frame in frames)
+    assert "private-" not in json.dumps(spans) + caplog.text
 
 
 async def test_rejected_bearer_is_not_echoed_as_correlation_id(options, monkeypatch, caplog):

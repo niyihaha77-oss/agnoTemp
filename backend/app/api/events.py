@@ -1,29 +1,29 @@
 """公开入口复用 Agno 的 AG-UI 转换器，步骤流只传进度与最终对象。"""
 
 import json
+import re
+from typing import Annotated
 
 from ag_ui.core import EventType, RunAgentInput, RunErrorEvent
-from ag_ui.encoder import EventEncoder
 from agno.os.interfaces.agui import AGUI
 from agno.os.interfaces.agui.router import run_agent, run_team
 from agno.run.workflow import WorkflowRunEvent
-from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.sse import EventSourceResponse
 
 from app.core.contracts import TextRequest
 from app.harness.execution import RunError
 from app.workflows import ValidatedWorkflow
 
-from .control import ActiveRun, begin_run
+from .control import begin_run
 
 
 class PlatformAGUI(AGUI):
     def get_router(self) -> APIRouter:
         router = APIRouter(prefix=self.prefix, tags=self.tags)
-        encoder = EventEncoder()
 
-        @router.post("/agui")
-        async def run_agent_agui(run_input: RunAgentInput, request: Request):
+        # 在发送响应头前校验请求并登记运行。FastAPI 负责 SSE 分帧、空闲心跳和断开清理。
+        async def prepare(run_input: RunAgentInput, request: Request):
             # 2.5.5 会将 forwardedProps.user_id 作为运行身份，平台不接受客户端指定。
             if run_input.forwarded_props:
                 raise HTTPException(422, "此入口不接受 forwardedProps 扩展参数")
@@ -33,19 +33,19 @@ class PlatformAGUI(AGUI):
                 run_agent(self.agent, run_input) if self.agent else run_team(self.team, run_input)
             )
 
-            async def stream():
-                async for event in source:
-                    if event.type == EventType.RUN_ERROR:
-                        event = RunErrorEvent(
-                            type=EventType.RUN_ERROR,
-                            code=run.error_code or "RUN_FAILED",
-                            message=RunError.message,
-                        )
-                    yield encoder.encode(event)
+            return run, source
 
-            return StreamingResponse(
-                stream(), media_type="text/event-stream", headers={"Cache-Control": "no-store"}
-            )
+        @router.post("/agui", response_class=EventSourceResponse)
+        async def run_agent_agui(prepared: Annotated[tuple, Depends(prepare)]):
+            run, source = prepared
+            async for event in source:
+                if event.type == EventType.RUN_ERROR:
+                    event = RunErrorEvent(
+                        type=EventType.RUN_ERROR,
+                        code=run.error_code or "RUN_FAILED",
+                        message=RunError.message,
+                    )
+                yield event.model_dump(mode="json", by_alias=True)
 
         @router.get("/status")
         async def get_status():
@@ -54,36 +54,39 @@ class PlatformAGUI(AGUI):
         return router
 
 
-def _encode(kind: str, **fields) -> str:
-    return "data: " + json.dumps({"type": kind, **fields}, ensure_ascii=False) + "\n\n"
-
-
-async def _events(run: ActiveRun, request: TextRequest):
-    yield _encode("RUN_STARTED", runId=run.run_id)
-    async for event in run.component.arun(
-        input=request.to_agent_input(), user_id=request.biz_id, stream=True, run_id=run.run_id
-    ):
-        match event.event:
-            case WorkflowRunEvent.step_started:
-                yield _encode("STEP_STARTED", stepName=event.step_name)
-            case WorkflowRunEvent.step_completed:
-                yield _encode("STEP_FINISHED", stepName=event.step_name)
-            case WorkflowRunEvent.workflow_completed:
-                yield _encode(
-                    "TEXT_MESSAGE_CONTENT", delta=json.dumps(event.content, ensure_ascii=False)
-                )
-                yield _encode("RUN_FINISHED", runId=run.run_id)
-                return
-    yield _encode("RUN_ERROR", code=run.error_code or "RUN_FAILED", message=RunError.message)
-
-
 def workflow_events(workflow: ValidatedWorkflow, request_model: type[TextRequest]):
-    async def stream(request: request_model, http: Request):
+    async def prepare(request: request_model, http: Request):
         run = begin_run(http, workflow.deep_copy())
-        return StreamingResponse(
-            _events(run, request),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+        return run, run.component.arun(
+            input=request.to_agent_input(), user_id=request.biz_id, stream=True, run_id=run.run_id
         )
+
+    async def stream(prepared: Annotated[tuple, Depends(prepare)]):
+        run, source = prepared
+        yield {"type": "RUN_STARTED", "runId": run.run_id}
+        async for event in source:
+            match event.event:
+                case WorkflowRunEvent.step_started | WorkflowRunEvent.step_completed:
+                    name = event.step_name or ""
+                    if not name.strip() or not re.fullmatch(r"[\w.: -]{1,96}", name):
+                        name = "未显示步骤名"
+                    started = event.event == WorkflowRunEvent.step_started
+                    yield {
+                        "type": "STEP_STARTED" if started else "STEP_FINISHED",
+                        "stepId": event.step_id,
+                        "stepName": name,
+                    }
+                case WorkflowRunEvent.workflow_completed:
+                    yield {
+                        "type": "TEXT_MESSAGE_CONTENT",
+                        "delta": json.dumps(event.content, ensure_ascii=False),
+                    }
+                    yield {"type": "RUN_FINISHED", "runId": run.run_id}
+                    return
+        yield {
+            "type": "RUN_ERROR",
+            "code": run.error_code or "RUN_FAILED",
+            "message": RunError.message,
+        }
 
     return stream

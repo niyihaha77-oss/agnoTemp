@@ -122,3 +122,76 @@ it('并行步骤可交错完成，拒绝无匹配或未闭合的步骤', async (
     await expect(read(bad)).rejects.toThrow(/步骤/)
   }
 })
+
+it('按步骤实例 ID 配对同名并行步骤，拒绝重复、混用和不匹配', async () => {
+  const step = (stepId: unknown, finish = false, stepName = '校验') => 'data: ' + JSON.stringify({
+    type: finish ? 'STEP_FINISHED' : 'STEP_STARTED', stepName, stepId,
+  }) + '\n\n'
+  const events: StreamEvent[] = []
+  const read = (steps: string) => readEventStream(stream(start + steps + message('{}') + end),
+    (event) => events.push(event), undefined, { requireStepIds: true })
+  expect(await read(step('s1') + step('s2') + step('s2', true) + step('s1', true))).toEqual({})
+  expect(events.filter((e) => e.stepId).map((e) => e.stepId)).toEqual(['s1', 's2', 's2', 's1'])
+  for (const invalid of [
+    step('s1') + step('s2', true),
+    step('s1') + step('s1', true, '不同'),
+    step('s1') + step('s1') + step('s1', true) + step('s1', true),
+    (step('s1') + step('s1', true)).repeat(2),
+    step('s1') + step(undefined, true),
+    step(undefined) + step(undefined, true),
+    step('private-identifier') + step('private-identifier', true),
+  ]) await expect(read(invalid)).rejects.toThrow(/步骤/)
+  expect(JSON.stringify(events)).not.toContain('private')
+})
+
+it('严格配对 AG-UI 消息，拒绝串线、重复和未闭合的消息', async () => {
+  const frame = (type: string, messageId: string) =>
+    'data: ' + JSON.stringify({ type, messageId, delta: '{}' }) + '\n\n'
+  const open = frame('TEXT_MESSAGE_START', 'm1')
+  const text = frame('TEXT_MESSAGE_CONTENT', 'm1')
+  const close = frame('TEXT_MESSAGE_END', 'm1')
+  const read = (body: string) => readEventStream(stream(start + body + end), () => {})
+  expect(await read(open + text + close)).toEqual({})
+  for (const invalid of [open + text, open + open + text + close, text + close,
+    open + text.replace('m1', 'm2') + close, open + text + close.replace('m1', 'm2'),
+    message(' ') + open + text + close, open + text + close + message(' ')]) {
+    await expect(read(invalid)).rejects.toThrow(/消息/)
+  }
+})
+
+it('识别跨字节的 CR、CRLF 与心跳注释，心跳不会进入文本或事件列表', async () => {
+  const events: StreamEvent[] = []
+  let heartbeats = 0
+  const mixed = ': ping\r\n\r\n' + start + ': ping\r\r' + message('{"内容":"正常"}').replaceAll('\n', '\r') + end
+  const value = await readEventStream(stream(mixed), (event) => events.push(event), undefined,
+    { onHeartbeat: () => { heartbeats++ } })
+  expect(value).toEqual({ 内容: '正常' })
+  expect(heartbeats).toBe(2)
+  expect(events.map((e) => e.type)).toEqual(['RUN_STARTED', 'TEXT_MESSAGE_CONTENT', 'RUN_FINISHED'])
+})
+
+it('拒绝其他运行的错误终态、消息片段和线程标识', async () => {
+  const frame = (event: object) => 'data: ' + JSON.stringify(event) + '\n\n'
+  const open = frame({ type: 'RUN_STARTED', runId: 'original', threadId: 'one' })
+  const close = frame({ type: 'RUN_FINISHED', runId: 'original', threadId: 'one' })
+  const read = (data: string) => readEventStream(stream(data), () => {}, 'original', { threadId: 'one' })
+  await expect(read(open + frame({ type: 'RUN_ERROR', runId: 'other', code: 'RUN_CANCELLED' })))
+    .rejects.toThrow(/运行 ID/)
+  await expect(read(open + frame({ type: 'TEXT_MESSAGE_CONTENT', runId: 'other', delta: '{}' }) + close))
+    .rejects.toThrow(/运行 ID/)
+  await expect(read(open + message('{}') + close.replace('one', 'two'))).rejects.toThrow(/线程 ID/)
+})
+
+it('未启用取消时也核对首尾标识，拒绝泄漏损坏帧和结果正文', async () => {
+  const open = start.replace('"}', '","runId":"one","threadId":"first"}')
+  const close = end.replace('"}', '","runId":"one","threadId":"first"}')
+  const read = (data: string) => readEventStream(stream(data), () => {})
+  expect(await read(open + message('{}') + close)).toEqual({})
+  await expect(read(open + message('{}') + close.replace('one', 'two'))).rejects.toThrow(/运行 ID/)
+  await expect(read(open + message('{}') + close.replace('first', 'second'))).rejects.toThrow(/线程 ID/)
+  for (const broken of ['data: private-frame\n\n', message('private-result')]) {
+    const result = read(start + broken + end)
+    await expect(result).rejects.toMatchObject({ code: 'OUTPUT_INVALID' })
+    await expect(result).rejects.not.toThrow(/private/)
+  }
+})
