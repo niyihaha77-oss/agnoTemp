@@ -80,7 +80,7 @@ def hooks_hint() -> str | None:
             timeout=10,
         )
         location = subprocess.run(
-            ["git", "rev-parse", "--git-path", "hooks/pre-commit"],
+            ["git", "rev-parse", "--git-path", "hooks/pre-commit", "--show-prefix"],
             cwd=ROOT,
             capture_output=True,
             encoding="utf-8",
@@ -92,7 +92,8 @@ def hooks_hint() -> str | None:
     if location.returncode:
         return None
     value = configured.stdout.strip() if configured.returncode == 0 else ""
-    hook = (ROOT / location.stdout.strip()).resolve()
+    path, _, prefix = location.stdout.strip().partition("\n")
+    hook = (ROOT / path).resolve()
     if hook == (ROOT / ".githooks/pre-commit").resolve():
         if not hook.is_file():
             return "缺少 .githooks/pre-commit，请核对开发包是否完整"
@@ -101,6 +102,8 @@ def hooks_hint() -> str | None:
         return None
     if value:
         return f"core.hooksPath 指向 {value}，按 tests/README 将 check_boundaries.py --staged 接入该流程"
+    if prefix:
+        return "服务位于多项目仓库中，请将本服务的 check_boundaries.py --staged 接入仓库提交流程"
     if hook.exists():
         return "已有 .git/hooks/pre-commit，按 tests/README 将 check_boundaries.py --staged 接入原有流程"
     return "运行 git config --local core.hooksPath .githooks 启用提交前检查"

@@ -4,7 +4,7 @@
 
 拿到 PRD 后，先按[选型指南](documents/需求分析与架构选型指南.md)确定执行方式、权限与验收标准，确认后再开发。
 
-[开发操作手册](documents/Agent开发操作手册.md) · [项目文件树](#项目文件树) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
+[开发操作手册](documents/Agent开发操作手册.md) · [接入已有平台](documents/Agent开发操作手册.md#接入已有平台) · [项目文件树](#项目文件树) · [协作规范](AGENTS.md) · [文档索引](documents/README.md) · [English](README.en.md)
 
 ## 1. 拉取与启动
 
@@ -132,7 +132,7 @@ agnoTemp/
 │   │   ├── hooks/       连接和运行状态
 │   │   └── styles/      页面样式
 │   └── tests/          前端测试
-├── tests/              联调、离线评测、打包、脚手架与边界检查
+├── tests/              联调、迁移验收、离线评测、打包与边界检查
 ├── deploy/             Nginx、容器入口及可选的模型配置和追踪库挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
 ├── .agents/skills/     Codex 项目技能
@@ -168,7 +168,7 @@ agnoTemp/
 
 测试代码、夹具、模拟和测试专用配置仅放在 `tests/`、`backend/tests/` 或 `frontend/tests/`。业务代码禁止导入测试模块。新增入口的专属测试按需放入 `backend/tests/entries/` 和 `frontend/tests/entries/`，CI 按目录执行。
 
-本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。首次克隆后可[启用本地钩子](tests/README.md#新克隆启用保护)，也可按[工作流命令](tests/README.md#本地复现-github-actions)复现远端检查。
+本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。首次克隆后可[启用本地钩子](tests/README.md#新克隆启用保护)，服务在[多项目仓库](tests/README.md#多项目仓库)时沿用父仓库的提交流程，也可按[工作流命令](tests/README.md#本地复现-github-actions)复现远端检查。
 
 ## 3. 环境与配置
 
@@ -202,7 +202,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 | `test` | `local` | [测试样例](backend/app/config/test.env.example)，无模型重试。pytest 使用隔离配置 |
 | `prod` | `azure` | [生产样例](backend/app/config/prod.env.example)，也可选择 `openai`。需要服务令牌，关闭文档，启动时探测模型服务 |
 
-`AGENT_HOST`、`AGENT_PORT` 调整本机 Python 监听。Compose 和直接运行镜像时，[容器入口](deploy/entrypoint.sh)均将这两项固定为 `127.0.0.1:7777`，Nginx 监听 80。更改外部端口时分别使用 `AGENT_HTTP_PORT` 或 `-p`。前端开发用的 `API_PROXY_TARGET` 写在 [frontend/.env.example](frontend/.env.example) 的本地副本。并行调试参见[独立服务端口设置](documents/Agent开发操作手册.md#5-开发和测试)。任何令牌都不能写入浏览器构建变量。
+`AGENT_HOST`、`AGENT_PORT` 调整本机 Python 监听。Compose 和直接运行镜像时，[容器入口](deploy/entrypoint.sh)均将这两项固定为 `127.0.0.1:7777`，Nginx 监听 80。更改外部端口时分别使用 `AGENT_HTTP_PORT` 或 `-p`。复制 [frontend/.env.example](frontend/.env.example) 为 `frontend/.env`，按需指定开发端口 `AGENT_DEV_PORT`、预览端口 `AGENT_PREVIEW_PORT` 和代理目标 `API_PROXY_TARGET`。多服务用[按路径分流](frontend/README.md#自定义接口代理)。并行调试参见[独立服务端口设置](documents/Agent开发操作手册.md#5-开发和测试)。任何令牌都不能写入浏览器构建变量。
 
 默认开发环境使用 `local`，无需密钥。注册 Agent 后可选择云模型。
 
@@ -235,7 +235,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
 
-调试台的「请求示例」展示基础请求体和运行能力。扩展字段按 OpenAPI 中对应的 POST 接口填写。长编号按字符串传输，避免浏览器舍入。切到 AG-UI 时只发送正文。运行或等待取消期间不可刷新入口。「停止接收」、浏览器超时或网关返回未标明原因的 504 后，先查日志再决定是否重试。详见[运行控制](backend/README.md#单次运行控制)。
+调试台的「请求示例」展示基础请求体和运行能力。扩展字段按 OpenAPI 中对应的 POST 接口填写。长编号按字符串传输，避免浏览器舍入。切到 AG-UI 时只发送正文。运行或等待取消期间不可刷新入口。「停止接收」、浏览器超时或网关返回未标明原因的 504 后，先查日志再决定是否重试。详见[运行控制](backend/README.md#单次运行控制)。需要断线续传、跨进程查询或重启恢复时，先确认[后台任务方案](documents/Agent开发操作手册.md#单次运行与后台任务)。
 
 展开[运行诊断](documents/日志与可观测性规范.md#调试台运行诊断)核对连接、耗时、运行结果和错误码。「复制诊断」只包含本次运行的元数据。用请求 ID（`X-Correlation-ID`）查找请求，用运行 ID（`X-Run-ID`）核对 `run.finished`。步骤流按 `stepId` 区分同名步骤。流式请求即使返回 HTTP 200，也要确认完成事件与输出校验。
 
@@ -299,8 +299,9 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
 | 测试边界检查 | 根目录 | `uv run python scripts/check_boundaries.py --no-dialog` |
 | 冒烟判定回归 | 根目录 | `uv run python -m tests check tests.integration.test_smoke` |
+| 历史资源与上传契约 | 根目录 | 用[迁移验收](tests/README.md#迁移验收)记录旧版基线并与新版比较 |
 | 容器冒烟检查 | 根目录 | 启动容器后执行 `uv run python -m tests smoke --check-page` |
-| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run python -m tests platform --check-page`，验证空页面或已接入的每个入口 |
+| 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run python -m tests platform --check-page`，验证空页面或已接入的每个入口。加 `--screenshots` 保存页面基线 |
 | 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
 慢任务可给 `smoke` 或 `platform` 增加 `--run-timeout 45`，单位为秒。各层的[验收等待时间](tests/README.md#本机平台验收)和服务端执行时限分别设置。

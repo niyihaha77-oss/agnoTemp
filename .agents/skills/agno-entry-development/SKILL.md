@@ -19,6 +19,8 @@ description: 在方案确认后，为当前脚手架新增或修改 Agent、Team
 
 只向 `ENTRIES` 登记需要直接调用的入口。让普通和流式执行共用同一输出契约，复用[公共执行器](../../../backend/app/harness/execution.py)校验结果。提供可离线验证的 `local` 路径，按需绑定工具与[运行时技能](../../../backend/app/skills/)。
 
+涉及历史资源或文件上传时，先保留旧版的[迁移基线](../../../tests/README.md#迁移验收)。同时校验真实 multipart 请求与表单声明，避免仅凭生成的 OpenAPI 判断兼容性。
+
 ## 联调并验收
 
 1. 为入口在 [SAMPLES](../../../tests/integration/smoke.py) 和 [previewCases](../../../frontend/tests/previewCases.ts) 分别写接口与可见页面预期。先复用通用调试台，需要专用展示时再按[前端设计](../agno-frontend-design/SKILL.md)补充契约与组件。

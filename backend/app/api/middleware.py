@@ -7,6 +7,7 @@ from hmac import compare_digest
 from time import perf_counter
 from uuid import uuid4
 
+from agno.workflow import Workflow
 from pydantic import ValidationError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
@@ -39,7 +40,14 @@ async def validate_native_message(request: HTTPConnection) -> None:
     # FastAPI 已解析并缓存原生表单，只检查正文，保留 Agno 收到的原文。
     context = request_context.get()
     if isinstance(request, Request) and context and context.protocol == "native" and context.run:
-        checked_text((await request.form()).get("message"))
+        form = await request.form()
+        checked_text(form.get("message"))
+        # Agent 和 Team 由 Agno 检查后台执行所需的存储。Workflow 的额外表单字段
+        # 会透传到执行器，不能把显式后台请求悄悄变成一次前台写入。
+        if isinstance(context.run.component, Workflow):
+            background = str(form.get("background", "false")).strip().lower()
+            if background not in {"", "0", "false", "off", "no", "n", "f"}:
+                raise HTTPException(400, "此工作流仅支持前台运行，后台执行需单独接入持久任务")
 
 
 class RequestMiddleware:

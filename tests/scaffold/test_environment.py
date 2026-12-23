@@ -163,6 +163,14 @@ class EnvironmentTest(unittest.TestCase):
         status, report = self.run_checks(hooks={"config": "hooks/shared"})
         self.assertIn("check_boundaries.py --staged", report)
 
+    def test_nested_service_keeps_the_parent_hook_configuration(self):
+        status, report = self.run_checks(
+            hooks={"rev-parse": "../../.git/hooks/pre-commit\nmodules/example/\n"}
+        )
+        self.assertEqual(status, 0)
+        self.assertIn("check_boundaries.py --staged", report)
+        self.assertNotIn("git config --local core.hooksPath", report)
+
     def test_hooks_hint_checks_the_resolved_pre_commit_file(self):
         root = Path(__file__).resolve().parents[2]
         for path in ("other/.githooks", "not.githooks", str(root.parent / ".githooks")):

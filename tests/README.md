@@ -51,13 +51,13 @@ python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme tests.scaffold.test_template.TemplateTest.test_git_ignores_local_files_but_keeps_team_hooks tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite
-python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.scaffold.test_environment.EnvironmentTest.test_hooks_hint_checks_the_resolved_pre_commit_file tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http tests.integration.test_smoke.SmokeTest.test_requires_matching_run_thread_and_message_even_without_response_header tests.integration.test_smoke.SmokeTest.test_slow_run_budget_applies_to_posts_only tests.integration.test_smoke.WorkflowSmokeTest tests.integration.test_smoke.PlatformTest
+python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.scaffold.test_environment.EnvironmentTest.test_hooks_hint_checks_the_resolved_pre_commit_file tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http tests.integration.test_smoke.SmokeTest.test_requires_matching_run_thread_and_message_even_without_response_header tests.integration.test_smoke.SmokeTest.test_slow_run_budget_applies_to_posts_only tests.integration.test_smoke.WorkflowSmokeTest tests.integration.test_smoke.PlatformTest tests.integration.test_migration tests.scaffold.test_environment.EnvironmentTest.test_nested_service_keeps_the_parent_hook_configuration
 uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
 uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_http.py::test_agui_stream_has_deltas_and_typed_final_content tests/test_http.py::test_agui_checks_delivered_object tests/test_http.py::test_agui_preserves_omitted_defaults tests/test_http.py::test_agui_normalizes_the_delivered_text tests/test_http.py::test_non_json_numbers_do_not_log_success tests/test_http.py::test_agui_delivers_the_normalized_object tests/test_http.py::test_local_aliases_across_protocols
-uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_control.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_control.py tests/test_multipart.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 corepack enable pnpm
 (cd frontend && pnpm install --frozen-lockfile)
-(cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts tests/contracts.test.ts)
+(cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts tests/contracts.test.ts tests/proxy.test.ts)
 if [ -d backend/tests/entries ]; then uv run --directory backend --locked pytest -q tests/entries; fi
 if [ -d frontend/tests/entries ]; then (cd frontend && pnpm test tests/entries/); fi
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
@@ -83,7 +83,7 @@ uv run python scripts/check_env.py --require-docker
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_handbook_deployment
 ```
 
-完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，再构建独立 Compose 项目，核对入口和分块缓存策略、网关与应用日志的关联、413 拒绝记录、部署页面及容器退出码 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
+完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，记录入口清单与 multipart 基线，再构建独立 Compose 项目，对比两端契约并核对入口和分块缓存策略、网关与应用日志的关联、413 拒绝记录、部署页面及容器退出码 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
 
 ### 自建仓库的工作流
 
@@ -99,6 +99,8 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 | 验收静态资源 | `uv run python -m tests smoke --check-page` | 另查入口 HTML、脚本、样式及 React、Ant Design、契约分块的引用和响应类型，不执行页面脚本 |
 | Vite 代理联调 | `uv run python -m tests platform --port 5173` | 接口检查加 [jsdom 组件联调](../frontend/tests/Workbench.live.test.tsx)，使用当前源码 |
 | 部署验收 | `uv run python -m tests platform --check-page` | 接口、静态资源、组件联调及[部署页面浏览器测试](../frontend/tests/Workbench.deployed.test.ts) |
+
+可选 `platform --screenshots` 包含 `--check-page`。部署页面在填写样例、执行入口之前保存 1280×720、320×844、390×844 三个视口下的整页图。浏览器按 `zh-CN`、UTC 和 1 倍缩放打开。每次新建 `dist/screenshots-*/`，其中 `environment.json` 记录平台、浏览器版本、语言、时区、像素比、浏览器时间和首页响应的 HTTP 日期。品牌文字存在时还记录其实际字体。HTTP 日期以 UTC 表示，容器本地时区须另查。仅限合成数据，初始页也可能包含业务名称和示例。截图不进入交付包，视觉差异需人工核对。
 
 默认快检保留接口请求的 10 秒套接字超时，以及组件和浏览器原有的等待时间。慢任务可加 `--run-timeout 45`（1 至 3600 秒），只调整 POST 的套接字超时和 `platform` 等待单次运行响应与结果的时间。传输中的数据和心跳会重置套接字的空闲计时。健康检查、清单、静态资源、[浏览器自身时限](../frontend/README.md#入口能力与连接)和服务执行预算保持不变。验收超时不代表服务端已停止，重试前先查 `run.finished`。
 
@@ -129,6 +131,19 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 短 JSON 可以只含一个文本分片。冒烟检查会拒绝 `RUN_ERROR`、重复开始或完成、缺失或不完整的内容和 JSON 结果不一致。需要验证多分片行为时，使用专门的长样例和接口断言。
 
+## 迁移验收
+
+[迁移命令](integration/migration.py)只读访问 `127.0.0.1` 上的免令牌 `local` 服务，先检查健康状态与公开清单，不跟随跳转。仅用合成数据。在同一份源码目录中分别对旧版、新版执行，按[存储恢复步骤](../documents/Agent开发操作手册.md#存储恢复与上传契约)选取真实存在的稳定资源。
+
+```sh
+uv run python -m tests migration --port 17777 --record release1 --get /api/v1/catalog
+uv run python -m tests migration --port 18777 --compare release1 --get /api/v1/catalog
+```
+
+- `--get` 可重复，使用不含查询参数、片段和凭据的原始路径，顺序保持一致。检查 HTTP 200、非空内容、MIME 类型、长度和 SHA-256。`dist/release1.migration.json` 只保存路径摘要和比对元数据，不覆盖已有基线。
+- `--uploads` 可单独使用。它比较 `/openapi.json` 的 POST、PUT、PATCH 中 multipart 路径、请求体必填标记和表单结构，解析 FastAPI 的顶层组件引用。没有表单时返回失败。它不会发送文件，实际上传须另跑[后端用例](../backend/tests/test_multipart.py)及项目的旧客户端。
+- 失败时先按序号核对路径、数据卷和下载字节。契约摘要变化时比对两个版本的 OpenAPI，确认兼容性再更新基线。迁移命令本身的回归可运行 `uv run python -m tests check tests.integration.test_migration`。
+
 ## 越界确认
 
 1. **写入前**，团队成员和 Harness 先确认目的目录。移动或复制时同时确认来源和目标。应用外部补丁前需人工审阅全部路径和内容，无法完整识别时按越界处理。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
@@ -136,6 +151,8 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 3. **提交前**，Git 钩子读取暂存区的文件，检查 Git 识别出的重命名和复制的来源与目标。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
 
 交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。
+
+正式模块中的 `spec_reader.py`、`from .spec_reader import …` 或 `def test_connection()` 可能命中测试标记。若实际表达产品规范或连接探测，建议用 `specification_reader.py` 和 `probe_connection`。已触发时仍须先暂停并取得本次弹窗确认，再改名、同步引用和复验。对外路由及已发布的操作标识须单独核对。真实测试移到测试目录。
 
 ### 新克隆启用保护
 
@@ -148,7 +165,7 @@ git config --show-origin --get core.hooksPath
 git rev-parse --git-path hooks/pre-commit
 ```
 
-第一条无输出且第二条指向的位置没有现有钩子时执行以下命令，只影响当前克隆。
+仅当服务根目录就是 Git 仓库根目录、第一条无输出且第二条指向的位置没有现有钩子时执行下列命令。子目录服务使用[多项目仓库](#多项目仓库)的做法。
 
 ```sh
 git config --local core.hooksPath .githooks
@@ -159,6 +176,19 @@ uv run python scripts/check_boundaries.py --no-dialog
 已有钩子时保留原配置，把 `uv run python -X utf8 scripts/check_boundaries.py --staged` 接入原有提交前流程，并传递非零退出码。提交前流程和远端检查的范围见[本地复现 GitHub Actions](#本地复现-github-actions)。
 
 使用 Codex CLI 时，在可信 Git 工作区打开 `/hooks`，审阅并信任本仓库的 `PreToolUse` 定义。新定义或变更后需再次审阅。详见 [Codex Hooks](https://developers.openai.com/codex/hooks/)。未信任时钩子不会执行，Harness 仍必须遵守[根规范](../AGENTS.md)的事前确认规则。
+
+### 多项目仓库
+
+在服务目录执行 `git rev-parse --show-prefix`。非空表示当前服务在仓库子目录中。保留父仓库已有的 `core.hooksPath`，从仓库根把下面第二条命令接入已有的提交前流程，传递非零退出码。路径换成实际服务目录。第一条用于单独检查工作区。
+
+```sh
+uv run --quiet --directory "services/my-service" python -X utf8 scripts/check_boundaries.py --no-dialog
+uv run --quiet --directory "services/my-service" python -X utf8 scripts/check_boundaries.py --staged
+```
+
+暂存检查只检查服务内的变更，从 Git 索引按仓库前缀读取将要提交的内容。其他项目由各自的检查负责。跨服务移动仍需核查来源与目标。Codex 钩子默认从 Git 根加载，父仓库接入时需在原有钩子中明确将 `--directory` 指向该服务，保留输入事件与退出码。确认本地钩子可信且能执行。
+
+### 检查范围
 
 写入检查识别 `apply_patch` 和部分直接指定目标路径的 shell 写入或移动。静态检查识别测试文件名、目录、Python 测试类与函数、常用测试框架导入、前端用例与模拟调用。它无法拦截所有外部编辑器、动态拼接路径或任意脚本，也无法判定每段普通业务代码的用途。优先使用可审阅补丁，在执行和提交时再次检查。
 

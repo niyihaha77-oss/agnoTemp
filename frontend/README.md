@@ -7,7 +7,7 @@ pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `pnpm run dev --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
+打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。复制 [.env.example](.env.example) 为 `.env`。按需修改 `API_PROXY_TARGET`、`AGENT_DEV_PORT`（默认 5173）和 `AGENT_PREVIEW_PORT`（默认 4173），重启 Vite。端口须为 1 至 65535 的整数，冲突时启动失败。也可以临时用 `pnpm run dev --port 5174` 或 `pnpm run preview --port 4174` 覆盖。并行调试时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
 
 空项目显示接入指引，保留服务连接状态和离线重试。清单为空时不展示运行表单或模拟结果。服务开启鉴权后，先提交服务令牌加载清单，401 后需重新输入。
 
@@ -78,7 +78,9 @@ AG-UI 首尾事件必须与请求中的 `runId`、`threadId` 一致，分片须�
 
 ## 自定义接口代理
 
-默认 URL 为 `/api/<id>`、`/api/<id>/agui` 或 `/api/<id>/events`。Vite 开发和预览共用[代理清单](vite.config.ts)，按路径段匹配 `/api`、`/agents`、`/teams`、`/workflows`、`/health`、`/docs` 和 `/openapi.json`。`API_PROXY_TARGET` 只改变后端地址。
+默认 URL 为 `/api/<id>`、`/api/<id>/agui` 或 `/api/<id>/events`。Vite 开发和预览共用[代理清单](vite.config.ts)，按路径段匹配 `/api`、`/agents`、`/teams`、`/workflows`、`/health`、`/docs` 和 `/openapi.json`。`API_PROXY_TARGET` 指定主后端地址。开发与预览保留浏览器的 Host 和端口，便于同源回跳。
+
+额外服务只在 `.env` 按需指定，例如 `API_PROXY_ROUTES={"/api/files":"http://127.0.0.1:7788"}`。键为不带尾斜杠的固定前缀，按最长完整路径段匹配，`/api/files-extra` 仍交给主后端。值仅填写受信任的 HTTP(S) 源地址。不要放凭据或转发到外部不可信服务。`/home/` 留给调试台。生产构建不读取这些代理目标，部署时须单独配置 [Nginx 路由与请求体上限](../documents/Agent开发操作手册.md#多服务代理与上传大小)。
 
 其他同源路径先核对[保留路径](../README.md#agent-id)。同步设置后端 `json_path`、可用时的 `agui_prefix`，核对显式配置的前端 `endpoints`，更新平台 `Sample.json_path`、`stream_path`。AG-UI 在前缀后追加 `/agui`，Workflow 在 JSON 路径后追加 `/events`。在 `agentProxyPrefixes` 登记额外的最小前缀，末尾不加斜杠。重启后经 Vite 和部署页面分别核验。Nginx 保留 `/home/` 给前端，其余接口原路径转发。
 
@@ -118,6 +120,6 @@ Remove-Item Env:AGENT_TEST_PORT
 
 Bash 可执行 `AGENT_TEST_PORT=5173 pnpm test tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
 
-部署验收从项目根目录运行 `uv run python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对空页面或每个入口的示例、请求、预览与两种调用结果。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
+部署验收从项目根目录运行 `uv run python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对空页面或每个入口的示例、请求、预览与两种调用结果。需要[对比布局](../documents/Agent开发操作手册.md#类型与页面基线)时加 `--screenshots`。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
 
 [Ant Design 专用规范](AGENTS.md) · [开发操作手册](../documents/Agent开发操作手册.md) · [项目文件树](../README.md#项目文件树)

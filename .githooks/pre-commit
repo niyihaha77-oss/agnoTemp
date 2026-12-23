@@ -1,3 +1,4 @@
 #!/bin/sh
 set -eu
-exec uv run --quiet python -X utf8 scripts/check_boundaries.py --staged
+service=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exec uv run --quiet --directory "$service" python -X utf8 scripts/check_boundaries.py --staged

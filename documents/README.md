@@ -7,6 +7,7 @@
 | 团队协作、步骤编排与混合调用 | [直接开发 Team 或 Workflow](Agent开发操作手册.md#直接开发-team-或-workflow) |
 | 工具、技能与评测 | [能力绑定](Agent开发操作手册.md#按需接入工具与技能) · [评测](../tests/README.md#离线评测) |
 | 从零实现并交付第一个 Agent | [开发操作手册](Agent开发操作手册.md) |
+| 迁移已有平台、核对旧数据与界面 | [接入说明](Agent开发操作手册.md#接入已有平台) · [迁移验收](../tests/README.md#迁移验收) |
 | 创建独立服务 | [独立服务初始化](Agent开发操作手册.md#独立服务初始化) |
 | 理解后端装配和页面接入 | [后端](../backend/README.md) · [前端](../frontend/README.md) |
 | 检查测试边界、服务和部署页面 | [平台测试](../tests/README.md) |

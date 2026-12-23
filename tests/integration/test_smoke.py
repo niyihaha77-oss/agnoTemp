@@ -499,6 +499,7 @@ class PlatformTest(unittest.TestCase):
             ("smoke", ["--check-page"]),
             ("platform", []),
             ("platform", ["--check-page"]),
+            ("platform", ["--screenshots"]),
         ):
             with (
                 self.subTest(mode=mode, flags=flags),
@@ -522,3 +523,7 @@ class PlatformTest(unittest.TestCase):
                 self.assertIn("tests/Workbench.live.test.tsx", command)
                 self.assertEqual("tests/Workbench.deployed.test.ts" in command, bool(flags))
                 self.assertEqual(run.call_args.kwargs["env"]["AGENT_TEST_PORT"], "8177")
+                self.assertEqual(
+                    run.call_args.kwargs["env"]["AGENT_TEST_SCREENSHOTS"],
+                    "1" if "--screenshots" in flags else "",
+                )

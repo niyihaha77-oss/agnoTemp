@@ -13,7 +13,7 @@
 - `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。定制组件定义契约、默认输入与结果视图，使用 `export default defineAgent(...)`。工厂校验 ID 格式和保留字。自动注册只接收工厂返回的原始定义，校验文件名或目录与 ID 一致、接口地址无冲突。定制地址时与后端注册表、平台验收样例同步。
 - [页面入口](index.html)保留 `application-name` 和 `#root`。平台描述不列举具体 Agent。业务名称和结果文案分别由 Agent 用例和[页面样例](tests/previewCases.ts)验证。
 - 展示名称可以重复，入口选择、草稿和自动验收按 ID 定位。通用页面与定制页面都要验证清单中的两条接口路径。自定义路径使用原文，在 HTTP 传输和代理匹配时编码。
-- API 地址用同源路径，优先使用 `/api/<id>`。其他前缀按[自定义接口代理](README.md#自定义接口代理)同步 `vite.config.ts` 的 `agentProxyPrefixes`、后端和联调用例。开发与预览共用代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
+- API 地址用同源路径，优先使用 `/api/<id>`。其他前缀按[自定义接口代理](README.md#自定义接口代理)同步 `vite.config.ts` 的 `agentProxyPrefixes`、后端和联调用例。开发与预览共用代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 仅配置本地端口与可信代理，额外路由要同步部署配置。迁移已有页面先留存[类型检查与截图基线](../documents/Agent开发操作手册.md#类型与页面基线)。
 
 ## 契约与交互
 
@@ -41,6 +41,7 @@
 | 用例与测试配置 | `pnpm run typecheck:tests`，再选对应 Vitest 文件 |
 | SSE、分片和错误事件 | `pnpm test tests/stream.test.ts` |
 | 新增字段、枚举、请求形状 | `pnpm test tests/contracts.test.ts` |
+| 开发端口、预览与代理分流 | `pnpm test tests/proxy.test.ts tests/agents.test.ts` |
 | 新增业务包、默认排序与接口地址 | `pnpm test tests/agents.test.ts` |
 | 页面、选项、取消、令牌 | `pnpm test tests/Workbench.test.tsx` |
 | 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `pnpm test tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。空项目验证接入指引，注册后验证各入口的两种调用 |

@@ -19,6 +19,7 @@ from tests.scaffold.test_handbook import HandbookFiles
 from tests.scaffold.test_template import copy_template
 
 PYTHON = [sys.executable, "-X", "utf8", "-m"]
+MIGRATION_BASELINE = ["handbook", "--get", "/api/v1/catalog", "--uploads"]
 
 
 def local_env(**options) -> dict[str, str]:
@@ -29,6 +30,7 @@ def local_env(**options) -> dict[str, str]:
         "DASHSCOPE_API_KEY",
         "PYTHONPATH",
         "API_PROXY_TARGET",
+        "API_PROXY_ROUTES",
     }
     inherited = {
         key: value
@@ -240,6 +242,7 @@ class DeliveryTest(HandbookFiles):
                 self.assertEqual(error.code, 404)
                 self.assertEqual(error.headers["Cache-Control"], "no-cache")
             self.verify(root, port, "platform", "--check-page")
+            self.verify(root, port, "migration", "--compare", *MIGRATION_BASELINE)
             compose("stop")
             output = compose("logs", "--no-color", "--no-log-prefix", "agent", capture=True)
             rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
@@ -265,13 +268,15 @@ class DeliveryTest(HandbookFiles):
         with self.backend(root, tracing=True) as (port, log):
             proxy = free_port()
             with running(
-                ["node", "node_modules/vite/bin/vite.js", "--port", str(proxy), "--strictPort"],
+                ["node", "node_modules/vite/bin/vite.js", "--strictPort"],
                 root / "frontend",
                 proxy,
                 root / "backend/logs/vite.log",
                 API_PROXY_TARGET=f"http://127.0.0.1:{port}",
+                AGENT_DEV_PORT=str(proxy),
             ):
                 self.verify(root, proxy, "platform")
                 self.verify(root, port, "eval", "first_line")
                 self.check_trace(root, proxy, log)
+                self.verify(root, proxy, "migration", "--record", *MIGRATION_BASELINE)
         self.check_deployment(root)

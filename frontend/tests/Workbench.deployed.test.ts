@@ -1,3 +1,5 @@
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { expect, it } from 'vitest'
 import { kindNames, type Entry } from '../src/features/catalog'
@@ -18,6 +20,46 @@ async function openBrowser() {
   }
   throw new AggregateError(failures,
     '无法启动 Chromium、Chrome 或 Edge，请在 frontend/ 执行 pnpm exec playwright-core install chromium')
+}
+
+// 只在调用前取样。记录浏览器实际使用的品牌文字字体，避免把 CSS 回退列表当作渲染字体。
+async function screenshotDirectory(page: Page, dateHeader?: string) {
+  const output = resolve(import.meta.dirname, '../../dist')
+  await mkdir(output, { recursive: true })
+  const folder = await mkdtemp(join(output, 'screenshots-'))
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  const session = await page.context().newCDPSession(page)
+  await session.send('DOM.enable')
+  await session.send('CSS.enable')
+  const { root } = await session.send('DOM.getDocument')
+  const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector: '.brand strong' })
+  const fonts = nodeId ? (await session.send('CSS.getPlatformFontsForNode', { nodeId })).fonts : []
+  await session.detach()
+  const environment = await page.evaluate(() => ({
+    browserTime: new Date().toISOString(),
+    locale: navigator.language,
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    deviceScaleFactor: window.devicePixelRatio,
+  }))
+  await writeFile(join(folder, 'environment.json'), JSON.stringify({
+    ...environment, platform: process.platform, browser: page.context().browser()?.version(),
+    responseTime: dateHeader ? new Date(dateHeader).toJSON() : null,
+    fonts: fonts.map(font => font.familyName),
+  }, null, 2))
+  console.info('部署页面截图 · dist/' + folder.slice(output.length + 1))
+  return folder
+}
+
+async function capture(page: Page, folder: string) {
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))
+  })
+  const size = page.viewportSize()!
+  await page.screenshot({
+    path: join(folder, size.width + 'x' + size.height + '.png'),
+    animations: 'disabled', caret: 'hide', fullPage: true,
+  })
 }
 
 async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase) {
@@ -110,7 +152,11 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
   const { base, entries: agents } = await localService(port)
   const browser = await openBrowser()
   try {
-    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const screenshots = process.env.AGENT_TEST_SCREENSHOTS === '1'
+    const page = await browser.newPage({
+      serviceWorkers: 'block',
+      ...(screenshots && { locale: 'zh-CN', timezoneId: 'UTC', deviceScaleFactor: 1 }),
+    })
     page.setDefaultTimeout(5000)
     const errors: Error[] = []
     page.on('pageerror', (error) => errors.push(error))
@@ -127,8 +173,11 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
       expect(await page.getByRole('button', { name: '运行诊断' }).count()).toBe(0)
     }
     const viewport = page.viewportSize()
+    const folder = screenshots ? await screenshotDirectory(page, entry?.headers().date) : undefined
+    if (folder) await capture(page, folder)
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 })
+      if (folder) await capture(page, folder)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       if (agents.length) {
         const switcher = page.locator('.agent-switch')

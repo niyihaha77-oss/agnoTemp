@@ -116,6 +116,9 @@ class BuildTest(unittest.TestCase):
         nginx = (ROOT / "deploy/nginx.conf").read_text(encoding="utf-8")
         self.assertIn(f"proxy_pass http://{listener};", nginx)
         for directive in (
+            "client_max_body_size 1m;",
+            "include /etc/nginx/agno-routes/*.conf;",
+            "proxy_set_header Host $http_host;",
             "gzip off;",
             "proxy_next_upstream off;",
             "proxy_buffering off;",

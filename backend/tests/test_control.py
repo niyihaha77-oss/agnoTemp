@@ -330,6 +330,23 @@ async def test_native_form_has_the_same_ownership_guard(settings, monkeypatch, s
                 await asyncio.gather(task, return_exceptions=True)
 
 
+@pytest.mark.parametrize("route", ["agents/probe", "teams/group", "workflows/pipe"])
+async def test_native_background_never_starts_an_untracked_run(
+    settings, monkeypatch, service_logs, route
+):
+    control = headers()
+    form = {"message": "合成输入", "stream": "false"}
+    async with client(settings, monkeypatch, probe_spec(), GROUP, workflow(finish)) as api:
+        path = f"/{route}/runs"
+        rejected = await api.post(path, headers=control, data={**form, "background": "true"})
+        assert rejected.status_code == 400
+        assert not service_logs("run.started")
+        # 拒绝时不可留下运行登记。原凭证可用于显式的前台调用。
+        foreground = await api.post(path, headers=control, data={**form, "background": "false"})
+        assert foreground.status_code == 200
+        assert len(service_logs("run.finished")) == 1
+
+
 async def test_two_runs_and_repeated_cancellation(settings, monkeypatch, service_logs):
     a, b = headers(), headers()
     first, second = a["X-Run-ID"], b["X-Run-ID"]

@@ -11,6 +11,7 @@
 | 拉取、初始化、验证空项目 | [准备开发环境](#准备开发环境) · [验证空项目](#验证空项目) |
 | 实现首个 Agent | [明确契约](#明确契约) · [后端开发](#后端开发) · [前端开发](#前端开发) |
 | 联调与部署 | [平台验收](#平台验收) · [调试与定位](#调试与定位) · [容器部署](#容器部署) · [生产配置与离线交付](#生产配置与离线交付) |
+| 改造已有平台 | [运行、存储、代理和页面基线](#接入已有平台) |
 | 创建独立服务 | [独立服务初始化](#独立服务初始化) · [新业务 Agent 开发检查清单](#新业务-agent-开发检查清单) |
 | 自动验证手册示例 | [手册完整演练](../tests/README.md#手册完整演练)，在临时副本完成构建、联调、评测、追踪与部署 |
 
@@ -820,6 +821,69 @@ uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-pr
 
 启动失败时查看 `service.start_failed` 的[错误码与排查方向](日志与可观测性规范.md#结果与错误)。收到 HTTP 500 时先用请求 ID 找 `http.request.failed`。如果输入映射在运行前失败，检查 `to_agent_input()`，此时没有 `run.finished` 或运行追踪。
 
+## 接入已有平台
+
+空项目无需执行本节。迁移前先在隔离环境保存旧版的接口、页面和合成数据基线。按实际需要选用下列检查。多项目仓库先按[子目录接入](../tests/README.md#多项目仓库)配置提交检查，保留父仓库已有钩子。
+
+### 单次运行与后台任务
+
+若用户一直等待本次请求，复用[单次运行控制](../backend/README.md#单次运行控制)。SSE 心跳用于保持连接，延长 HTTP 时限无法提供断点恢复。原生 Workflow 表单传入 `background=true` 会在执行前返回 400。
+
+只有关闭页面后仍要继续、跨进程查询、人工等待或重启后恢复的任务，才需要独立的持久状态。先确认存储、执行者与权限边界。以下是接入约定，空项目没有任务表、队列或这些接口。
+
+| 操作 | 由接入项目实现 | 验收 |
+| --- | --- | --- |
+| 提交 | 鉴权后按归属和幂等键原子登记，持久化成功再返回 202 和稳定的 `job_id`。每次 HTTP 请求另有请求 ID | 同一请求重试只执行一次，同键不同内容应拒绝 |
+| 查询与恢复 | 以任务记录为准。查询、订阅、取消和取件均校验归属。执行者领取任务后记录进度和可恢复点 | 刷新或换进程能回查。重启后只恢复可重放步骤，不重复写入外部系统 |
+| 事件续传 | 每个任务的事件使用递增 `id`。重连带 `Last-Event-ID`，只补发后续事件。客户端去重，游标过期先回查状态 | 断流不重新提交，心跳不推进游标。缺少终态时显示结果未确认 |
+| 取消与完成 | 显式请求取消，执行者确认停止后再标为已取消。输出校验和文件落盘完成后才能标记成功 | 重复取消无额外副作用。完成与取消竞争时只保留一个终态。失败可追溯，日志不含正文和凭据 |
+
+不要将 `X-Run-ID` 当作持久任务号，也不要把 `X-Run-Key` 写入数据库、事件或 URL。需带鉴权头时用可设置请求头的客户端读取事件。
+
+### 存储恢复与上传契约
+
+1. 在隔离副本创建一条已完成的合成记录，包含清单、报告和附件。记录旧版镜像、卷名、容器内根路径、运行用户与权限。暂停写入后一起备份元数据和文件。保留原卷，恢复到独立副本。
+2. 从**同一个验收目录**对两个本机服务执行下面的命令。例中 17777 是旧版，18777 是新版。两端都需提供免令牌 `local` 的健康检查和入口清单。空项目可直接比较入口清单。
+
+```sh
+uv run python -m tests migration --port 17777 --record before --get /api/v1/catalog
+uv run python -m tests migration --port 18777 --compare before --get /api/v1/catalog
+```
+
+3. 核对历史数据时，记录前在两条命令中按相同顺序加入实际的稳定 GET 路径，例如 `--get /archive/7/status --get /archive/7/report --get /archive/7/file`。换挂载目录后逐个下载。历史绝对路径由项目按原根目录映射到新根目录，拒绝越界访问。验证记录数、归属和权限，不能只检查列表。返回 404、内容不符或校验失败时暂停切换，恢复匹配的旧版、配置和原卷，再查路径与读权限。
+4. 有上传接口时，两条命令都加 `--uploads` 比较 OpenAPI 的 multipart 表单。空项目没有上传接口。再实际发送 multipart。原生 Agent 和 Team 用 `message` 和重复的 `files` 字段，核对文件名、顺序、字节和错误状态。在 `backend/` 执行 `uv run --locked pytest -q tests/test_multipart.py` 可离线复验。
+5. 旧客户端可能要求 `type: string` 和 `format: binary`，当前生成器也可能用 `contentMediaType: application/octet-stream` 表达二进制。先用原客户端验证。确需补充旧标记时，可仅对自有单文件参数使用 `Annotated[UploadFile, File(json_schema_extra={"format": "binary"})]`，再核对实际请求和文档。不要全局替换框架的 OpenAPI。
+
+[迁移检查](../tests/README.md#迁移验收)按原始字节比较。带当前时间、一次性链接的响应应改用稳定下载地址或项目自己的语义断言。旧系统不符合本机检查条件时，在隔离环境用项目测试核对同一组合成数据，保留原鉴权。
+
+### 多服务代理与上传大小
+
+默认调试台位于 `/home/`，Nginx 的请求体上限为 1 MiB。需要独立站点时先确定不冲突的路径前缀，在该站点配置资源基址、路由回退、登录回跳和鉴权。静态页面回退只作用于该站点，接口仍应返回真实的错误码。网关转发不能替代后端鉴权。
+
+假设已有一个附件服务，开发时在 `frontend/.env` 设置 `API_PROXY_ROUTES={"/api/files":"http://127.0.0.1:7788"}`。部署时只在接入项目中将路由目录只读挂载到 `/etc/nginx/agno-routes`，例如给 Compose 的 `services.agent.volumes` 增加 `./deploy/routes:/etc/nginx/agno-routes:ro`。在该目录创建 `files.conf`，把 `files:7788` 换成容器能访问的可信服务。
+
+```nginx
+location = /api/files {
+    client_max_body_size 8m;
+    proxy_pass http://files:7788;
+}
+location ^~ /api/files/ {
+    client_max_body_size 8m;
+    proxy_pass http://files:7788;
+}
+```
+
+`proxy_pass` 保留原路径。按实际上传接口缩小范围，上限包含表单开销。文件类型、数量与权限仍由目标服务校验。沿用服务级代理头、禁重试和流式转发设置。子级自定义 `proxy_set_header` 或 `add_header` 时需核对同组头的继承。登录回跳只能接受可信站点和端口，上层终止 TLS 时另核对外部协议。
+
+用 `docker compose exec agent nginx -t` 检查已挂载配置。分别经 Vite 和部署地址确认回跳 Host 含端口、子路径和查询参数未变、心跳逐帧到达、未授权请求被拒。超过默认上限的合法上传仅在指定位置通过，超出该位置上限应返回 413，`/api/files-extra` 不应进入附件服务。
+
+### 类型与页面基线
+
+- 迁移前在 `frontend/` 执行 `pnpm run typecheck` 和 `pnpm run typecheck:tests`。接入旧组件后复验两项并执行 `pnpm run build`。检查 React 19 的 JSX 类型、引用回调返回值和可空值，保留严格类型检查。若端口被占用或被系统保留，可在 `frontend/.env` 指定 `AGENT_DEV_PORT=5174` 和 `AGENT_PREVIEW_PORT=4174`，后端地址另配 `API_PROXY_TARGET`。
+- 按[本机平台验收](../tests/README.md#本机平台验收)准备浏览器。对两个版本的调试台分别执行 `uv run python -m tests platform --port 18777 --screenshots`，换成各自端口。对比 `dist/screenshots-*/` 中相同宽度的页面和 `environment.json`。旧版自有页面用原验收用例对齐数据、视口、缩放、浏览器、字体与时区。
+- 截图等待字体和布局稳定，仅在取图时禁用动画。抽屉、过渡、焦点和键盘交互另测。跨平台对比时在浏览器核对 `Intl.DateTimeFormat().resolvedOptions().timeZone`，在容器用 `docker compose exec agent date -Iseconds` 核对日期和偏移量。日期边界用相同时刻和明确的目标时区复验。
+- 只有生成文档、渲染图片或处理扫描件的项目才需要相应字体、转换器或识别组件。在目标镜像中用合成文件实际打开、转换或识别，记录组件版本、命中的字体和所需语言包。安装了 Fontconfig 时可用 `fc-match 'sans-serif:lang=zh-cn'` 辅助定位。
+
 ## 容器部署
 
 从项目根目录执行。选择未占用的宿主端口和独立 Compose 项目名。以下使用 `18777` 和 `agent-check`。不同工作区同时运行时更换这两个值。先确保开发环境是免令牌的 `dev + local`。
@@ -980,7 +1044,7 @@ cd ..
 | 用途 | 原项目 | 独立服务 | 设置位置 |
 | --- | --- | --- | --- |
 | Python | 7777 | 7778 | 独立服务的 `backend/app/config/dev.env` 设置 `AGENT_PORT=7778` |
-| Vite | 5173 | 5174 | 启动命令指定 `--port 5174`，独立服务的 `frontend/.env` 设置 `API_PROXY_TARGET=http://127.0.0.1:7778` |
+| Vite | 5173 | 5174 | 在 `frontend/.env` 设置 `AGENT_DEV_PORT=5174` 或启动命令指定 `--port 5174`，独立服务的 `frontend/.env` 设置 `API_PROXY_TARGET=http://127.0.0.1:7778` |
 | Docker 宿主映射 | 18777 | 18778 | Compose 终端设置 `AGENT_HTTP_PORT=18778` |
 
 缺少本机文件时，分别复制 [dev.env.example](../backend/app/config/dev.env.example) 和 [frontend/.env.example](../frontend/.env.example)，编辑副本，保留已有设置。检查终端中同名变量是否覆盖文件。端口占用时换成空闲值，同时修改对应的代理和验收地址。任何启动命令失败都先停止，避免把已占用端口上的其他服务当成新实例。

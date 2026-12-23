@@ -23,7 +23,7 @@
 平台 SSE 用 FastAPI 发送事件和空闲心跳，请求校验与登记在响应头发出前完成。Workflow 步骤标识只在本次运行内有效，公开事件与 DEBUG 明细共用短标识，原生接口保留 Agno 标识。变更时核对并行同名、循环、未闭合和超时取消。保持[清单声明](README.md#单次运行控制)与实际行为一致。
 
 - JSON、原生表单与 AG-UI 共用正文长度约束。非法输入必须在执行和发送流式响应头前返回 422。用相同的空白、超长和 Unicode 边界输入核对各协议。
-- 公开 Workflow 在注册时检查嵌套步骤。需要人工确认、补充输入或非默认 `on_error` 时保持启动失败，禁止去掉审批继续发布。变更 SDK 后重新验证复制语义。
+- 公开 Workflow 在注册时检查嵌套步骤。需要人工确认、补充输入或非默认 `on_error` 时保持启动失败，禁止去掉审批继续发布。变更 SDK 后重新验证复制语义。跨请求任务先确认[状态与恢复约定](../documents/Agent开发操作手册.md#单次运行与后台任务)。
 
 ## JSON 请求映射
 
@@ -57,6 +57,7 @@ pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 
 | 配置读取与选择 | `uv run --locked pytest -q tests/test_config.py` |
 | Team、Workflow、混合编排 | `uv run --locked pytest -q tests/test_composition.py` |
 | 时间预算、工具与技能 | `uv run --locked pytest -q tests/test_harness.py tests/test_capabilities.py` |
+| 原生文件上传与 OpenAPI | `uv run --locked pytest -q tests/test_multipart.py`，迁移时[比较两个版本](../tests/README.md#迁移验收) |
 | 运行标识、受控取消与并发隔离 | `uv run --locked pytest -q tests/test_control.py` |
 | Agent 注册、JSON 参数映射、路由冲突、普通与流式实例一致性 | `uv run --locked pytest -q tests/test_registry.py` |
 | 输入输出、公共工厂和模型适配 | `uv run --locked pytest -q tests/test_agent.py` |

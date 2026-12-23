@@ -5,8 +5,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr
+from pathlib import Path
 from unittest.mock import patch
 
 from scripts import check_boundaries as policy
@@ -164,7 +166,7 @@ class SourceTest(unittest.TestCase):
     def test_staged_scan_reads_the_index_instead_of_local_changes(self):
         changed = b"A\0frontend/tests/dom.ts\0M\0backend/app/entry.py\0"
         with patch.object(
-            subprocess, "check_output", side_effect=[changed, b"import pytest"]
+            subprocess, "check_output", side_effect=[changed, b"\n", b"import pytest"]
         ) as git:
             problems = policy.scan(index=True)
         self.assertEqual(len(problems), 1)
@@ -198,6 +200,50 @@ class SourceTest(unittest.TestCase):
             problems = policy.scan(index=True)
         self.assertEqual(len(problems), 1)
         self.assertIn("frontend/tests/data.json", problems[0])
+
+    def test_nested_service_scans_only_its_index_and_reports_service_relative_paths(self):
+        # 仅在本测试目录的临时 Git 索引中构造待检内容，不把越界文件写入工作区。
+        folder = self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parent))
+        repo = Path(folder)
+        project = repo / "组合 项目" / "service"
+        project.mkdir(parents=True)
+
+        def git(*args, content=None):
+            return subprocess.check_output(
+                ["git", *args], input=content, cwd=repo, text=True, encoding="utf-8"
+            ).strip()
+
+        git("init", "--quiet")
+        blob = git("hash-object", "-w", "--stdin", content="import pytest\n")
+        for path in ("other/backend/app/one.py", "组合 项目/service/backend/tests/two.py"):
+            git("update-index", "--add", "--cacheinfo", "100644", blob, path)
+        self.assertEqual(policy.scan(project, index=True), [])
+        path = "组合 项目/service/backend/app/three.py"
+        git("update-index", "--add", "--cacheinfo", "100644", blob, path)
+        self.assertEqual(
+            policy.scan(project, index=True), ["backend/app/three.py · 引用测试模块 pytest"]
+        )
+        self.assertEqual(policy.scan(project), [])
+
+    def test_ambiguous_names_still_block_with_a_production_naming_suggestion(self):
+        for name, source, suggestion in (
+            ("backend/app/spec_reader.py", "", "specification_"),
+            ("backend/app/main.py", "from .spec_reader import read", "specification_"),
+            ("backend/app/api.py", "async def test_connection(): pass", "probe_"),
+        ):
+            with self.subTest(path=name):
+                issue = policy.violation(name, source)
+                self.assertIn(suggestion, issue or "")
+                self.assertIn(
+                    suggestion,
+                    hook.patch_problems(
+                        policy.ROOT,
+                        f"*** Begin Patch\n*** Add File: {name}\n+{source}\n*** End Patch",
+                    )[0],
+                )
+        self.assertIsNone(policy.violation("backend/app/specification_reader.py", ""))
+        self.assertIsNone(policy.violation("backend/app/api.py", "def probe_connection(): pass"))
+        self.assertIsNotNone(policy.violation("backend/app/api.py", "def test_connection(): pass"))
 
 
 class WorkflowTest(unittest.TestCase):

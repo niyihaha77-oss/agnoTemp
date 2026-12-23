@@ -38,6 +38,8 @@
 4. 新增外部依赖前核对锁定版本和调用方式。Python 或 Agno 升级需单独评估兼容性、流式事件和模型行为，并取得项目负责人确认。
 5. 技术约定以根目录和两端的 AGENTS、README 与可执行测试为准。README 只描述当前项目的配置、接口和使用方法。
 
+迁移已有项目时，按[接入说明](documents/Agent开发操作手册.md#接入已有平台)先确定需保留的调用与布局、任务生命周期、存储和授权边界。多项目仓库把本服务的[暂存检查](tests/README.md#多项目仓库)接入原有流程。只有涉及相应能力才添加持久化、额外服务或系统依赖。
+
 一个平台通常在当前项目内开发，按实际职责选择单文件或分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。根目录的 `services/` 与 `cache/` 仅用于本机产物。
 
 ## 交付边界
@@ -88,10 +90,11 @@
 | 开发环境预检 | `uv run python -m tests check tests.scaffold.test_environment`，再用 `scripts/check_env.py` 实测版本 |
 | 构建脚本 | `uv run python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive`，需要 Bash |
 | 测试隔离与弹窗 | `uv run python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
+| 迁移与上传契约 | `uv run python -m tests check tests.integration.test_migration`，再做[跨版本验收](tests/README.md#迁移验收) |
 | 平台验收规则 | `uv run python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform`。慢任务显式指定 `--run-timeout`，保留默认快检时限 |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
 | 入口质量评测 | `uv run python -m tests eval <入口ID> --port <端口>`，仅对免令牌 local 服务运行指定入口 |
-| 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、真实清单和调试台样例，通用页面也要登记。示例只在手册维护。修改代码块或文件路径后运行 `tests.scaffold.test_handbook`。涉及联调、评测、追踪或部署时，按[手册完整演练](tests/README.md#手册完整演练)用临时副本验收 |
+| 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、真实清单和调试台样例，通用页面也要登记。示例只在手册维护。修改代码块或文件路径后运行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook`。涉及联调、评测、追踪或部署时，按[手册完整演练](tests/README.md#手册完整演练)用临时副本验收 |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。
 

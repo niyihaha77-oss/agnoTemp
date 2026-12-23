@@ -88,6 +88,15 @@ def candidate(name: str) -> bool:
     )
 
 
+def naming_hint(name: str) -> str:
+    # 只提供重命名建议。文件名、导入和内容仍按相同规则拦截。
+    if re.search(r"(?:^|[._-])spec(?:[._-]|$)", name, re.I):
+        return "。若指业务规范，可改用 specification_ 前缀或完整的业务名称"
+    if name.startswith("test_"):
+        return "。若为正式连接检测，可用 probe_ 或 check_ 前缀并保留原接口路径"
+    return ""
+
+
 def python_reason(text: str) -> str | None:
     try:
         tree = ast.parse(text)
@@ -109,11 +118,11 @@ def python_reason(text: str) -> str | None:
                 or TEST_NAME.search(module)
                 or TEST_DIRS.intersection(module.split("."))
             ):
-                return "引用测试模块 " + module
+                return "引用测试模块 " + module + naming_hint(module)
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(
             "test_"
         ):
-            return "包含测试函数 " + node.name
+            return "包含测试函数 " + node.name + naming_hint(node.name)
         if isinstance(node, ast.ClassDef) and (
             re.match(r"Test(?:[A-Z_]|$)", node.name)
             or node.name.endswith(("Test", "Tests", "TestCase"))
@@ -140,7 +149,7 @@ def violation(name: str, text: str) -> str | None:
     if not candidate(name):
         return None
     if misplaced(name):
-        return f"{name} · 测试文件或测试目录位置错误"
+        return f"{name} · 测试文件或测试目录位置错误" + naming_hint(PurePosixPath(name).name)
     path = PurePosixPath(project_path(name).lower())
     if path.name == "pyproject.toml":
         try:
@@ -220,6 +229,7 @@ def staged(root: Path):
     changed = git(
         "diff",
         "--cached",
+        "--relative",
         "--name-status",
         "--find-copies",
         "--find-copies-harder",
@@ -227,6 +237,7 @@ def staged(root: Path):
         "-z",
     )
     fields = iter(changed.decode("utf-8").split("\0"))
+    prefix = None
     for status in fields:
         if not status:
             break
@@ -237,7 +248,12 @@ def staged(root: Path):
             continue
         if not candidate(name):
             continue
-        content = "" if misplaced(name) else git("cat-file", "blob", ":" + name).decode("utf-8-sig")
+        # diff 给出服务相对路径，:path 按仓库根解释。保持部分暂存与工作区独立。
+        content = ""
+        if not misplaced(name):
+            if prefix is None:
+                prefix = git("rev-parse", "--show-prefix").decode("utf-8").rstrip("\n")
+            content = git("cat-file", "blob", ":" + prefix + name).decode("utf-8-sig")
         yield violation(name, content)
 
 

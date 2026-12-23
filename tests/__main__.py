@@ -12,6 +12,7 @@ from urllib.error import HTTPError, URLError
 from scripts.check_boundaries import ROOT, authorize, scan
 
 from .evals.evaluation import evaluate
+from .integration.migration import verify_migration
 from .integration.smoke import check
 
 
@@ -23,6 +24,13 @@ def main() -> int:
     evaluation = commands.add_parser("eval", help="评测指定入口的离线用例")
     evaluation.add_argument("entry_id", help="注册表中的入口 ID")
     evaluation.add_argument("--port", type=int, default=7777, help="本机端口")
+    migration = commands.add_parser("migration", help="只读核对迁移前后的历史资源和上传契约")
+    migration.add_argument("--port", type=int, default=7777, help="本机端口")
+    baseline = migration.add_mutually_exclusive_group(required=True)
+    baseline.add_argument("--record", metavar="NAME", help="将摘要写入 dist/，不覆盖同名基线")
+    baseline.add_argument("--compare", metavar="NAME", help="逐项核对已保存的基线")
+    migration.add_argument("--get", action="append", default=[], help="固定资源路径，可重复")
+    migration.add_argument("--uploads", action="store_true", help="核对 OpenAPI 的 multipart 表单")
     for mode, help_text in (
         ("smoke", "核对全部已注册入口的验收样例和真实接口"),
         ("platform", "验证真实接口并用 React 组件联调当前服务"),
@@ -40,6 +48,12 @@ def main() -> int:
             action="store_true",
             help="校验构建资源，platform 另用浏览器操作部署页面",
         )
+        if mode == "platform":
+            command.add_argument(
+                "--screenshots",
+                action="store_true",
+                help="同时验收部署页面，保存调用前的首屏和环境记录",
+            )
     args = parser.parse_args()
     if not authorize(scan(), "执行平台测试"):
         return 2
@@ -55,9 +69,20 @@ def main() -> int:
     if not 1 <= args.port <= 65535:
         parser.error("端口应在 1 至 65535 之间")
     try:
+        if args.action == "migration":
+            verify_migration(
+                args.port,
+                args.record if args.record is not None else args.compare,
+                args.get,
+                args.uploads,
+                record=args.record is not None,
+            )
+            return 0
         if args.action == "eval":
             evaluate(args.port, args.entry_id)
             return 0
+        if args.action == "platform" and args.screenshots:
+            args.check_page = True
         if args.run_timeout is not None and not 1 <= args.run_timeout <= 3600:
             parser.error("--run-timeout 应在 1 至 3600 秒之间")
         options = {} if args.run_timeout is None else {"run_timeout": args.run_timeout}
@@ -70,6 +95,8 @@ def main() -> int:
         raise SystemExit(f"接口返回 HTTP {exc.code}，请检查服务日志和端口。") from None
     except (URLError, TimeoutError) as exc:
         if isinstance(exc, TimeoutError) or isinstance(exc.reason, TimeoutError):
+            if args.action == "migration":
+                raise SystemExit("读取迁移资源超时，请核对本机服务和挂载。") from None
             raise SystemExit(
                 "等待响应超时，运行结果未确认。请先核对服务日志，慢任务可指定 --run-timeout。"
                 if args.action != "eval"
@@ -99,6 +126,7 @@ def main() -> int:
             **os.environ,
             "AGENT_TEST_PORT": str(args.port),
             "AGENT_TEST_RUN_TIMEOUT": str(args.run_timeout or ""),
+            "AGENT_TEST_SCREENSHOTS": "1" if args.screenshots else "",
         },
         check=False,
     ).returncode
