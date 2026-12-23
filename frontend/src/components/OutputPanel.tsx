@@ -1,6 +1,7 @@
-import { CheckCircleFilled, ClockCircleOutlined, CopyOutlined } from '@ant-design/icons'
+import { CheckCircleFilled, ClockCircleOutlined, CopyOutlined, DownOutlined } from '@ant-design/icons'
 import { Alert, App, Button, Spin, Tabs, Tooltip, Typography } from 'antd'
-import type { Mode } from '../api/protocol'
+import { useState } from 'react'
+import type { Health, Protocol } from '../api/protocol'
 import type { RunState } from '../hooks/useAgentRun'
 
 function EmptyResult() {
@@ -24,12 +25,64 @@ function EmptyResult() {
 
 interface Props {
   run: RunState
-  mode: Mode
+  profile: Health['profile']
+  protocol: 'json' | Protocol
   tab: string
   onTab: (tab: string) => void
 }
 
-export function OutputPanel({ run, mode, tab, onTab }: Props) {
+const protocolNames = { json: 'JSON', agui: 'AG-UI', events: '步骤流 SSE' }
+
+function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 'profile'>) {
+  const [expanded, setExpanded] = useState(false)
+  const canInspect = run.id && run.duration !== undefined
+  const rejected = run.httpStatus !== undefined && run.httpStatus >= 400 && run.httpStatus < 500
+  const command = 'uv run --locked python -m app.core.trace_report --profile ' + profile
+    + ' --correlation-id=' + run.id
+  return (
+    <footer>
+      <div className="run-meta" aria-live="polite">
+        {run.status === 'success' && <span className="succeeded"><CheckCircleFilled /> 已完成</span>}
+        {run.duration !== undefined && <span><ClockCircleOutlined /> {run.duration} ms</span>}
+        {run.id ? <div className="run-actions">
+          <Typography.Text className="trace" title={run.id} copyable={{ text: run.id }}>
+            ID {run.id.slice(0, 8)}
+          </Typography.Text>
+          {canInspect && <Button type="link" size="small" aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}>
+            运行诊断 <DownOutlined aria-hidden="true" rotate={expanded ? 180 : 0} />
+          </Button>}
+        </div> : <span>运行后显示耗时与请求 ID</span>}
+      </div>
+      {canInspect && expanded && (
+        <section className="run-details" aria-label="本次运行诊断">
+          <dl>
+            <div><dt>调用协议</dt><dd>{protocolNames[protocol]}</dd></div>
+            <div><dt>响应状态</dt><dd>{run.httpStatus ? 'HTTP ' + run.httpStatus : '未收到响应头'}</dd></div>
+            <div><dt>客户端结果</dt><dd>{run.status === 'success' ? '校验通过'
+              : run.status === 'cancelled' ? '已停止接收' : '失败'}</dd></div>
+            <div><dt>客户端耗时</dt><dd>{run.duration} ms</dd></div>
+            {run.firstContentMs !== undefined &&
+              <div><dt>首段内容</dt><dd>{run.firstContentMs} ms</dd></div>}
+            {protocol !== 'json' && <div><dt>文本分片</dt><dd>{run.chunks}</dd></div>}
+          </dl>
+          <p>请求 ID <code>{run.id}</code></p>
+          {!run.httpStatus && <p>浏览器未收到响应头。用请求 ID 检查请求是否到达服务端。</p>}
+          {rejected && <p>按 <code>correlation_id</code> 查找 <code>
+            {run.httpStatus === 403 ? 'auth.denied' : 'http.request.rejected'}
+          </code>，核对请求是否被拒绝。</p>}
+          {!!run.httpStatus && !rejected && <>
+            <p>按 <code>correlation_id</code> 检索服务日志，查看 <code>run.finished</code> 的运行结果。</p>
+            <p>如已开启本机追踪并采样，可在 <code>backend/</code> 查询本次运行。</p>
+            <Typography.Text className="trace-command" copyable={{ text: command }}>{command}</Typography.Text>
+          </>}
+        </section>
+      )}
+    </footer>
+  )
+}
+
+export function OutputPanel({ run, profile, protocol, tab, onTab }: Props) {
   const { message } = App.useApp()
   const { result } = run
   const running = run.status === 'running'
@@ -56,7 +109,7 @@ export function OutputPanel({ run, mode, tab, onTab }: Props) {
         items={[
           { key: 'preview', label: '结果预览' },
           { key: 'json', label: 'JSON' },
-          { key: 'events', label: '事件流', disabled: mode !== 'stream' },
+          { key: 'events', label: '事件流', disabled: protocol === 'json' },
         ]}
       />
       <div className="output-body">
@@ -65,16 +118,22 @@ export function OutputPanel({ run, mode, tab, onTab }: Props) {
             {run.error && <Alert showIcon type="error" title={run.error} />}
             {run.status === 'cancelled' &&
               <Alert showIcon type="info" title="已停止接收响应，可修改输入后重新运行" />}
+            {tab !== 'json' && run.truncated &&
+              <p className="event-note">仅显示最近 {run.events.length} 组事件，连续文本分片合并展示。</p>}
             {tab === 'events' ? (
               <ol className="event-log" aria-label="运行事件">
                 {run.events.map((event, index) => (
-                  <li key={index}><code>{event.type}</code>{event.stepName && <span>{event.stepName}</span>}</li>
+                  <li key={index}>
+                    <code>{event.type}</code>
+                    <small>+{event.offsetMs} ms</small>
+                    {event.stepName && <span>{event.stepName}</span>}
+                  </li>
                 ))}
               </ol>
             ) : tab === 'preview' && result ? result.preview : (
               result && <pre>{result.json}</pre>
             )}
-            {tab === 'preview' && mode === 'stream' && run.events.some((e) => e.stepName) &&
+            {tab === 'preview' && protocol !== 'json' && run.events.some((e) => e.stepName) &&
               <ol className="steps" aria-label="工作流步骤">
                 {run.events.filter((e) => e.stepName).map((e, i) => (
                   <li key={i}>{e.stepName} · {e.type === 'STEP_STARTED' ? '开始' : '完成'}</li>
@@ -84,13 +143,7 @@ export function OutputPanel({ run, mode, tab, onTab }: Props) {
           </>
         )}
       </div>
-      <footer className="run-meta" aria-live="polite">
-        {run.status === 'success' && <span className="succeeded"><CheckCircleFilled /> 已完成</span>}
-        {run.duration !== undefined && <span><ClockCircleOutlined /> {run.duration} ms</span>}
-        {run.id ? <Typography.Text className="trace" title={run.id} copyable={{ text: run.id }}>
-          ID {run.id.slice(0, 8)}
-        </Typography.Text> : <span>运行后显示耗时与请求 ID</span>}
-      </footer>
+      <RunFooter key={run.id} run={run} profile={profile} protocol={protocol} />
     </section>
   )
 }

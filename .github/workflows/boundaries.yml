@@ -49,5 +49,9 @@ jobs:
           package-manager-cache: false
       - name: Verify public entries, composition, tools, execution limits and observability
         run: uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+      - name: Install locked workbench dependencies
+        run: npm --prefix frontend ci --no-audit --no-fund
+      - name: Verify request diagnostics and stream privacy on the empty starter
+        run: npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts
       - name: Test and build the handbook examples
         run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

@@ -41,6 +41,9 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     ])
     const label = `${agent.id} · ${mode} · ${sample.text}`
     expect(response.status(), label).toBe(200)
+    const requestId = response.request().headers()['x-correlation-id']
+    expect(requestId, label).toMatch(/^[a-zA-Z0-9._-]{1,64}$/)
+    expect(response.headers()['x-correlation-id'], label).toBe(requestId)
     const body = response.request().postDataJSON()
     expect(jsonBody ? body.text : body.messages[0].content, label).toBe(sample.text)
     if (jsonBody) {
@@ -69,6 +72,13 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
       await output.getByRole('tab', { name: '事件流' }).click()
       await output.getByText('RUN_FINISHED', { exact: true }).waitFor()
     }
+    const toggle = output.getByRole('button', { name: '运行诊断' })
+    await toggle.click()
+    const info = output.getByRole('region', { name: '本次运行诊断' })
+    expect(await info.innerText(), label).toContain('HTTP 200')
+    expect(await info.locator('.trace-command').textContent(), label).toContain('--correlation-id=' + requestId)
+    expect(await info.getByText('首段内容').count(), label).toBe(mode === 'stream' ? 1 : 0)
+    await toggle.click()
   }
 }
 
@@ -90,6 +100,7 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
       await page.getByRole('heading', { name: '尚未接入 Agent' }).waitFor()
       expect(await page.getByRole('button', { name: /运行 Agent/ }).count()).toBe(0)
       expect(await page.getByRole('textbox').count()).toBe(0)
+      expect(await page.getByRole('button', { name: '运行诊断' }).count()).toBe(0)
     }
     const viewport = page.viewportSize()
     for (const width of [320, 390]) {

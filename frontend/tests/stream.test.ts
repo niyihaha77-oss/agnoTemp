@@ -35,6 +35,28 @@ describe('AG-UI 事件解码', () => {
     expect(await readEventStream(stream(data), () => {})).toEqual({})
   })
 
+  it('事件回调只含可展示的元数据，保留原始步骤名用于配对', async () => {
+    const records: StreamEvent[] = []
+    const step = 'data: {"type":"STEP_STARTED","stepName":"unsafe=private"}\n\n'
+    const other = 'data: {"type":"private event","payload":"secret"}\n\n'
+    const tool = 'data: {"type":"TOOL_CALL_ARGS","delta":"private-argument"}\n\n'
+    const input = start + step + step.replace('STARTED', 'FINISHED') + other + tool
+      + message('') + message('{"value":"private-result"}') + end
+    const result = await readEventStream(stream(input), (event) => records.push(event))
+    expect(result).toEqual({ value: 'private-result' })
+    expect(records).toEqual([
+      { type: 'RUN_STARTED' },
+      { type: 'STEP_STARTED', stepName: '未显示步骤名' },
+      { type: 'STEP_FINISHED', stepName: '未显示步骤名' },
+      { type: 'OTHER' },
+      { type: 'TOOL_CALL_ARGS' },
+      { type: 'TEXT_MESSAGE_CONTENT' },
+      { type: 'RUN_FINISHED' },
+    ])
+    await expect(readEventStream(stream(input.replace('unsafe=private', 'unsafe=other')),
+      () => {})).rejects.toThrow('工作流步骤缺少开始事件')
+  })
+
   it('拒绝 JSON 字符串中损坏的 UTF-8 字节，保留合法的替换字符', async () => {
     const text = start + message('{"title":"\uFFFD"}') + end
     expect(await readEventStream(stream(text), () => {})).toEqual({ title: '\uFFFD' })
@@ -61,6 +83,11 @@ it('保留工作流步骤名称，拒绝步骤字段缺失', async () => {
   await readEventStream(stream(start + step + finish + message('{}') + end), (e) => events.push(e))
   expect(events[1]).toEqual({ type: 'STEP_STARTED', stepName: '准备' })
   expect(events[2]).toEqual({ type: 'STEP_FINISHED', stepName: '准备' })
+  const named = (step + finish).replaceAll('准备', 'Validate input')
+  const recorded: StreamEvent[] = []
+  await readEventStream(stream(start + named + message('{}') + end), (e) => recorded.push(e))
+  expect(recorded[1]).toEqual({ type: 'STEP_STARTED', stepName: 'Validate input' })
+  expect(recorded[2]).toEqual({ type: 'STEP_FINISHED', stepName: 'Validate input' })
   await expect(readEventStream(stream(start + step.replace('stepName', 'other') + message('{}') + end),
     () => {})).rejects.toThrow(/步骤/)
 })

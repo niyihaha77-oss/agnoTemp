@@ -15,6 +15,12 @@ npm run dev
 
 调试台优先用 `crypto.randomUUID()` 生成请求 ID。普通内网 HTTP 缺少该方法时，使用 `crypto.getRandomValues()` 生成十六进制 ID。两者都不可用时，页面提示改用 HTTPS 或更换浏览器，停止发送正文。生产和携带令牌的访问使用 HTTPS。参见 [Web Crypto 接口](https://www.w3.org/TR/webcrypto-2/#crypto-interface)。
 
+## 运行诊断
+
+请求结束或主动停止后，在结果底部点击「运行诊断」。可复制完整请求 ID，在服务端查 `correlation_id`。浏览器按本次请求统计耗时和流式首段内容到达时间。「事件流」中的 `+N ms` 表示距发起请求的时间。连续文本分片合并展示，列表最多显示最近 64 组，结果仍按全部分片校验。
+
+开启了本机追踪的服务可按[排查步骤](../documents/日志与可观测性规范.md#调试台运行诊断)复制命令，在对应服务的 `backend/` 目录只读查询。页面不执行命令、不访问追踪库。切换入口或协议、编辑输入和重新运行会清除上一次诊断。
+
 ## 从点击到展示
 
 | 层 | 入口 | 适合修改的内容 |
@@ -26,7 +32,7 @@ npm run dev
 | 注册 | [features/agents.ts](src/features/agents.ts)、[features/defineAgent.tsx](src/features/defineAgent.tsx) | 发现业务包、确定顺序、推导地址并把校验后的值交给业务组件 |
 | 请求状态 | [hooks/](src/hooks) | 健康检查、运行与取消、迟到响应隔离、错误及耗时 |
 | 网络 | [api/](src/api) | `protocol.ts` 组织请求，`client.ts` 发送请求，`stream.ts` 处理 SSE |
-| 共用视图 | [components/](src/components) | 连接状态、接口示例、输出选项卡 |
+| 共用视图 | [components/](src/components) | 连接状态、接口示例、输出选项卡和单次运行诊断 |
 | 页面样式 | [styles/workbench.css](src/styles/workbench.css) | 响应式布局、长文本与业务结果样式 |
 | 测试 | [tests/](tests) | 流式字节边界、服务契约、组件交互及真实后端联调 |
 

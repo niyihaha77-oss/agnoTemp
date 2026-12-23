@@ -11,7 +11,16 @@ export type Health = z.infer<typeof healthSchema>
 export type Mode = 'stream' | 'json'
 export type Endpoints = Record<Mode, string>
 export type Protocol = 'agui' | 'events'
-export type StreamEvent = { type: string; delta?: string; stepName?: string }
+// 仅为已知类型保留名称，扩展事件的内容与工具参数不进入运行诊断。
+export const eventType = z.enum([
+  'RUN_STARTED', 'RUN_FINISHED', 'RUN_ERROR', 'STEP_STARTED', 'STEP_FINISHED',
+  'TEXT_MESSAGE_START', 'TEXT_MESSAGE_CONTENT', 'TEXT_MESSAGE_END',
+  'TOOL_CALL_START', 'TOOL_CALL_ARGS', 'TOOL_CALL_END', 'TOOL_CALL_RESULT', 'CUSTOM', 'OTHER',
+]).catch('OTHER')
+export type StreamEvent = { type: z.infer<typeof eventType>; stepName?: string }
+
+// 仅用本地文案构造，底层网络、解码和第三方异常原文不能传到页面。
+export class RunError extends Error {}
 export type Fields = Record<string, unknown>
 export const MAX_INPUT = 6000
 

@@ -1,4 +1,4 @@
-import type { StreamEvent } from './protocol'
+import { eventType, RunError, type StreamEvent } from './protocol'
 
 // 对浏览器按任意字节切分的响应做 UTF-8 解码，再按 SSE 空行划分事件。
 export async function readEventStream(
@@ -21,40 +21,41 @@ export async function readEventStream(
     const event: unknown = JSON.parse(data)
     if (!event || typeof event !== 'object' || !('type' in event)
       || typeof event.type !== 'string' || finished) {
-      throw new Error('事件流格式异常')
+      throw new RunError('事件流格式异常')
     }
-    const { type } = event
+    const type = eventType.parse(event.type)
     const delta = 'delta' in event ? event.delta : undefined
     if (type === 'RUN_ERROR') {
       onEvent({ type })
-      throw new Error('Agent 运行失败，请查看服务端请求日志')
+      throw new RunError('Agent 运行失败，请查看服务端请求日志')
     }
     if (type === 'RUN_STARTED') {
-      if (started) throw new Error('收到重复的运行开始事件')
+      if (started) throw new RunError('收到重复的运行开始事件')
       started = true
     }
-    if (!started) throw new Error('事件流缺少开始标记')
+    if (!started) throw new RunError('事件流缺少开始标记')
     if (type === 'TEXT_MESSAGE_CONTENT') {
-      if (typeof delta !== 'string') throw new Error('文本分片格式异常')
+      if (typeof delta !== 'string') throw new RunError('文本分片格式异常')
       output += delta
-      onEvent({ type, delta })
+      if (delta) onEvent({ type })
     } else if (type === 'STEP_STARTED' || type === 'STEP_FINISHED') {
       if (!('stepName' in event) || typeof event.stepName !== 'string' || !event.stepName.trim()) {
-        throw new Error('步骤事件缺少名称')
+        throw new RunError('步骤事件缺少名称')
       }
       const { stepName } = event
       // 并行或循环中可能多次出现同名步骤，每次完成都要有对应的开始。
       const count = activeSteps.get(stepName) ?? 0
       if (type === 'STEP_STARTED') activeSteps.set(stepName, count + 1)
-      else if (!count) throw new Error('工作流步骤缺少开始事件')
+      else if (!count) throw new RunError('工作流步骤缺少开始事件')
       else if (count === 1) activeSteps.delete(stepName)
       else activeSteps.set(stepName, count - 1)
-      onEvent({ type, stepName })
+      const name = /^[\p{L}\p{N}_.: -]{1,96}$/u.test(stepName) ? stepName : '未显示步骤名'
+      onEvent({ type, stepName: name })
     } else {
       onEvent({ type })
     }
     if (type === 'RUN_FINISHED') {
-      if (activeSteps.size) throw new Error('工作流步骤尚未完成')
+      if (activeSteps.size) throw new RunError('工作流步骤尚未完成')
       finished = true
     }
   }
@@ -66,14 +67,14 @@ export async function readEventStream(
       try {
         buffer += decoder.decode(value, { stream: !done })
       } catch {
-        throw new Error('事件流包含无效的 UTF-8 数据')
+        throw new RunError('事件流包含无效的 UTF-8 数据')
       }
       const frames = buffer.split(/\r?\n\r?\n/)
       buffer = frames.pop() ?? ''
       for (const frame of frames) accept(frame)
     }
     if (buffer.trim()) accept(buffer)
-    if (!finished) throw new Error('连接提前结束，未收到完成事件')
+    if (!finished) throw new RunError('连接提前结束，未收到完成事件')
     return JSON.parse(output) as unknown
   } finally {
     if (!eof) await reader.cancel().catch(() => undefined)

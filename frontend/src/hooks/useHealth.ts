@@ -53,9 +53,9 @@ export function useHealth() {
     setConnection({ state: 'checking', token, health })
   }
 
-  function lock() {
+  function lock(error: string) {
     if (connection.state === 'ready') {
-      setConnection({ state: 'locked', health: connection.health, error: new Unauthorized().message })
+      setConnection({ state: 'locked', health: connection.health, error })
     }
   }
 

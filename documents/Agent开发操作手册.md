@@ -693,7 +693,7 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | 无法连接或 404 | 先请求后端 `/api/health`，再请求 Vite 同路径。检查代理目标和自定义前缀。静态页面部署在 `/home/` |
 | 健康正常，点击运行却没有 POST | 先检查页面提示。普通 HTTP 内网可用 `crypto.getRandomValues` 生成请求 ID。若浏览器缺少可用的随机数接口，请改用 HTTPS 或更换浏览器 |
 | 本机生效，容器中的模型或鉴权状态不变 | 确认 `SPRING_PROFILES_ACTIVE`、目标环境的 `.env` 和附加挂载。按[配置对照表](../README.md#启动方式与配置来源)重新创建容器，检查 `/api/health`，避免打印完整的容器配置 |
-| 平台返回 401 | 检查 `AGENT_API_KEY`。页面只输入服务令牌，免令牌验收另开本机开发实例 |
+| 平台返回 401 | 用令牌输入页提示中的请求 ID 查找 `auth.denied`。检查 `AGENT_API_KEY`，页面只输入服务令牌，免令牌验收另开本机开发实例 |
 | 供应商返回 401 或 `invalid_api_key` | 核对私有配置中的密钥、地域和[计费方案对应的基础地址](https://help.aliyun.com/zh/model-studio/base-url)。本例使用百炼北京按量付费接口。轮换后保存文件并重启服务，避免打印密钥或重复重试 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
 | 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按响应头 `X-Correlation-ID` 检索 `correlation_id`，查看 `run.finished` 的 `outcome` 和 `error_code`。即使 HTTP 为 200，流仍可能失败。按[错误码与排查步骤](日志与可观测性规范.md)用合成输入复现 |
@@ -706,10 +706,12 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 ### 跟踪一次调用
 
-完成示例注册后，如需排查慢请求，可在 `backend/app/config/dev.env` 中设置 `AGENT_TRACE_ENABLED=true` 和 `AGENT_TRACE_SAMPLE_RATE=1`，重启后端。在调试台用合成输入运行一次，从浏览器网络面板的 POST 响应头复制 `X-Correlation-ID`。在 `backend/` 执行以下命令，把 `check-01` 替换为实际关联 ID。
+完成示例注册后，在调试台用合成输入分别运行 HTTP JSON 和流式调用。每次运行后点结果底部的「运行诊断」，核对响应状态和客户端结果。复制请求 ID，在后端日志中按 `correlation_id` 查找 `run.finished`。切换调用方式前先记下 ID，两次请求的 ID 应不同。也可在浏览器网络面板查看 POST 响应头 `X-Correlation-ID`。
+
+需要定位慢请求时，在 `backend/app/config/dev.env` 设置 `AGENT_TRACE_ENABLED=true` 和 `AGENT_TRACE_SAMPLE_RATE=1`，重启后端并重新运行。在[运行诊断](日志与可观测性规范.md#调试台运行诊断)中复制查询命令，进入对应服务的 `backend/` 执行。手动查询时把 `check-01` 替换为本次关联 ID。
 
 ```sh
-uv run --locked python -m app.core.trace_report --profile dev --correlation-id check-01
+uv run --locked python -m app.core.trace_report --profile dev --correlation-id=check-01
 uv run --locked python -m app.core.trace_report --profile dev --limit 20
 ```
 

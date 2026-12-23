@@ -27,7 +27,7 @@ For a local container using the offline model without authentication, run `uv ru
 | --- | --- |
 | Get started and run both projects | [Setup](README.md#获取源码) · [Backend](backend/README.md) · [Frontend](frontend/README.md) |
 | Add the first Agent | [Development, debugging and deployment](documents/Agent开发操作手册.md) |
-| Investigate a run using `X-Correlation-ID` | [JSON logs, run metrics and optional local Agno traces](documents/日志与可观测性规范.md) |
+| Match a workbench request ID to server logs and optional local Agno traces | [Run diagnostics, timing and trace queries](documents/日志与可观测性规范.md#调试台运行诊断) |
 | Run targeted tests and enable hooks | [Test guide](tests/README.md) · [Team conventions](AGENTS.md) |
 | Export `dist/agno-starter.tar` | [Docker packaging](documents/Docker打包准则.md) |
 

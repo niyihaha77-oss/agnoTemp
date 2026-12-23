@@ -49,12 +49,14 @@ python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
 uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+npm --prefix frontend ci --no-audit --no-fund
+npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
 前三条命令只需 Python 标准库。若本机的 `python` 不是 3.13，可在这三条命令前加 `uv run --python 3.13`。本地 `git hook run pre-commit` 仅检查暂存区。
 
-后两条命令使用后端锁定依赖。手册回归在临时源码副本中提取示例，执行后端接口测试、前端 `npm ci`、类型检查、契约测试和构建。首次运行需下载依赖。测试使用 `local` 模型，不复制本机私有配置，不执行手册中的 shell 代码。
+后端和手册回归使用锁定依赖。前端在原脚手架验证请求 ID、运行诊断、事件合并和失败脱敏。`npm ci` 会重新安装前端依赖。手册回归在临时源码副本中提取示例，执行后端接口测试、前端类型检查、契约测试和构建。首次运行需下载依赖。测试使用 `local` 模型，不复制本机私有配置，不执行手册中的 shell 代码。
 
 ### 本机平台验收
 
@@ -73,7 +75,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后使用每个入口的首条[页面样例](../frontend/tests/previewCases.ts)分别运行流式和 JSON 请求。
 
-`platform --check-page` 会串行执行组件联调和浏览器用例，减少同时加载两套环境的内存开销。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。目标设备上的布局和键盘体验仍需人工确认。
+`platform --check-page` 串行执行组件联调和浏览器用例。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。每次运行还会核对请求头、响应头和诊断查询命令中的关联 ID。该检查不访问追踪库。目标设备上的布局和键盘体验仍需人工确认。
 
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数使用 `fields`，用于 HTTP JSON 和 Workflow 步骤流。`expected` 指定独立预期字段，`visible` 列出定制组件必须出现的完整文本行或通用页面的 JSON 片段，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，默认两种调用的 JSON 结果须一致。若带参数的 HTTP JSON 与只传正文的 AG-UI 有不同预期，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
 

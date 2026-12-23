@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installLayoutMocks } from './dom'
@@ -50,6 +50,11 @@ async function setup() {
   return user
 }
 
+async function openDiagnostics(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('button', { name: '运行诊断' }))
+  return screen.getByRole('region', { name: '本次运行诊断' })
+}
+
 describe('Agent 调试台', () => {
   it('将兼容接口标识为 OpenAI 兼容', async () => {
     request.mockResolvedValueOnce(Response.json({ ...health, provider: 'openai' }))
@@ -63,10 +68,37 @@ describe('Agent 调试台', () => {
     request.mockResolvedValueOnce(Response.json(health))
     await setup()
     expect(screen.getByRole('heading', { name: '尚未接入 Agent' })).toBeTruthy()
+    expect(screen.queryByText('运行诊断')).toBeNull()
     expect(screen.queryByRole('button', { name: /运行 Agent/ })).toBeNull()
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(catalogRequest.mock.calls.map(([url]) => url)).toEqual(['/api/v1/catalog'])
     expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/health'])
+  })
+
+  it('按本次请求诊断 JSON 运行，使用服务端关联 ID 和实际环境联查，不额外发请求', async () => {
+    request.mockResolvedValueOnce(Response.json({ ...health, profile: 'test' }))
+      .mockResolvedValueOnce(Response.json(payload, { headers: { 'X-Correlation-ID': 'req_42.abc-01' } }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByText('HTTP JSON'))
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByText('已完成')
+    const panel = await openDiagnostics(user)
+    const info = within(panel)
+    expect(info.getByText('req_42.abc-01')).toBeTruthy()
+    expect(info.getByText('HTTP 200')).toBeTruthy()
+    expect(info.getByText('JSON')).toBeTruthy()
+    expect(info.getByText('校验通过')).toBeTruthy()
+    expect(info.queryByText('首段内容')).toBeNull()
+    expect(panel.textContent).toContain(
+      'uv run --locked python -m app.core.trace_report --profile test --correlation-id=req_42.abc-01',
+    )
+    expect(panel.textContent).not.toMatch(/初始内容|返回内容/)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(catalogRequest).toHaveBeenCalledTimes(1)
+    await user.click(screen.getByText('AG-UI 流式'))
+    expect(screen.queryByText('运行诊断')).toBeNull()
+    expect(document.body.textContent).not.toContain('req_42.abc-01')
   })
 
   it('从 AG-UI 展示结构化输出，可查看 JSON、请求 ID 和事件序列', async () => {
@@ -152,7 +184,9 @@ describe('Agent 调试台', () => {
 
   it('只在请求头携带服务令牌，401 不展示上游错误正文', async () => {
     request.mockResolvedValueOnce(Response.json({ ...health, auth_required: true }))
-      .mockResolvedValueOnce(new Response('provider-secret', { status: 401 }))
+      .mockResolvedValueOnce(new Response('provider-secret', {
+        status: 401, headers: { 'X-Correlation-ID': 'rejected-401' },
+      }))
     const user = await setup()
     const button = screen.getByRole('button', { name: /加载入口/ }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
@@ -162,12 +196,44 @@ describe('Agent 调试台', () => {
     expect(new Headers(catalogRequest.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe('Bearer test-token')
     await user.click(await screen.findByRole('button', { name: /运行 Agent/ }))
     await screen.findByText(/访问令牌无效/)
+    expect(screen.getByText(/HTTP 401.*rejected-401/)).toBeTruthy()
+    expect(document.body.textContent).not.toContain('test-token')
     expect(screen.getByLabelText('服务令牌')).toHaveProperty('value', '')
     const options = request.mock.calls[1]?.[1]
     expect(new Headers(options?.headers).get('Authorization')).toBe('Bearer test-token')
     expect(String(options?.body)).not.toContain('test-token')
     expect(document.body.textContent).not.toContain('provider-secret')
     expect(screen.queryByText('API 文档')).toBeNull()
+  })
+
+  it('请求被拒绝时丢弃非法响应 ID，用发送时的 ID 查 HTTP 日志', async () => {
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
+      new Response('private-request', {
+        status: 422, headers: { 'X-Correlation-ID': 'bad; echo private-meta' },
+      }),
+    )
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByText(/输入不符合接口要求/)
+    const panel = await openDiagnostics(user)
+    const sent = new Headers(request.mock.calls[1]?.[1]?.headers).get('X-Correlation-ID')
+    expect(panel.textContent).toContain(sent)
+    expect(panel.textContent).toContain('HTTP 422')
+    expect(panel.textContent).toContain('http.request.rejected')
+    expect(document.body.textContent).not.toMatch(/private-request|private-meta|trace_report|run\.finished/)
+  })
+
+  it('清单鉴权失败时丢弃被错误回显为关联 ID 的令牌', async () => {
+    request.mockResolvedValueOnce(Response.json({ ...health, auth_required: true }))
+    catalogRequest.mockResolvedValueOnce(new Response('private-reason', {
+      status: 401, headers: { 'X-Correlation-ID': 'private-token' },
+    }))
+    const user = await setup()
+    fireEvent.change(screen.getByLabelText('服务令牌'), { target: { value: 'private-token' } })
+    await user.click(screen.getByRole('button', { name: /加载入口/ }))
+    await screen.findByText(/HTTP 401/)
+    expect(document.body.textContent).not.toMatch(/private-token|private-reason/)
+    expect(screen.getByLabelText('服务令牌')).toHaveProperty('value', '')
   })
 
   it('按去掉两端空白后的 Unicode 字符计数，提交时保留正文和原始草稿', async () => {
@@ -209,6 +275,11 @@ describe('Agent 调试台', () => {
     finish(agui())
     await waitFor(() => expect(screen.getByText(/已停止接收响应/)).toBeTruthy())
     expect(screen.queryByText('返回内容')).toBeNull()
+    const info = within(await openDiagnostics(user))
+    expect(info.getByText('已停止接收')).toBeTruthy()
+    expect(info.getByText('未收到响应头')).toBeTruthy()
+    expect(info.getByText(/^\d+ ms$/)).toBeTruthy()
+    expect(info.queryByText(/it-test-123|trace_report/)).toBeNull()
   })
 
   it('服务离线时可重新连接，错误格式不能显示为成功', async () => {
@@ -270,6 +341,42 @@ describe('Agent 调试台', () => {
     expect(await screen.findByLabelText('alpha 输入')).toBeTruthy()
   })
 
+  it('合并连续文本分片并限制事件列表，长流仍校验完整结果、保留终止事件', async () => {
+    const events = [
+      { type: 'RUN_STARTED' },
+      ...Array.from({ length: 75 }, () => ({ type: 'CUSTOM', value: 'private-event' })),
+      { type: 'TEXT_MESSAGE_CONTENT', delta: '' },
+      ...Array.from(JSON.stringify(payload), (delta) => ({ type: 'TEXT_MESSAGE_CONTENT', delta })),
+      { type: 'RUN_FINISHED' },
+    ]
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
+      new Response(events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''), {
+        headers: { 'Content-Type': 'text/event-stream' },
+      }),
+    )
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByText('返回内容')
+    await user.click(screen.getByRole('tab', { name: '事件流' }))
+    expect(screen.getByText('TEXT_MESSAGE_CONTENT')).toBeTruthy()
+    expect(screen.getByText('RUN_FINISHED')).toBeTruthy()
+    expect(screen.getAllByRole('listitem')).toHaveLength(64)
+    expect(screen.getByText(/最近 64 组/)).toBeTruthy()
+    expect(screen.getByRole('list', { name: '运行事件' }).textContent).toMatch(/\+\d+ ms/)
+    expect(document.body.textContent).not.toMatch(/返回内容|private-event/)
+    const info = await openDiagnostics(user)
+    expect(info.textContent).toContain('文本分片16')
+  })
+
+  it('连接中断时不把底层异常原文展示到页面', async () => {
+    request.mockResolvedValueOnce(Response.json(health)).mockRejectedValueOnce(new Error('private-error'))
+    const user = await setup()
+    await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
+    await screen.findByRole('alert')
+    expect(document.body.textContent).not.toContain('private-error')
+    expect(screen.queryByText('已完成')).toBeNull()
+  })
+
   it('失败的流式输出不能留在预览、JSON 和事件日志里', async () => {
     const body = ['{"type":"RUN_STARTED"}', '{"type":"TEXT_MESSAGE_CONTENT","delta":"private-partial"}',
       '{"type":"RUN_ERROR","message":"secret"}'].map((row) => 'data: ' + row + '\n\n').join('')
@@ -284,5 +391,11 @@ describe('Agent 调试台', () => {
     }
     expect(screen.getByRole('button', { name: '复制 JSON' })).toHaveProperty('disabled', true)
     expect(screen.getByText('RUN_ERROR')).toBeTruthy()
+    const info = within(await openDiagnostics(user))
+    expect(info.getByText('HTTP 200')).toBeTruthy()
+    expect(info.getByText('失败')).toBeTruthy()
+    expect(info.getByText('AG-UI')).toBeTruthy()
+    expect(info.getByText('首段内容')).toBeTruthy()
+    expect(document.body.textContent).not.toMatch(/private-partial|secret/)
   })
 })

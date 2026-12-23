@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react'
 import type { ZodType } from 'zod'
 import type { AgentIdRules } from '../../vite.config'
-import type { Endpoints } from '../api/protocol'
+import { RunError, type Endpoints } from '../api/protocol'
 
 declare const __AGENT_ID_RULES__: AgentIdRules
 const { pattern, reservedNames, reservedParts, routePattern } = __AGENT_ID_RULES__
@@ -45,7 +45,7 @@ export function defineAgent<T>({ schema, Result, endpoints, order = 100, ...meta
     endpoints: Object.freeze(routes),
     decode(raw: unknown) {
       const result = schema.safeParse(raw)
-      if (!result.success) throw new Error('响应字段不符合约定，请核对前后端的输出结构')
+      if (!result.success) throw new RunError('响应字段不符合约定，请核对前后端的输出结构')
       return { json: JSON.stringify(result.data, null, 2), preview: <Result value={result.data} /> }
     },
   })

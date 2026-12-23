@@ -4,7 +4,7 @@ import {
 } from '@ant-design/icons'
 import { Alert, Button, Input, Segmented } from 'antd'
 import { useState } from 'react'
-import { MAX_INPUT, parseFields, type Fields, type Mode } from '../api/protocol'
+import { MAX_INPUT, parseFields, type Fields, type Health, type Mode } from '../api/protocol'
 import { Connection } from '../components/Connection'
 import { OutputPanel } from '../components/OutputPanel'
 import { RequestExample } from '../components/RequestExample'
@@ -25,7 +25,7 @@ export function Workbench() {
           <Access connect={connect} error={connection.error} />}
         {ready && (connection.entries[0]
           ? <Runner first={connection.entries[0]} agents={connection.entries}
-              token={connection.token} lock={lock} />
+              token={connection.token} profile={connection.health.profile} lock={lock} />
           : <EmptyWorkbench />)}
       </main>
     </>
@@ -75,10 +75,11 @@ interface RunnerProps {
   first: Entry
   agents: Entry[]
   token: string
-  lock: () => void
+  profile: Health['profile']
+  lock: (error: string) => void
 }
 
-function Runner({ first, agents, token, lock }: RunnerProps) {
+function Runner({ first, agents, token, profile, lock }: RunnerProps) {
   const { run, start, cancel, reset } = useAgentRun(lock)
   const [agent, setAgent] = useState(first)
   const [drafts, setDrafts] = useState(() => new Map<string, string>())
@@ -193,7 +194,8 @@ function Runner({ first, agents, token, lock }: RunnerProps) {
                   onClick={submit}>运行 {kindNames[agent.kind]}</Button>}
           </footer>
         </section>
-        <OutputPanel run={run} mode={mode} tab={tab} onTab={setTab} />
+        <OutputPanel run={run} profile={profile} protocol={mode === 'json' ? 'json' : agent.protocol}
+          tab={tab} onTab={setTab} />
       </div>
     </>
   )

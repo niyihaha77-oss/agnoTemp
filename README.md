@@ -207,7 +207,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
 
-平台以 JSON Lines 输出[请求和运行日志](documents/日志与可观测性规范.md)。用响应头 `X-Correlation-ID` 检索 `correlation_id`。流式请求即使返回 HTTP 200，也要核对 `run.finished` 的 `outcome` 和客户端终止事件。
+调试台运行结束后，展开[运行诊断](documents/日志与可观测性规范.md#调试台运行诊断)查看 HTTP 状态、客户端结果和耗时。用请求 ID（响应头 `X-Correlation-ID`）检索 JSON Lines 日志中的 `correlation_id`。流式请求即使返回 HTTP 200，也要核对 `run.finished` 的 `outcome` 和客户端终止事件。
 
 默认记录耗时、用量和调用次数，不建追踪库。注册公开入口后，可在当前环境配置 `AGENT_TRACE_ENABLED=true`，重启后按需[查看单次追踪和汇总指标](documents/日志与可观测性规范.md#本机追踪与查询)。`AGENT_TRACE_SAMPLE_RATE` 控制采样比例，范围为 0 到 1，启用时默认采集全部运行。
 
