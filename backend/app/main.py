@@ -20,6 +20,7 @@ _HINTS = {
     "ENTRY_INPUT_MAPPING_MISSING": "新增请求字段后请实现 to_agent_input()",
     "ENTRY_OUTPUT_INVALID": "检查普通与流式入口的 ID 和输出模型是否一致，输出必须序列化为 JSON 对象",
     "ENTRY_PROMPT_INVALID": "检查入口的 prompt.md 是否存在、非空且为 UTF-8",
+    "ENTRY_WORKFLOW_UNSUPPORTED": "公开工作流暂不支持人工确认、补充输入或非默认 on_error",
 }
 
 logging.basicConfig(format="%(message)s", stream=sys.stdout)

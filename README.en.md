@@ -14,9 +14,9 @@ Open the [workbench](http://127.0.0.1:7777/home/index.html) and check that the o
 
 ## Run controls
 
-The workbench reads the catalog headers `X-Run-Control`, `X-Stream-Features` and `X-Run-Timeout-Seconds`. **Request example** shows what the selected entry accepts. Workflow streams pair each step by its run-local `stepId`. Idle SSE connections send heartbeat comments.
+The workbench reads the catalog headers `X-Run-Control`, `X-Stream-Features` and `X-Run-Timeout-Seconds`. **Request example** shows the base payload. Check the entry’s OpenAPI schema for additional required fields. Each user text must contain 1–6000 Unicode code points after trimming. Workflow streams pair each step by its run-local `stepId`. Idle SSE connections send heartbeat comments.
 
-**Cancel run** waits for the original response to confirm the outcome. After **Stop receiving** or a browser timeout, check the server logs before retrying. **Copy diagnostics** includes only IDs, status, timings and counters. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制).
+**Cancel run** waits for the original response to confirm the outcome. Catalog refresh stays disabled during runs and cancellation. After **Stop receiving**, a browser timeout or an HTTP 504 without `X-Error-Code: RUN_TIMEOUT`, check the gateway and server logs before retrying. **Copy diagnostics** includes only IDs, status, timings and counters. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制).
 
 ## Development
 
@@ -28,6 +28,8 @@ For [OpenAI-compatible Chat Completions](documents/Agent开发操作手册.md#�
 Compose reads service settings from `backend/app/config/<profile>.env`. Host model settings and tokens stay on the host unless explicitly passed. For OpenAI-compatible models, run `docker compose -f compose.yaml -f deploy/compose.openai.yaml up --build --wait --wait-timeout 100` to mount the private file read-only. See [configuration by launch method](README.md#启动方式与配置来源).
 
 For a local container using the offline model without authentication, run `uv run python -m tests platform --check-page` after `pnpm install --frozen-lockfile` in `frontend/`. This opens the deployed page and checks either the empty state or each published entry in Chromium, Chrome or Edge. See the [browser setup](tests/README.md#本机平台验收).
+
+For slower local runs, append `--run-timeout 45` to `smoke` or `platform`. This adjusts test waits only. Public workflows reject steps requiring confirmation, user input or a non-default `on_error` policy at startup. See the [workflow constraints](backend/README.md#输出校验与失败处理).
 
 | Task | Guide |
 | --- | --- |

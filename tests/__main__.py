@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from http.client import IncompleteRead
 from urllib.error import HTTPError, URLError
 
 from scripts.check_boundaries import ROOT, authorize, scan
@@ -29,6 +30,12 @@ def main() -> int:
         command = commands.add_parser(mode, help=help_text)
         command.add_argument("--port", type=int, default=7777, help="本机端口")
         command.add_argument(
+            "--run-timeout",
+            type=int,
+            metavar="SECONDS",
+            help="慢任务单次运行等待秒数（1 至 3600），省略时沿用各层快检时限",
+        )
+        command.add_argument(
             "--check-page",
             action="store_true",
             help="校验构建资源，platform 另用浏览器操作部署页面",
@@ -51,11 +58,26 @@ def main() -> int:
         if args.action == "eval":
             evaluate(args.port, args.entry_id)
             return 0
-        check(args.port, check_page=args.check_page)
+        if args.run_timeout is not None and not 1 <= args.run_timeout <= 3600:
+            parser.error("--run-timeout 应在 1 至 3600 秒之间")
+        options = {} if args.run_timeout is None else {"run_timeout": args.run_timeout}
+        check(args.port, check_page=args.check_page, **options)
     except HTTPError as exc:
+        if exc.code == 504:
+            if exc.headers.get("X-Error-Code") == "RUN_TIMEOUT":
+                raise SystemExit("HTTP 504 · RUN_TIMEOUT，服务端执行超时。") from None
+            raise SystemExit("HTTP 504，运行结果未确认，请核对网关和服务端日志。") from None
         raise SystemExit(f"接口返回 HTTP {exc.code}，请检查服务日志和端口。") from None
-    except (URLError, TimeoutError):
+    except (URLError, TimeoutError) as exc:
+        if isinstance(exc, TimeoutError) or isinstance(exc.reason, TimeoutError):
+            raise SystemExit(
+                "等待响应超时，运行结果未确认。请先核对服务日志，慢任务可指定 --run-timeout。"
+                if args.action != "eval"
+                else "等待评测响应超时，运行结果未确认，请核对服务日志。"
+            ) from None
         raise SystemExit(f"本机 {args.port} 端口未就绪，请等待服务启动并确认映射端口。") from None
+    except (IncompleteRead, ConnectionResetError):
+        raise SystemExit("连接提前结束，运行结果未确认，请核对网关和服务端日志。") from None
     except RuntimeError as exc:
         raise SystemExit(str(exc)) from None
     if args.action == "smoke":
@@ -76,6 +98,7 @@ def main() -> int:
         env={
             **os.environ,
             "AGENT_TEST_PORT": str(args.port),
+            "AGENT_TEST_RUN_TIMEOUT": str(args.run_timeout or ""),
         },
         check=False,
     ).returncode

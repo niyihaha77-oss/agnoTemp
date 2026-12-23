@@ -47,7 +47,9 @@ uv run --locked python -m app.main
 
 原生表单显式指定 `message` 和 `stream`。响应保留运行标识、状态、结果和统计，过滤消息历史、工具结果、成员响应和中间产物。平台 JSON 默认使用 `POST /api/<id>`。Agent 与 Team 的 AG-UI 使用 `POST /api/<id>/agui`，输入 `messages`、`threadId` 和 `runId` 等。Workflow 使用 `POST /api/<id>/events`，接收与 JSON 接口相同的请求体。完整示例见[操作手册](../documents/Agent开发操作手册.md)。
 
-平台 JSON 与 Workflow 步骤流接收 `TextRequest`。`request.to_agent_input()` 默认返回去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。添加字段后需[显式映射](../documents/Agent开发操作手册.md#扩展-json-请求字段)，并把请求子类传入入口的 `request`。原生表单和 AG-UI 各自解析输入。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
+平台 JSON 与 Workflow 步骤流接收 `TextRequest`。`request.to_agent_input()` 默认返回去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。添加字段后需[显式映射](../documents/Agent开发操作手册.md#扩展-json-请求字段)，并把请求子类传入入口的 `request`。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
+
+平台 JSON 和步骤流的 `text`、原生表单的 `message`、AG-UI 每条用户正文都按去除首尾空白后的 1 至 6000 个 Unicode 码点校验。AG-UI 至少需要一条用户文本消息，同一条消息的多个文本块先按顺序拼接。JSON、步骤流和 AG-UI 传递去除首尾空白的正文，原生表单保留 Agno 收到的原文。非法输入在执行前返回 422 和 `X-Error-Code: INPUT_VALIDATION_FAILED`。
 
 普通调用与 AG-UI 每次请求使用独立组件实例。模型客户端等资源可能被 SDK 复用，不在客户端对象或工具闭包中保存用户数据。
 
@@ -94,11 +96,13 @@ AG-UI 校验实际文本分片拼出的对象和上游完成事件。两者不�
 
 Agent 和 Team 设置 `stream_events=false` 时只保留原生内容或错误事件。平台 AG-UI 复用 Agno 的事件转换。平台 AG-UI 和步骤流均由 FastAPI 分帧，空闲约 15 秒发送一条 `: ping` 注释。Nginx 关闭缓冲、压缩和上游重试，读取空闲时限为 120 秒。心跳不延长执行总时限。所有流的 HTTP 200 仅表示已建立连接。
 
-步骤流的 `STEP_STARTED` 与 `STEP_FINISHED` 携带相同的 `stepId` 和 `stepName`。每次运行按开始顺序分配 `s1`、`s2` 等标识，同名并行步骤和循环中的每次执行都有独立编号。每次运行重新编号，日志联查还需 `run_id`。名称使用不含业务数据的静态标签。只在最终 `TEXT_MESSAGE_CONTENT` 发送结果，步骤缺失、重复或不匹配时流不能成功。原生接口保留 Agno 标识。
+AG-UI 的 `RUN_STARTED`、`RUN_FINISHED` 必须回传请求的 `runId`、`threadId`。每条消息以 `TEXT_MESSAGE_START` 开始，分片和 `TEXT_MESSAGE_END` 必须携带相同的 `messageId`。未启用取消时仍须核对标识。
 
-平台为每次调用复制工作流。当前锁定的 Agno 2.5.5 在 `Workflow.deep_copy()` 中重新构建 `Step`，未保留自定义 `on_error`，不能依赖该选项实现暂停或审批。若 Agno 仅在最终结果中标明某步失败，平台按内部标识关联已开始的步骤，在日志和追踪中记录失败，向客户端发送 `RUN_ERROR`，不补造 `STEP_FINISHED`。
+步骤流的 `STEP_STARTED` 与 `STEP_FINISHED` 携带相同的 `stepId` 和 `stepName`。每次运行按开始顺序分配 `s1`、`s2` 等标识，同名并行步骤和循环中的每次执行都有独立编号。每次运行重新编号，日志联查还需 `run_id`。名称使用不含业务数据的静态标签。首尾运行 ID 必须一致。所有步骤结束后用唯一的 `TEXT_MESSAGE_CONTENT` 发送结果，再发送 `RUN_FINISHED`。步骤缺失、重复或不匹配时流不能成功。原生接口保留 Agno 标识。
 
-`AGENT_RUN_TIMEOUT_SECONDS` 是可选的 HTTP POST 执行总时限。开发和测试默认关闭，生产默认 90 秒，显式设为 `off` 可关闭。超时后尚未发响应头时返回 504，已建立的事件流发送对应错误事件。工具调用次数按组件限制。阻塞 I/O、外部写入和跨进程任务仍要自行设置终止与补偿策略。
+平台按请求复制工作流。锁定的 Agno 2.5.5 在复制步骤时可能丢失人工介入和错误策略。注册表检查声明的步骤及嵌套分支，出现 `requires_confirmation`、`requires_user_input`、相应的 `@pause` 或非默认 `on_error` 时以 `ENTRY_WORKFLOW_UNSUPPORTED` 阻止启动。涉及审批的操作需先落实独立的授权与恢复流程。若 Agno 仅在最终结果中标明某步失败，平台按内部标识关联已开始的步骤，在日志和追踪中记录失败，向客户端发送 `RUN_ERROR`，不补造 `STEP_FINISHED`。
+
+`AGENT_RUN_TIMEOUT_SECONDS` 是可选的 HTTP POST 执行总时限。开发和测试默认关闭，生产默认 90 秒，显式设为 `off` 可关闭。超时后尚未发响应头时返回 504 和 `X-Error-Code: RUN_TIMEOUT`，已建立的事件流发送对应错误事件。工具调用次数按组件限制。阻塞 I/O、外部写入和跨进程任务仍要自行设置终止与补偿策略。
 
 Azure 适配器保留严格对象结构，将长度、数值范围、正则等约束留给本地 Pydantic 校验。字段名、嵌套对象和引用保持不变。选择支持[结构化输出](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/structured-outputs#unsupported-type-specific-keywords)的部署，按[生产验收步骤](../documents/Agent开发操作手册.md#生产配置与离线交付)实测模型。
 

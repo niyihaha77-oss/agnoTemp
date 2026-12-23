@@ -26,6 +26,7 @@ class EvaluationTest(unittest.TestCase):
             service.return_value = (
                 lambda path, payload: response({"ok": value}),
                 {"probe": entry("probe")},
+                set(),
             )
             evaluate(7777, "probe", self.root)
 

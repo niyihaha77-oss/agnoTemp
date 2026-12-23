@@ -92,11 +92,16 @@ def hooks_hint() -> str | None:
     if location.returncode:
         return None
     value = configured.stdout.strip() if configured.returncode == 0 else ""
+    hook = (ROOT / location.stdout.strip()).resolve()
+    if hook == (ROOT / ".githooks/pre-commit").resolve():
+        if not hook.is_file():
+            return "缺少 .githooks/pre-commit，请核对开发包是否完整"
+        if not os.access(hook, os.X_OK):
+            return ".githooks/pre-commit 不可执行，请检查文件权限后运行 git hook run pre-commit"
+        return None
     if value:
-        if value.replace("\\", "/").rstrip("/").endswith(".githooks"):
-            return None
         return f"core.hooksPath 指向 {value}，按 tests/README 将 check_boundaries.py --staged 接入该流程"
-    if (ROOT / location.stdout.strip()).exists():
+    if hook.exists():
         return "已有 .git/hooks/pre-commit，按 tests/README 将 check_boundaries.py --staged 接入原有流程"
     return "运行 git config --local core.hooksPath .githooks 启用提交前检查"
 

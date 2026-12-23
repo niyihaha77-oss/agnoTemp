@@ -126,7 +126,7 @@ class DeliveryTest(HandbookFiles):
             self.verify(ROOT, port, "platform")
 
     def check_trace(self, root: Path, port: int, log: Path):
-        request, entries = local_service(port)
+        request, entries, _ = local_service(port)
         dataset = root / "tests/evals/first_line.jsonl"
         case = json.loads(dataset.read_text(encoding="utf-8").splitlines()[0])
         with request(entries["first_line"]["json_path"], case["input"]) as response:
@@ -195,7 +195,7 @@ class DeliveryTest(HandbookFiles):
         compose("config", "--quiet")
         try:
             compose("up", "--build", "--wait", "--wait-timeout", "100", timeout=900)
-            request, _ = local_service(port)
+            request, _, _ = local_service(port)
             with request("/home/index.html") as page:
                 self.assertEqual(page.headers["Cache-Control"], "no-cache")
                 assets = workbench_assets(page.read().decode("utf-8"))

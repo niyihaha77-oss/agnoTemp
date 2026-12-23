@@ -54,6 +54,7 @@ def _assemble(spec: Definition, settings: Settings) -> Entry:
         flow = spec.factory(settings)
         if not isinstance(flow, ValidatedWorkflow):
             raise ValueError("工作流请使用 ValidatedWorkflow 校验结果")
+        flow.validate_public_steps()
         path = f"/api/{flow.id}" if spec.json_path is None else spec.json_path
         return Entry(spec, "workflow", flow, None, path, None)
     if isinstance(spec, AgentSpec):

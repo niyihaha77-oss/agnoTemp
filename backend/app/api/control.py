@@ -1,4 +1,4 @@
-"""只在本次前台请求存活期间接受持有独立凭证的取消请求。"""
+"""公开入口的正文校验、运行登记与单次取消。"""
 
 import asyncio
 import re
@@ -11,7 +11,10 @@ from agno.agent import Agent
 from agno.team import Team
 from agno.workflow import Workflow
 from fastapi import HTTPException, Request, Response
+from pydantic import ValidationError
+from starlette.requests import HTTPConnection
 
+from app.core.contracts import TextRequest
 from app.core.observability import RUN_ID, log_event, request_context
 
 
@@ -25,6 +28,21 @@ class ActiveRun:
     running: bool = False
     error_code: str | None = None
     cancel_signal: object = field(default_factory=object)
+
+
+def checked_text(content: object) -> str:
+    """原生表单和 AG-UI 共用正文约束，业务扩展字段只由各自的 JSON 请求模型处理。"""
+    try:
+        return TextRequest.model_validate({"text": content}).text
+    except ValidationError:
+        raise HTTPException(422, "请检查正文是否为空或超过允许长度") from None
+
+
+async def validate_native_message(request: HTTPConnection) -> None:
+    # 只检查中间件登记的原生运行。FastAPI 已解析并缓存表单，不重复读取上传流。
+    context = request_context.get()
+    if isinstance(request, Request) and context and context.protocol == "native" and context.run:
+        checked_text((await request.form()).get("message"))
 
 
 def _key(request: Request) -> bytes | None:

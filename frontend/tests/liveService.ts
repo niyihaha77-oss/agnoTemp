@@ -8,6 +8,14 @@ import { previewCases } from './previewCases'
 
 declare const __PROXY_RULES__: Record<'server' | 'preview', string[]>
 
+// 仅显式指定慢任务时调整等待结果的时限，保留页面加载和其他操作的快检设置。
+const override = process.env.AGENT_TEST_RUN_TIMEOUT
+const seconds = Number(override)
+if (override && (!Number.isInteger(seconds) || seconds < 1 || seconds > 3600)) {
+  throw new Error('AGENT_TEST_RUN_TIMEOUT 必须为 1 至 3600 秒')
+}
+export const runWait = seconds ? { timeout: seconds * 1000 } : undefined
+
 export function proxyMatcher(key: 'server' | 'preview') {
   const rules = __PROXY_RULES__[key]
   return (path: string) => {

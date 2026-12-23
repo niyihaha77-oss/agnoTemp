@@ -44,7 +44,7 @@ const errorMessages = {
   AUTH_FAILED: '访问令牌无效，请重新输入',
   INPUT_VALIDATION_FAILED: '输入不符合接口要求，请检查正文、长度和附加参数',
   RUN_TIMEOUT: '执行超时，请缩短输入或检查运行时限',
-  TRANSPORT_TIMEOUT: '浏览器等待响应超时，运行结果未确认。重新运行前请核对服务端日志。',
+  TRANSPORT_TIMEOUT: '等待响应超时，运行结果未确认。重新运行前请核对网关和服务端日志。',
   RUN_CANCELLED: '服务端已取消本次运行',
   MODEL_UNAVAILABLE: '模型服务暂时不可用，请用请求 ID 查看服务端日志',
   OUTPUT_INVALID: '输出未通过校验，请核对响应字段与输出契约',

@@ -1,8 +1,9 @@
 import { eventType, RunError, runFailure, type StreamEvent } from './protocol'
 
-interface StreamOptions {
-  threadId?: string
-  requireStepIds?: boolean
+type StreamOptions = (
+  | { protocol: 'agui'; runId: string; threadId: string }
+  | { protocol: 'events'; runId?: string; requireStepIds?: boolean }
+) & {
   onHeartbeat?: () => void
   onActivity?: () => void
 }
@@ -61,19 +62,18 @@ function stepTracker(requireIds: boolean) {
 export async function readEventStream(
   body: ReadableStream<Uint8Array>,
   onEvent: (event: StreamEvent) => void,
-  runId?: string,
-  options: StreamOptions = {},
+  options: StreamOptions,
 ): Promise<unknown> {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
-  const steps = stepTracker(!!options.requireStepIds)
+  const steps = options.protocol === 'events' ? stepTracker(!!options.requireStepIds) : undefined
   let output = ''
   let started = false
   let finished = false
   let eof = false
   let message: string | undefined
-  let expectedRun = runId
-  let expectedThread = options.threadId
+  let expectedRun = options.runId
+  let finalText = false
   const messages = new Set<string>()
 
   function accept(data: string) {
@@ -83,13 +83,13 @@ export async function readEventStream(
     }
     const event = raw as Record<string, unknown>
     const type = eventType.parse(event.type)
-    if (type === 'RUN_STARTED') {
-      if (typeof event.runId === 'string') expectedRun ??= event.runId
-      if (typeof event.threadId === 'string') expectedThread ??= event.threadId
+    const boundary = type === 'RUN_STARTED' || type === 'RUN_FINISHED'
+    // 无控制头的步骤流由服务端分配运行 ID。AG-UI 始终使用请求体中的两个标识。
+    if (type === 'RUN_STARTED' && typeof event.runId === 'string') expectedRun ??= event.runId
+    if ((boundary || 'runId' in event) && (!expectedRun?.trim() || event.runId !== expectedRun)) {
+      invalid('事件流运行 ID 不匹配')
     }
-    if (expectedRun && (type === 'RUN_STARTED' || type === 'RUN_FINISHED' || 'runId' in event)
-      && event.runId !== expectedRun) invalid('事件流运行 ID 不匹配')
-    if (expectedThread && 'threadId' in event && event.threadId !== expectedThread) {
+    if (options.protocol === 'agui' && (boundary || 'threadId' in event) && event.threadId !== options.threadId) {
       invalid('事件流线程 ID 不匹配')
     }
     if (type === 'RUN_ERROR') {
@@ -102,8 +102,9 @@ export async function readEventStream(
     }
     if (!started) invalid('事件流缺少开始标记')
     const { messageId, delta } = event
+    if (finalText && type !== 'RUN_FINISHED') invalid('工作流最终结果后仍有事件')
     if (type === 'TEXT_MESSAGE_START') {
-      if (message || (output && !messages.size) || typeof messageId !== 'string'
+      if (steps || message || typeof messageId !== 'string'
         || !messageId.trim() || messages.has(messageId)) {
         invalid('消息开始事件无效或重复')
       }
@@ -113,16 +114,22 @@ export async function readEventStream(
       if (!message || messageId !== message) invalid('消息结束事件不匹配')
       message = undefined
     } else if (type === 'TEXT_MESSAGE_CONTENT') {
-      // Workflow 只发送无 messageId 的最终 JSON。AG-UI 消息须在开始和结束之间。
-      if (messageId !== message || (!message && messages.size)) invalid('消息分片不匹配')
       if (typeof delta !== 'string') invalid('文本分片格式异常')
+      if (steps) {
+        steps.complete()
+        if ('messageId' in event || !delta) invalid('工作流最终结果格式异常')
+        finalText = true
+      } else if (!message || messageId !== message) {
+        invalid('消息分片不匹配')
+      }
       output += delta
       if (!delta) return
     } else if (type === 'STEP_STARTED' || type === 'STEP_FINISHED') {
+      if (!steps) invalid('AG-UI 不接受工作流步骤事件')
       onEvent(steps.accept(type, event))
       return
     } else if (type === 'RUN_FINISHED') {
-      steps.complete()
+      steps?.complete()
       if (message) invalid('文本消息尚未完成')
       finished = true
     }

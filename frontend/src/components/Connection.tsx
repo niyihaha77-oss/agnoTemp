@@ -5,7 +5,11 @@ import type { ConnectionState } from '../hooks/useHealth'
 const profiles = { dev: '开发环境', test: '测试环境', prod: '生产环境' }
 const providers = { local: '本地模型', azure: 'Azure', openai: 'OpenAI 兼容' }
 
-export function Connection({ connection, retry }: { connection: ConnectionState; retry: () => void }) {
+export function Connection({ connection, retry, running = false }: {
+  connection: ConnectionState
+  retry: () => void
+  running?: boolean
+}) {
   return (
     <header className="topbar">
       <div className="frame nav">
@@ -29,7 +33,7 @@ export function Connection({ connection, retry }: { connection: ConnectionState;
                 {profiles[connection.health.profile]} · {providers[connection.health.provider]}
               </span>
               {connection.state === 'ready' &&
-                <Button aria-label="刷新入口" title="刷新入口" type="text"
+                <Button aria-label="刷新入口" title={running ? '运行结束后可刷新入口' : '刷新入口'} type="text" disabled={running}
                   icon={<ReloadOutlined />} onClick={retry} />}
               {connection.health.profile !== 'prod' && !connection.health.auth_required &&
                 <a className="docs-link" href="/docs" target="_blank" rel="noreferrer">

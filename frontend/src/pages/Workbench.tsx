@@ -4,29 +4,30 @@ import {
 } from '@ant-design/icons'
 import { Alert, Button, Input, Segmented } from 'antd'
 import { useState } from 'react'
-import { MAX_INPUT, parseFields, type Fields, type Health, type Mode, type RunCapabilities } from '../api/protocol'
+import { MAX_INPUT, parseFields, type Fields, type Mode } from '../api/protocol'
 import { Connection } from '../components/Connection'
 import { OutputPanel } from '../components/OutputPanel'
 import { RequestExample } from '../components/RequestExample'
 import { kindNames, type Entry } from '../features/catalog'
 import { useAgentRun } from '../hooks/useAgentRun'
-import { useHealth } from '../hooks/useHealth'
+import { useHealth, type ConnectionState } from '../hooks/useHealth'
 
 export function Workbench() {
   const { connection, connect, lock } = useHealth()
   const ready = connection.state === 'ready'
+  const retry = () => connect(ready ? connection.token : '')
+  if (ready && connection.entries[0]) {
+    return <Runner first={connection.entries[0]} connection={connection} retry={retry} lock={lock} />
+  }
   return (
     <>
-      <Connection connection={connection} retry={() => connect(ready ? connection.token : '')} />
+      <Connection connection={connection} retry={retry} />
       <main className="frame workspace">
         {connection.state === 'offline' &&
           <Alert showIcon type="error" title={connection.error} />}
         {connection.state === 'locked' &&
           <Access connect={connect} error={connection.error} />}
-        {ready && (connection.entries[0]
-          ? <Runner first={connection.entries[0]} agents={connection.entries}
-              token={connection.token} profile={connection.health.profile} capabilities={connection.capabilities} lock={lock} />
-          : <EmptyWorkbench />)}
+        {ready && <EmptyWorkbench />}
       </main>
     </>
   )
@@ -73,14 +74,13 @@ function EmptyWorkbench() {
 
 interface RunnerProps {
   first: Entry
-  agents: Entry[]
-  token: string
-  capabilities: RunCapabilities
-  profile: Health['profile']
+  connection: Extract<ConnectionState, { state: 'ready' }>
+  retry: () => void
   lock: (error: string) => void
 }
 
-function Runner({ first, agents, token, profile, capabilities, lock }: RunnerProps) {
+function Runner({ first, connection, retry, lock }: RunnerProps) {
+  const { entries: agents, token, capabilities, health: { profile } } = connection
   const { canCancel } = capabilities
   const { run, start, cancel, stopReceiving, reset } = useAgentRun(lock, capabilities)
   const [agent, setAgent] = useState(first)
@@ -121,8 +121,8 @@ function Runner({ first, agents, token, profile, capabilities, lock }: RunnerPro
     void start(agent, mode, content, token, fields)
   }
 
-  return (
-    <>
+  const workspace = (
+    <main className="frame workspace">
       <div className="intro">
         <div>
           <h1>{agent.name} · {kindNames[agent.kind]}</h1>
@@ -189,7 +189,7 @@ function Runner({ first, agents, token, profile, capabilities, lock }: RunnerPro
           {!fields && <Alert type="error" showIcon title="附加参数需为有效的 JSON 对象，不能覆盖 text。" />}
           <div className="endpoint">
             <code><b>POST</b> {agent.endpoints[mode]}</code>
-            <RequestExample agent={agent} mode={mode} auth={!!token} capabilities={capabilities} />
+            <RequestExample agent={agent} mode={mode} health={connection.health} capabilities={capabilities} />
           </div>
           <footer className="submit-row">
             {running && canCancel
@@ -207,6 +207,12 @@ function Runner({ first, agents, token, profile, capabilities, lock }: RunnerPro
         <OutputPanel run={run} profile={profile} protocol={mode === 'json' ? 'json' : agent.protocol}
           tab={tab} onTab={setTab} />
       </div>
+    </main>
+  )
+  return (
+    <>
+      <Connection connection={connection} retry={retry} running={running} />
+      {workspace}
     </>
   )
 }

@@ -1,13 +1,13 @@
 import { CodeOutlined } from '@ant-design/icons'
 import { Button, Drawer, Typography } from 'antd'
 import { useState } from 'react'
-import { requestBody, type Mode, type RunCapabilities } from '../api/protocol'
+import { requestBody, type Health, type Mode, type RunCapabilities } from '../api/protocol'
 import { kindNames, type Entry } from '../features/catalog'
 
-export function RequestExample({ agent, mode, auth, capabilities }: {
+export function RequestExample({ agent, mode, health, capabilities }: {
   agent: Entry
   mode: Mode
-  auth: boolean
+  health: Health
   capabilities: RunCapabilities
 }) {
   const [open, setOpen] = useState(false)
@@ -33,7 +33,7 @@ export function RequestExample({ agent, mode, auth, capabilities }: {
         <Typography.Paragraph copyable>POST {agent.endpoints[mode]}</Typography.Paragraph>
         <p>Content-Type: application/json</p>
         <p>Accept: {mode === 'stream' ? 'text/event-stream' : 'application/json'}</p>
-        {auth && <p>Authorization: Bearer &lt;服务令牌&gt;</p>}
+        {health.auth_required && <p>Authorization: Bearer &lt;服务令牌&gt;</p>}
         {canCancel && <Typography.Paragraph>
           如需取消，每次新建独立的 X-Run-ID 和随机的 X-Run-Key，仅通过请求头传递凭证。
           {mode === 'stream' && !workflow && '请求体 runId 与 X-Run-ID 保持一致。'}
@@ -41,6 +41,13 @@ export function RequestExample({ agent, mode, auth, capabilities }: {
         </Typography.Paragraph>}
         <Typography.Paragraph copyable={{ text: json }}>示例请求体</Typography.Paragraph>
         <pre className="request-code">{json}</pre>
+        {(mode === 'json' || workflow) && <Typography.Paragraph>
+          示例仅包含正文。请
+          {health.profile !== 'prod' && !health.auth_required
+            ? <>在 <a href="/docs" target="_blank" rel="noreferrer">OpenAPI 文档</a> 中按上方 POST 路径查找请求结构，核对</>
+            : '向接口维护者核对'}
+          必填字段，在「附加参数」中补齐正文以外的字段。
+        </Typography.Paragraph>}
         <p>{mode === 'stream' && agent.protocol === 'events'
           ? '发送与 JSON 接口相同的请求体。按步骤事件展示进度，收到 RUN_FINISHED 后再解析最终结果。'
           : mode === 'stream'

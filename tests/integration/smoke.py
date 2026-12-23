@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from io import TextIOWrapper
 from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
@@ -37,7 +38,7 @@ class LocalOnly(HTTPRedirectHandler):
         return None
 
 
-def local_service(port: int):
+def local_service(port: int, *, run_timeout: int = 10):
     base = f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}), LocalOnly())
 
@@ -49,7 +50,7 @@ def local_service(port: int):
         url = base + quote(path, safe="/:@!$&'()*+,;=")
         return client.open(
             Request(url, data=body, headers={"Content-Type": "application/json"}),
-            timeout=10,
+            timeout=run_timeout if body is not None else 10,
         )
 
     with request("/api/health") as response:
@@ -59,6 +60,9 @@ def local_service(port: int):
     if health.get("provider") != "local" or health.get("auth_required") is not False:
         raise RuntimeError("此检查只适用于未设置访问令牌的 local 服务，已跳过模型调用")
     with request("/api/v1/catalog") as response:
+        features = {
+            value.strip() for value in response.headers.get("X-Stream-Features", "").split(",")
+        }
         registered = json.load(response)
     if not isinstance(registered, list):
         raise RuntimeError("服务未返回有效的 Agent 列表")
@@ -76,22 +80,137 @@ def local_service(port: int):
         if item.get("protocol") != protocol:
             raise RuntimeError(f"{agent_id} 的流式协议不正确")
         agents[agent_id] = item
-    return request, agents
+    return request, agents, features
 
 
 def _read_events(response):
     # 以空行分帧，忽略心跳注释。一个事件的 JSON 可以分布在多条 data 行上。
-    body = response.read().decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
     data = []
-    for line in (body + "\n").split("\n"):
+    for raw in TextIOWrapper(response, encoding="utf-8-sig"):
+        line = raw.removesuffix("\n")
         if line == "data" or line.startswith("data:"):
             data.append(line[5:].removeprefix(" "))
         elif not line and data:
             yield json.loads("\n".join(data))
             data.clear()
+    if data:
+        yield json.loads("\n".join(data))
 
 
-def compare_stream(request, path: str, sample: Sample, result: dict, workflow: bool) -> int:
+def _run_events(response, request_ids):
+    """核对首尾和每帧主动提供的标识。只将本次运行的中间事件交给相应协议。"""
+    started = finished = False
+    run_id = response.headers.get("X-Run-ID")
+    if request_ids:
+        if run_id is not None and run_id != request_ids["runId"]:
+            raise RuntimeError("流式响应 runId 不匹配")
+        run_id = request_ids["runId"]
+    for event in _read_events(response):
+        if not isinstance(event, dict) or not isinstance(event.get("type"), str):
+            raise RuntimeError("流式事件格式异常")
+        kind = event["type"]
+        if kind == "RUN_ERROR":
+            if event.get("code") == "RUN_TIMEOUT":
+                raise RuntimeError("流式接口返回 RUN_ERROR · RUN_TIMEOUT，服务端执行超时")
+            raise RuntimeError("流式接口返回 RUN_ERROR，请查看服务端请求日志")
+        if finished or (started and kind == "RUN_STARTED"):
+            raise RuntimeError("事件流包含重复的开始或完成标志，或完成后仍有事件")
+        if not started and kind != "RUN_STARTED":
+            raise RuntimeError("事件流缺少开始标志")
+        boundary = kind in ("RUN_STARTED", "RUN_FINISHED")
+        if kind == "RUN_STARTED" and run_id is None:
+            run_id = event.get("runId")
+        if boundary or "runId" in event:
+            if not isinstance(run_id, str) or not run_id.strip() or event.get("runId") != run_id:
+                raise RuntimeError("流式响应 runId 不匹配")
+        if request_ids and (boundary or "threadId" in event):
+            if event.get("threadId") != request_ids["threadId"]:
+                raise RuntimeError("流式响应 threadId 不匹配")
+        if kind == "RUN_STARTED":
+            started = True
+        elif kind == "RUN_FINISHED":
+            finished = True
+        else:
+            yield event
+    if not finished:
+        raise RuntimeError("事件流缺少开始或完成标志")
+
+
+def _message_deltas(events):
+    opened = None
+    seen = set()
+    for event in events:
+        kind = event["type"]
+        message = event.get("messageId")
+        if kind == "TEXT_MESSAGE_START":
+            if opened or not isinstance(message, str) or not message.strip() or message in seen:
+                raise RuntimeError("AG-UI 消息开始事件无效或重复")
+            seen.add(message)
+            opened = message
+        elif kind in ("TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END"):
+            if not opened or message != opened:
+                raise RuntimeError("AG-UI 消息标识不匹配")
+            if kind == "TEXT_MESSAGE_END":
+                opened = None
+            else:
+                yield event.get("delta")
+        elif kind in ("STEP_STARTED", "STEP_FINISHED"):
+            raise RuntimeError("AG-UI 不接受工作流步骤事件")
+    if opened:
+        raise RuntimeError("AG-UI 消息尚未结束")
+
+
+def _workflow_deltas(events, expected_steps, require_step_ids):
+    active = Counter()
+    identified = True if require_step_ids else None
+    seen = set()
+    ends = []
+    final = False
+    for event in events:
+        kind = event["type"]
+        if final:
+            raise RuntimeError("工作流最终结果后仍有事件")
+        if kind == "TEXT_MESSAGE_CONTENT":
+            if any(active.values()) or "messageId" in event or not event.get("delta"):
+                raise RuntimeError("工作流步骤尚未结束或最终结果无效")
+            final = True
+            yield event["delta"]
+            continue
+        if kind in ("TEXT_MESSAGE_START", "TEXT_MESSAGE_END"):
+            raise RuntimeError("工作流不接受 AG-UI 消息事件")
+        if kind not in ("STEP_STARTED", "STEP_FINISHED"):
+            continue
+        name = event.get("stepName")
+        if not isinstance(name, str) or not name.strip():
+            raise RuntimeError("工作流步骤缺少名称")
+        if identified is None:
+            identified = "stepId" in event
+        step_id = event.get("stepId")
+        if identified != ("stepId" in event) or (
+            identified
+            and (not isinstance(step_id, str) or not re.fullmatch(r"s[1-9][0-9]{0,8}", step_id))
+        ):
+            raise RuntimeError("工作流步骤标识无效")
+        key = (step_id, name)
+        if kind == "STEP_STARTED":
+            if identified and step_id in seen:
+                raise RuntimeError("工作流步骤标识重复")
+            seen.add(step_id)
+            active[key] += 1
+        elif active[key]:
+            active[key] -= 1
+            ends.append(name)
+        else:
+            raise RuntimeError("工作流步骤缺少开始事件")
+    if any(active.values()):
+        raise RuntimeError("工作流步骤事件不完整")
+    if expected_steps and tuple(ends) != expected_steps:
+        raise RuntimeError("步骤顺序与验收样例不符")
+
+
+def compare_stream(
+    request, path: str, sample: Sample, result: dict, workflow: bool, *, require_step_ids=False
+) -> int:
     payload = (
         {**(sample.fields or {}), "text": sample.text}
         if workflow
@@ -109,59 +228,14 @@ def compare_stream(request, path: str, sample: Sample, result: dict, workflow: b
         if response.headers.get_content_type() != "text/event-stream":
             raise RuntimeError("未返回事件流")
         try:
-            events = list(_read_events(response))
+            events = _run_events(response, None if workflow else payload)
+            deltas = list(
+                _workflow_deltas(events, sample.steps, require_step_ids)
+                if workflow
+                else _message_deltas(events)
+            )
         except (UnicodeError, json.JSONDecodeError):
             raise RuntimeError("流式事件不是有效的 JSON") from None
-        run_id = response.headers.get("X-Run-ID")
-    if not all(isinstance(event, dict) and isinstance(event.get("type"), str) for event in events):
-        raise RuntimeError("流式事件格式异常")
-    types = [event.get("type") for event in events]
-    if "RUN_ERROR" in types:
-        raise RuntimeError("流式接口返回 RUN_ERROR，请查看服务端请求日志")
-    if not events or types[0] != "RUN_STARTED" or types[-1] != "RUN_FINISHED":
-        raise RuntimeError("事件流缺少开始或完成标志")
-    if types.count("RUN_STARTED") != 1 or types.count("RUN_FINISHED") != 1:
-        raise RuntimeError("事件流包含重复的开始或完成标志")
-    if run_id and any(
-        event.get("runId") != run_id
-        for event in events
-        if "runId" in event or event["type"] in ("RUN_STARTED", "RUN_FINISHED")
-    ):
-        raise RuntimeError("流式响应 runId 不匹配")
-    if workflow:
-        active = Counter()
-        identified = any("stepId" in event for event in events)
-        seen = set()
-        ends = []
-        for event in events:
-            if event.get("type") not in ("STEP_STARTED", "STEP_FINISHED"):
-                continue
-            name = event.get("stepName")
-            if not isinstance(name, str) or not name.strip():
-                raise RuntimeError("工作流步骤缺少名称")
-            step_id = event.get("stepId")
-            if identified and (
-                not isinstance(step_id, str) or not re.fullmatch(r"s[1-9][0-9]{0,8}", step_id)
-            ):
-                raise RuntimeError("工作流步骤标识无效")
-            key = (step_id, name)
-            if event["type"] == "STEP_STARTED":
-                if identified and step_id in seen:
-                    raise RuntimeError("工作流步骤标识重复")
-                seen.add(step_id)
-                active[key] += 1
-            elif active[key]:
-                active[key] -= 1
-                ends.append(name)
-            else:
-                raise RuntimeError("工作流步骤缺少开始事件")
-        if any(active.values()):
-            raise RuntimeError("工作流步骤事件不完整")
-        if sample.steps and tuple(ends) != sample.steps:
-            raise RuntimeError("步骤顺序与验收样例不符")
-    elif events[-1].get("runId") != payload["runId"]:
-        raise RuntimeError("流式响应 runId 不匹配")
-    deltas = [e.get("delta") for e in events if e.get("type") == "TEXT_MESSAGE_CONTENT"]
     if not deltas or not all(isinstance(part, str) for part in deltas):
         raise RuntimeError("流式内容缺失或分片格式异常")
     try:
@@ -174,9 +248,9 @@ def compare_stream(request, path: str, sample: Sample, result: dict, workflow: b
     return len(deltas)
 
 
-def check(port: int, *, check_page: bool = False) -> None:
+def check(port: int, *, check_page: bool = False, run_timeout: int = 10) -> None:
     base = f"http://127.0.0.1:{port}"
-    request, agents = local_service(port)
+    request, agents, features = local_service(port, run_timeout=run_timeout)
     if uncovered := agents.keys() - SAMPLES.keys():
         raise RuntimeError("未配置验收样例的 Agent · " + ", ".join(sorted(uncovered)))
     if missing := SAMPLES.keys() - agents.keys():
@@ -215,7 +289,9 @@ def check(port: int, *, check_page: bool = False) -> None:
             sample.expected(result)
         elif not same_json(result, sample.expected):
             raise RuntimeError(f"{agent_id} 内容与验收样例不符")
-        count = compare_stream(request, stream_path, sample, result, workflow)
+        count = compare_stream(
+            request, stream_path, sample, result, workflow, require_step_ids="step-id" in features
+        )
         detail = f" · {sample.label}" if sample.label else ""
         print(
             f"通过 · {base} · {agent_id}{detail} · HTTP JSON 与 {entry['protocol']} 的 {count} 个分片验收通过"

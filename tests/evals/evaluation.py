@@ -46,7 +46,7 @@ def _cases(root: Path, entry_id: str) -> list[dict]:
 
 def evaluate(port: int, entry_id: str, root: Path = Path(__file__).parent) -> None:
     cases = _cases(root, entry_id)
-    request, entries = local_service(port)
+    request, entries, _ = local_service(port)
     if entry_id not in entries:
         raise RuntimeError(f"未注册入口 {entry_id}")
     path = entries[entry_id]["json_path"]

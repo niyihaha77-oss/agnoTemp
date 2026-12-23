@@ -15,7 +15,20 @@ from app.core.contracts import TextRequest
 from app.harness.execution import RunError
 from app.workflows import ValidatedWorkflow
 
-from .control import begin_run
+from .control import begin_run, checked_text
+
+
+def _validate_messages(run_input: RunAgentInput) -> None:
+    users = [message for message in run_input.messages if message.role == "user"]
+    if not users:
+        raise HTTPException(422, "缺少用户正文")
+    for message in users:
+        content = message.content
+        if isinstance(content, list):
+            if any(part.type != "text" for part in content):
+                raise HTTPException(422, "此入口仅接受文本消息")
+            content = "".join(part.text for part in content)
+        message.content = checked_text(content)
 
 
 class PlatformAGUI(AGUI):
@@ -27,6 +40,7 @@ class PlatformAGUI(AGUI):
             # 2.5.5 会将 forwardedProps.user_id 作为运行身份，平台不接受客户端指定。
             if run_input.forwarded_props:
                 raise HTTPException(422, "此入口不接受 forwardedProps 扩展参数")
+            _validate_messages(run_input)
             run = begin_run(request, self.agent or self.team, run_input.run_id)
             run_input.run_id = run.run_id
             source = (

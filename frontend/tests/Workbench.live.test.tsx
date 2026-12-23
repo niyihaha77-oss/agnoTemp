@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../src/app/App'
 import { kindNames } from '../src/features/catalog'
 import { installLayoutMocks } from './dom'
-import { localService } from './liveService'
+import { localService, runWait } from './liveService'
 import { casesFor, previewCases } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
@@ -56,7 +56,7 @@ for (const id of previewCases.keys()) {
     await user.click(submit)
     const panel = screen.getByRole('region', { name: '运行结果' })
     const output = within(panel)
-    await output.findByText('已完成', { selector: '.succeeded' })
+    await output.findByText('已完成', { selector: '.succeeded' }, runWait)
     // 业务文案也可能是「已完成」，只在结果正文内匹配样例。
     const preview = panel.querySelector<HTMLElement>('.output-body')
     if (!preview) throw new Error('未找到结果预览')
@@ -78,8 +78,8 @@ for (const id of previewCases.keys()) {
     await user.click(screen.getByText('HTTP JSON'))
     if (sample.fields) fillFields()
     await user.click(submit)
-    await output.findByText('已完成', { selector: '.succeeded' })
+    await output.findByText('已完成', { selector: '.succeeded' }, runWait)
     await user.click(output.getByRole('tab', { name: 'JSON' }))
     expect(JSON.parse(panel.querySelector('pre')?.textContent ?? '')).toMatchObject(sample.expected)
-  })
+  }, runWait && 5000 + 2 * runWait.timeout)
 }

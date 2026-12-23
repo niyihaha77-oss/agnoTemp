@@ -102,7 +102,9 @@ function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 
             {run.httpStatus === 403 ? 'auth.denied' : 'http.request.rejected'}
           </code>，核对请求是否被拒绝。</p>}
           {!!run.httpStatus && !rejected && <>
-            {run.httpStatus >= 500
+            {run.code === 'TRANSPORT_TIMEOUT'
+              ? <p>核对网关日志，再用请求 ID 查找服务端的 <code>run.finished</code>。请勿直接重发。</p>
+              : run.httpStatus >= 500
               ? <p>按 <code>correlation_id</code> 查找 <code>http.request.failed</code>。
                 如有 <code>run.started</code>，再核对 <code>run.finished</code>。</p>
               : <p>按 <code>correlation_id</code> 检索服务日志，查看 <code>run.finished</code> 的运行结果。</p>}

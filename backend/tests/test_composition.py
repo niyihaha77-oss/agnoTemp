@@ -18,12 +18,25 @@ from agno.run.workflow import (
 )
 from agno.team import Team
 from agno.team.mode import TeamMode
-from agno.workflow import Loop, Parallel, Step, StepInput, StepOutput, Workflow
+from agno.workflow import (
+    Condition,
+    Loop,
+    OnError,
+    Parallel,
+    Router,
+    Step,
+    StepInput,
+    StepOutput,
+    Steps,
+    Workflow,
+    pause,
+)
 from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
 from pydantic import Field
 
 from app import registry
 from app.application import create_app
+from app.core.config import StartupError
 from app.teams import TeamSpec, build_structured_team
 from app.workflows import ValidatedWorkflow, WorkflowSpec
 
@@ -181,6 +194,96 @@ def workflow(*steps):
         )
 
     return WorkflowSpec(make, ProbeRequest, "验证工作流")
+
+
+@pytest.mark.parametrize("kind,key", [("agent", "probe"), ("team", "group"), ("workflow", "pipe")])
+async def test_rejects_invalid_text_before_running(
+    settings, monkeypatch, service_logs, caplog, kind, key
+):
+    entries = (probe_spec(), GROUP, workflow(Step(name="prepare", executor=finish)))
+    async with connect(settings, monkeypatch, *entries) as client:
+        for text in (" \u3000\t", "private-input" + "界" * 6000):
+            payload = {"text": text}
+            replies = [
+                await client.post(f"/api/{key}", json=payload),
+                (
+                    await client.post(f"/api/{key}/events", json=payload)
+                    if kind == "workflow"
+                    else await client.post(f"/api/{key}/agui", json=agui(text))
+                ),
+            ]
+            for mode in ("false", "true"):
+                replies.append(
+                    await client.post(
+                        f"/{kind}s/{key}/runs", data={"message": text, "stream": mode}
+                    )
+                )
+            for reply in replies:
+                assert reply.status_code == 422
+                assert reply.headers["X-Error-Code"] == "INPUT_VALIDATION_FAILED"
+                assert "text/event-stream" not in reply.headers["content-type"]
+    assert not service_logs("run.started")
+    assert len(service_logs("http.request.rejected")) == 8
+    assert "private-input" not in caplog.text
+
+
+async def test_agui_requires_user_text_and_validates_joined_parts(
+    settings, monkeypatch, service_logs
+):
+    path = "/api/probe/agui"
+    async with connect(settings, monkeypatch, probe_spec()) as client:
+        for messages in (
+            [],
+            [{"role": "assistant", "id": "prev", "content": "不能替代用户输入"}],
+            agui([{"type": "text", "text": "a" * 6000}, {"type": "text", "text": "b"}])["messages"],
+            [*agui("合规历史")["messages"], {"id": "next", "role": "user", "content": " "}],
+        ):
+            reply = await client.post(path, json={**agui(""), "messages": messages})
+            assert reply.status_code == 422
+            assert reply.headers["X-Error-Code"] == "INPUT_VALIDATION_FAILED"
+        assert not service_logs("run.started")
+        blocks = [{"type": "text", "text": " 第一"}, {"type": "text", "text": " 部分 "}]
+        stream = events(await client.post(path, json=agui(blocks)))
+        assert stream[-1]["type"] == "RUN_FINISHED"
+        assert json.loads("".join(e.get("delta", "") for e in stream)) == {"value": "第一 部分"}
+
+
+async def test_text_limit_counts_unicode_code_points(settings, monkeypatch):
+    text = "𠮷" * 6000
+    async with connect(settings, monkeypatch, probe_spec()) as client:
+        reply = await client.post("/api/probe", json={"text": f" {text}\u3000"})
+        assert reply.json() == {"value": text}
+        stream = events(await client.post("/api/probe/agui", json=agui(f" {text}\u3000")))
+        assert stream[-1]["type"] == "RUN_FINISHED"
+        assert json.loads("".join(e.get("delta", "") for e in stream)) == reply.json()
+        native = await client.post("/agents/probe/runs", data={"message": text, "stream": "false"})
+        assert native.json()["content"] == reply.json()
+
+
+def test_unsupported_workflow_options_stop_publication(settings, monkeypatch):
+    @pause(requires_confirmation=True)
+    def approval(step_input: StepInput) -> StepOutput:
+        return finish(step_input)
+
+    confirm = Step(executor=finish, requires_confirmation=True)
+    ask = Step(executor=finish, requires_user_input=True)
+    for node in (
+        confirm,
+        ask,
+        approval,
+        Step(executor=finish, on_error=OnError.pause),
+        Step(executor=finish, on_error="fail"),
+        Steps(name="group", steps=[Loop(steps=[Parallel(confirm)])]),
+        Condition(evaluator=True, steps=[ask]),
+        Condition(evaluator=False, steps=[finish], else_steps=[confirm]),
+        Router(choices=[ask], selector=lambda _: [ask]),
+        Router(choices=[finish], requires_user_input=True),
+        Loop(steps=[finish], requires_confirmation=True),
+    ):
+        monkeypatch.setattr(registry, "ENTRIES", (workflow(node),))
+        with pytest.raises(StartupError) as error:
+            create_app(settings)
+        assert error.value.code == "ENTRY_WORKFLOW_UNSUPPORTED"
 
 
 @pytest.mark.parametrize(

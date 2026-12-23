@@ -85,7 +85,8 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 | --- | --- |
 | 正文第一行「春日计划」，第二行「确定范围」 | `{"line":"春日计划"}` |
 | 正文包含前导空行和一行 `A  B` | 预览和 JSON 都保留 A 和 B 之间的两个空格 |
-| JSON 请求只有空白、正文超过 6000 个码点或包含未知字段 | HTTP 422 |
+| 正文去除首尾空白后为空或超过 6000 个 Unicode 码点 | JSON、原生表单和 AG-UI 均返回 422，模型不执行 |
+| JSON 请求包含未声明的字段 | HTTP 422，按请求模型核对字段 |
 | 模型未完成或返回不符合契约的数据 | 业务 JSON 和非流式原生表单返回 502。原生流以 `RunError` 结束，AG-UI 以 `RUN_ERROR` 结束 |
 
 以下代码块均以项目根目录为基准。新文件请先创建父目录，使用 UTF-8 保存。注册表和验收清单只增补指定行，已有定义都保留。测试、夹具和模拟只写入三处测试目录，发生越界时先暂停并按[协作规范](../AGENTS.md#测试隔离与越界确认)取得本次明确确认。
@@ -203,7 +204,7 @@ from app.agents.first_line.agent import FIRST_LINE
 ENTRIES: tuple[Definition, ...] = (FIRST_LINE,)
 ```
 
-工厂默认读取同目录的 `prompt.md`。普通实例与流式实例拥有同一个 ID 和输出模型，使用三条独立入口。业务 JSON 由 `TextRequest` 校验，原生表单与 AG-UI 不经过该请求类。可选的参数扩展见[扩展 JSON 请求字段](#扩展-json-请求字段)。
+工厂默认读取同目录的 `prompt.md`。普通实例与流式实例拥有同一个 ID 和输出模型，使用三条独立入口。业务 JSON、原生 `message` 与 AG-UI 的每条用户正文共用 `TextRequest` 的文本约束。AG-UI 至少发送一条用户文本消息，同一条消息的文本块按顺序拼接。原生接口保留通过校验的原文。可选的参数扩展见[扩展 JSON 请求字段](#扩展-json-请求字段)。
 
 在 `tests/integration/smoke.py` 的 `SAMPLES: dict[str, Sample] = {}` 声明之后加入下列代码。保留已有样例。注册表测试会比对所有公开入口与接口样例的 ID，运行前必须同时完成登记。
 
@@ -348,6 +349,8 @@ uv run python -m tests platform --port 5173
 
 以下为可选练习。先完成默认示例的验收。假设只有业务 JSON 调用方需要指定首行或末行，省略 `part` 时仍取首行。原生表单与 AG-UI 继续使用默认行为。调试台切到「HTTP JSON」即可在「附加参数」中输入 `{"part":"last"}`。
 
+「请求示例」只生成基础正文，不带入正在编辑的参数和正文。开发环境未启用令牌时，点击示例里的「OpenAPI 文档」，按 `POST /api/first_line` 查找请求模型和必填字段。启用令牌或使用生产环境时，请向维护者确认字段。
+
 先将以下用例追加到 `backend/tests/test_first_line.py`。在 `backend/` 运行 `uv run --locked pytest -q tests/test_first_line.py`。尚未扩展时，带 `part` 的请求应返回 422。
 
 ```python
@@ -385,6 +388,8 @@ FIRST_LINE = AgentSpec(build, LocalFirstLine, LineRequest, "按选项提取首�
 ## 直接开发 Team 或 Workflow
 
 按[选型指南](需求分析与架构选型指南.md)选择需要的入口。可以从空项目直接采用 Team 或 Workflow。组合练习复用 Team 的工厂，无需对外发布成员。以下例子刻意选择能离线验证的简单计算，用来展示调用协议和分工。在真实项目中，单纯计数和整理文本用普通函数即可。
+
+公开 Workflow 只支持能在本次调用内完成的流程。注册时检查嵌套步骤和分支。人工确认、补充输入、对应的 `@pause` 和非默认 `on_error` 会导致 `ENTRY_WORKFLOW_UNSUPPORTED`。如果必须审批，先设计授权、持久化和恢复流程，不可去掉审批直接执行。参阅[工作流限制](../backend/README.md#输出校验与失败处理)。
 
 ### 先定义验收
 
@@ -639,7 +644,7 @@ uv run --directory backend --locked pytest -q tests/test_entries.py
 uv run python -m tests platform --port 5173
 ```
 
-在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。在「事件流」中核对每个步骤开始和完成时的 `stepId` 一致，两个步骤分别为 `s1`、`s2`。同名并行步骤也按编号区分。所有流最后都应看到 `RUN_FINISHED`。按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
+在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。在「事件流」中核对每个步骤开始和完成时的 `stepId` 一致，两个步骤分别为 `s1`、`s2`。同名并行步骤也按编号区分。步骤全部结束后只应有一条最终结果。AG-UI 的消息分片按 `messageId` 配对，首尾 `runId`、`threadId` 与请求一致。所有流最后都应看到 `RUN_FINISHED`。按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
 
 ## 按需接入工具与技能
 
@@ -719,7 +724,7 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | AG-UI 到末尾才显示结果 | 调试台可显示进度和分片计数。收到 `RUN_FINISHED`、流正常结束且通过输出校验后才展示完整结果。复杂结构可能只有一个内容分片，详见[输出校验](../backend/README.md#输出校验与失败处理) |
 | 切换协议后参数未发送 | Agent 和 Team 的 AG-UI 只发送正文。切回 HTTP JSON 可看到保留的草稿。Workflow 的两种调用都发送附加参数 |
 | 取消请求返回 404 | 检查原运行是否已结束、入口与凭证是否匹配、两次请求是否到达同一进程。不要自动重发原任务 |
-| 返回 504 或流中途超时 | `RUN_TIMEOUT` 表示请求总预算耗尽，核对 `budget_ms` 与重试次数。`MODEL_TIMEOUT` 表示模型调用超时，检查供应商和单次请求时限 |
+| 返回 504 或流中途超时 | 原请求的 `X-Error-Code: RUN_TIMEOUT` 或流内 `RUN_ERROR` 的 `code=RUN_TIMEOUT` 表示服务端执行超时，核对 `budget_ms`。普通 504 只表明结果未确认，先查网关和 `run.finished`。内部 `MODEL_TIMEOUT` 需检查模型服务和单次请求时限 |
 | 请求慢或工具失败 | 先查 `run.finished` 的 `duration_ms`、`ttft_ms`、`model_calls`、`tool_errors` 和 `step_errors`。需要定位具体调用时，按下方步骤开启本机追踪后复现 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
 | 本地测试通过，镜像缺少文件 | 检查 Git、`.dockerignore` 和 `scripts/new_service.py`。提示词路径应为 `backend/app/agents/<id>/prompt.md` |
@@ -732,11 +737,13 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 核对运行 ID 与 `X-Run-ID`、服务端 `run_id` 一致。运行期间「取消运行」会发出独立 POST。202 表示受理，原请求返回 `RUN_CANCELLED` 才确认已取消。若运行已先完成，保留其校验结果。「停止接收」只断开浏览器连接，不能据此判断工具是否已经执行。控制凭证仅随请求发送，禁止复制到文档或日志。详见[单次运行控制](../backend/README.md#单次运行控制)。
 
-打开「请求示例」检查当前入口的能力。在浏览器网络面板核对 `GET /api/v1/catalog` 的响应头 `X-Stream-Features`、`X-Run-Timeout-Seconds` 和 `X-Run-Control`。首次拉取的空项目不声明这些能力。注册后，步骤流应声明 `step-id`，平台流应声明 `keepalive`。
+打开「请求示例」检查当前入口的能力。在浏览器网络面板核对 `GET /api/v1/catalog` 的响应头 `X-Stream-Features`、`X-Run-Timeout-Seconds` 和 `X-Run-Control`。首次拉取的空项目不声明这些能力。注册后，步骤流应声明 `step-id`，平台流应声明 `keepalive`。运行和等待取消时「刷新入口」不可用。需要停止时请选择「取消运行」或「停止接收」，后者只关闭接收。
 
 在「运行诊断」中比较响应头、首个事件和首段内容的耗时。空闲约 15 秒时服务端发送 `: ping`，短任务的心跳次数可以是 0。「复制诊断」供联调排查，检查内容不含正文、输出或凭据。出现 `TRANSPORT_TIMEOUT` 先核对 `run.finished`，切勿直接重复提交。`RUN_TIMEOUT` 则按服务端执行时限排查。参阅[浏览器等待时限](../frontend/README.md#入口能力与连接)。
 
 本地示例通常很快完成。要复现取消、心跳和总时限，在 `backend/` 执行 `uv run --locked pytest -q tests/test_control.py`。在 `frontend/` 执行 `pnpm test tests/contracts.test.ts tests/stream.test.ts` 检查浏览器等待、分帧和事件配对。所有延时和模拟都在测试目录中。
+
+本机慢任务可在仓库根执行 `uv run python -m tests platform --port 5173 --run-timeout 45`。只验接口时将 `platform` 换为 `smoke`。等待值按秒设置，需覆盖预期耗时和心跳间隔。该参数只影响[验收等待](../tests/README.md#本机平台验收)，不修改服务端时限、代理或调试台配置。
 
 需要定位慢请求时，在 `backend/app/config/dev.env` 设置 `AGENT_TRACE_ENABLED=true` 和 `AGENT_TRACE_SAMPLE_RATE=1`，重启后端并重新运行。在[运行诊断](日志与可观测性规范.md#调试台运行诊断)中复制查询命令，进入对应服务的 `backend/` 执行。手动查询时把 `check-01` 替换为本次关联 ID。
 

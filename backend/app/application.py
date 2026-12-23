@@ -5,12 +5,12 @@ from contextlib import asynccontextmanager
 
 from agno.os import AgentOS
 from agno.os.settings import AgnoAPISettings
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import api_router, run_error_response
-from .api.control import cancel_endpoint
+from .api.control import cancel_endpoint, validate_native_message
 from .api.events import PlatformAGUI
 from .api.middleware import RequestMiddleware
 from .core.config import APP_DIR, Settings
@@ -87,6 +87,7 @@ def create_app(settings: Settings) -> FastAPI:
         docs_url="/docs" if docs else None,
         redoc_url=None,
         openapi_url="/openapi.json" if docs else None,
+        dependencies=[Depends(validate_native_message)] if registry else None,
         lifespan=lifespan,
     )
     base.add_exception_handler(RunError, run_error_response)

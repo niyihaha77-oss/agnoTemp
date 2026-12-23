@@ -3,13 +3,19 @@ from itertools import count
 from time import perf_counter
 
 from agno.run.workflow import WorkflowErrorEvent, WorkflowRunEvent
-from agno.workflow import Workflow
+from agno.workflow import OnError, Step, Workflow
+from agno.workflow.decorators import get_pause_metadata
 from pydantic import BaseModel
 
+from app.core.config import StartupError
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
 from app.harness.execution import RunError, RunStats, observe_run
 from app.harness.outputs import public_output, require_completed, validated_object
+
+
+def _step_key(event):
+    return event.parent_step_id, event.step_id, event.step_index
 
 
 def _failed_step_ids(steps) -> set[str | None]:
@@ -48,6 +54,27 @@ class ValidatedWorkflow(Workflow):
         super().__init__(
             id=id, name=name, steps=steps, stream_executor_events=False, telemetry=False
         )
+
+    def validate_public_steps(self) -> None:
+        # Agno 2.5.5 按请求复制步骤时会丢失人工介入和非默认错误策略。
+        # 在发布任何路由前检查声明树，不执行选择器或业务函数。
+        pending = list(self.steps)
+        while pending:
+            node = pending.pop()
+            metadata = get_pause_metadata(node) if callable(node) else {}
+            if (
+                getattr(node, "requires_confirmation", False)
+                or getattr(node, "requires_user_input", False)
+                or metadata.get("requires_confirmation")
+                or metadata.get("requires_user_input")
+                or (isinstance(node, Step) and node.on_error != OnError.skip)
+            ):
+                raise StartupError(
+                    "ENTRY_WORKFLOW_UNSUPPORTED",
+                    f"{self.id} 不能发布需要人工确认、补充输入或非默认 on_error 的工作流",
+                )
+            for field in ("steps", "else_steps", "choices"):
+                pending.extend(getattr(node, field, None) or ())
 
     def arun(self, *args, stream=False, **kwargs):
         # 公开入口只接受前台调用，避免后台任务绕过结果校验。
@@ -93,7 +120,7 @@ class ValidatedWorkflow(Workflow):
                         case WorkflowRunEvent.workflow_started:
                             yield event
                         case WorkflowRunEvent.step_started | WorkflowRunEvent.step_completed:
-                            key = (event.parent_step_id, event.step_id, event.step_index)
+                            key = _step_key(event)
                             progress = public_output(event)
                             if event.event == WorkflowRunEvent.step_started:
                                 if key in started:
@@ -135,8 +162,7 @@ class ValidatedWorkflow(Workflow):
                             | WorkflowRunEvent.step_paused
                             | WorkflowRunEvent.router_paused
                         ):
-                            key = (event.parent_step_id, event.step_id, event.step_index)
-                            match_start = started.get(key)
+                            match_start = started.get(_step_key(event))
                             if match_start and match_start[0] == event.step_name:
                                 name, step_id, start = match_start
                                 run.step(name, False, perf_counter() - start, step_id)

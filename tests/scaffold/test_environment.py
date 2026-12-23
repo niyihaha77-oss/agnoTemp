@@ -53,7 +53,9 @@ class EnvironmentTest(unittest.TestCase):
             "compose": "v2.24.0-desktop.1",
             **overrides,
         }
-        git_meta = {"config": "", "rev-parse": ".git/hooks/pre-commit", **(hooks or {})}
+        git_meta = {"config": "", **(hooks or {})}
+        hooks_dir = git_meta["config"] or ".git/hooks"
+        git_meta.setdefault("rev-parse", f"{hooks_dir}/pre-commit")
 
         def execute(cmd, **kwargs):
             tool = Path(cmd[0]).stem
@@ -160,6 +162,29 @@ class EnvironmentTest(unittest.TestCase):
         self.assertNotIn("Git 钩子", report)
         status, report = self.run_checks(hooks={"config": "hooks/shared"})
         self.assertIn("check_boundaries.py --staged", report)
+
+    def test_hooks_hint_checks_the_resolved_pre_commit_file(self):
+        root = Path(__file__).resolve().parents[2]
+        for path in ("other/.githooks", "not.githooks", str(root.parent / ".githooks")):
+            with self.subTest(path=path):
+                status, report = self.run_checks(hooks={"config": path})
+                self.assertEqual(status, 0)
+                self.assertIn("check_boundaries.py --staged", report)
+        for path in ("./.githooks/", str(root / ".githooks")):
+            with self.subTest(path=path):
+                _, report = self.run_checks(hooks={"config": path})
+                self.assertNotIn("Git 钩子", report)
+        _, report = self.run_checks(
+            hooks={"config": ".githooks", "rev-parse": "other/.githooks/pre-commit"}
+        )
+        self.assertIn("Git 钩子", report)
+        with patch.object(Path, "is_file", return_value=False):
+            status, report = self.run_checks(hooks={"config": ".githooks"})
+            self.assertEqual(status, 0)
+            self.assertIn("缺少 .githooks/pre-commit", report)
+        with patch("os.access", return_value=False):
+            _, report = self.run_checks(hooks={"config": ".githooks"})
+            self.assertIn("不可执行", report)
 
     def test_container_requirements_are_optional_for_local_development(self):
         for change in (

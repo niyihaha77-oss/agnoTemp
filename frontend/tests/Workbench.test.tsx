@@ -12,11 +12,18 @@ vi.mock('../src/features/agents', () => ({ agents: [] }))
 const payload = { value: '返回内容' }
 const health = { status: 'ok', profile: 'dev', provider: 'local', auth_required: false }
 
-function agui() {
+function agui(init: RequestInit | undefined, options: { long?: boolean; failure?: boolean } = {}) {
+  const { runId, threadId } = JSON.parse(String(init?.body))
+  const messageId = 'result'
+  const text = JSON.stringify(payload)
+  const deltas = options.failure ? ['private-partial'] : options.long ? ['', ...text] : [text]
   const events = [
-    { type: 'RUN_STARTED' },
-    { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) },
-    { type: 'RUN_FINISHED' },
+    { type: 'RUN_STARTED', runId, threadId },
+    ...Array.from({ length: options.long ? 75 : 0 }, () => ({ type: 'CUSTOM', value: 'private-event' })),
+    { type: 'TEXT_MESSAGE_START', messageId },
+    ...deltas.map((delta) => ({ type: 'TEXT_MESSAGE_CONTENT', messageId, delta })),
+    { type: 'TEXT_MESSAGE_END', messageId },
+    options.failure ? { type: 'RUN_ERROR', message: 'secret' } : { type: 'RUN_FINISHED', runId, threadId },
   ]
   return new Response(events.map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join(''), {
     headers: { 'Content-Type': 'text/event-stream', 'X-Correlation-ID': 'it-test-123' },
@@ -78,14 +85,17 @@ async function controlledRequest() {
   expect(String(init?.body)).not.toContain(key)
   function respond(last: object) {
     const stream = [
-      { type: 'RUN_STARTED', runId },
-      { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) }, last,
+      { type: 'RUN_STARTED', runId, threadId: body.threadId },
+      { type: 'TEXT_MESSAGE_START', messageId: 'm' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm', delta: JSON.stringify(payload) },
+      { type: 'TEXT_MESSAGE_END', messageId: 'm' },
+      { threadId: body.threadId, ...last },
     ].map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('')
     finish(new Response(stream, {
       headers: { 'Content-Type': 'text/event-stream', 'X-Run-ID': runId },
     }))
   }
-  return { user, runId, key, id, respond, finish, signal: init?.signal }
+  return { user, runId, threadId: body.threadId, key, id, respond, finish, signal: init?.signal }
 }
 
 describe('Agent 调试台', () => {
@@ -94,11 +104,11 @@ describe('Agent 调试台', () => {
       'X-Stream-Features': 'keepalive, step-id, private-extension', 'X-Run-Timeout-Seconds': '90',
     } }))
     const stream = [
-      { type: 'RUN_STARTED' },
+      { type: 'RUN_STARTED', runId: 'flow' },
       { type: 'STEP_STARTED', stepName: 'Prepare', stepId: 's1' },
       { type: 'STEP_FINISHED', stepName: 'Prepare', stepId: 's1' },
       { type: 'TEXT_MESSAGE_CONTENT', delta: '{"value":"private-result"}' },
-      { type: 'RUN_FINISHED' },
+      { type: 'RUN_FINISHED', runId: 'flow' },
     ].map((event) => 'data: ' + JSON.stringify(event) + '\n\n').join('')
     request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
       new Response(': ping\n\n' + stream, { headers: {
@@ -178,6 +188,21 @@ describe('Agent 调试台', () => {
     expect(screen.queryByText('已完成')).toBeNull()
   })
 
+  it.each(['事件流线程 ID 不匹配', '消息分片不匹配'])('响应头正确也拒绝错误的 AG-UI 帧 · %s', async (error) => {
+    const { user, runId, threadId, finish } = await controlledRequest()
+    const frames = [
+      { type: 'RUN_STARTED', runId, threadId: error.includes('线程') ? undefined : threadId },
+      { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) },
+      { type: 'RUN_FINISHED', runId, threadId },
+    ]
+    finish(new Response(frames.map((frame) => 'data: ' + JSON.stringify(frame) + '\n\n').join(''), {
+      headers: { 'Content-Type': 'text/event-stream', 'X-Run-ID': runId },
+    }))
+    await screen.findByText(error)
+    expect((await openDiagnostics(user)).textContent).toContain('OUTPUT_INVALID')
+    expect(document.body.textContent).not.toMatch(/返回内容|已完成/)
+  })
+
   it('取消请求和运行完成并发时，已校验结果优先于迟到的控制响应', async () => {
     const { user, runId, respond } = await controlledRequest()
     let reject!: (response: Response) => void
@@ -205,7 +230,7 @@ describe('Agent 调试台', () => {
   })
 
   it('HTTP JSON 切换到 AG-UI 提醒附加参数未发送，切回后保留草稿', async () => {
-    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(agui())
+    request.mockResolvedValueOnce(Response.json(health)).mockImplementationOnce(async (_, init) => agui(init))
     const user = await setup()
     await user.click(screen.getByText('HTTP JSON'))
     fireEvent.change(screen.getByLabelText('JSON 字段'), { target: { value: '{"choice":"first"}' } })
@@ -218,9 +243,34 @@ describe('Agent 调试台', () => {
     expect(screen.getByLabelText('JSON 字段')).toHaveProperty('value', '{"choice":"first"}')
   })
 
+  it('扩展请求示例指向当前接口的字段定义，不复制正文或参数草稿', async () => {
+    request.mockResolvedValueOnce(Response.json(health))
+    const user = await setup()
+    await user.click(screen.getByText('HTTP JSON'))
+    fireEvent.change(screen.getByLabelText('alpha 输入'), { target: { value: 'private-body' } })
+    fireEvent.change(screen.getByLabelText('JSON 字段'), { target: { value: '{"extra":"private-field"}' } })
+    await user.click(screen.getByRole('button', { name: '请求示例' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('必填')
+    expect(dialog.textContent).toContain('POST /api/alpha')
+    expect(within(dialog).getByRole('link', { name: /OpenAPI/ }).getAttribute('href')).toBe('/docs')
+    expect(dialog.textContent).not.toContain('private')
+  })
+
+  it('生产环境的示例指引开发者核对必填字段，不链接已关闭的文档', async () => {
+    request.mockResolvedValueOnce(Response.json({ ...health, profile: 'prod' }))
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByText('HTTP JSON'))
+    await user.click(screen.getByRole('button', { name: '请求示例' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog.textContent).toContain('必填')
+    expect(within(dialog).queryByRole('link')).toBeNull()
+  })
+
   it('JSON 超时与消息正文分离，诊断保留公开错误码', async () => {
     request.mockResolvedValueOnce(Response.json(health))
-      .mockResolvedValueOnce(new Response('private-body', { status: 504 }))
+      .mockResolvedValueOnce(new Response('private-body', { status: 504, headers: { 'X-Error-Code': 'RUN_TIMEOUT' } }))
     const user = await setup()
     await user.click(screen.getByText('HTTP JSON'))
     await user.click(screen.getByRole('button', { name: '运行 Agent' }))
@@ -229,6 +279,38 @@ describe('Agent 调试台', () => {
     expect(info.textContent).toContain('RUN_TIMEOUT')
     expect(info.textContent).toContain('HTTP 504')
     expect(document.body.textContent).not.toContain('private-body')
+  })
+
+  it('网关 504 未给出执行终态时保留未知结果，不重发请求', async () => {
+    request.mockResolvedValueOnce(Response.json(health))
+      .mockResolvedValueOnce(new Response('private-body', { status: 504 }))
+    const user = await setup()
+    await user.click(screen.getByText('HTTP JSON'))
+    await user.click(screen.getByRole('button', { name: '运行 Agent' }))
+    const info = await openDiagnostics(user)
+    expect(info.textContent).toContain('TRANSPORT_TIMEOUT')
+    expect(info.textContent).toContain('结果未确认')
+    expect(info.textContent).toContain('HTTP 504')
+    expect(info.textContent).toContain('网关日志')
+    expect(document.body.textContent).not.toMatch(/执行超时|private-body|RUN_TIMEOUT/)
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it('运行中与等待取消时禁止刷新入口，结束后保留本次诊断并恢复刷新', async () => {
+    const { user, runId, respond, signal } = await controlledRequest()
+    const refresh = screen.getByRole('button', { name: '刷新入口' })
+    expect(refresh).toHaveProperty('disabled', true)
+    await user.click(refresh)
+    expect(signal?.aborted).toBe(false)
+    expect(catalogRequest).toHaveBeenCalledTimes(1)
+    expect(screen.getByLabelText('alpha 输入')).toHaveProperty('value', '初始内容')
+    request.mockResolvedValueOnce(new Response(null, { status: 202 }))
+    await user.click(screen.getByRole('button', { name: '取消运行' }))
+    expect(refresh).toHaveProperty('disabled', true)
+    respond({ type: 'RUN_ERROR', code: 'RUN_CANCELLED' })
+    await screen.findByText('服务端已取消本次运行')
+    expect(refresh).toHaveProperty('disabled', false)
+    expect((await openDiagnostics(user)).textContent).toContain(runId)
   })
 
   it('同名入口显示各自 ID，选择后只调用对应入口', async () => {
@@ -297,7 +379,7 @@ describe('Agent 调试台', () => {
   })
 
   it('从 AG-UI 展示结构化输出，可查看 JSON、请求 ID 和事件序列', async () => {
-    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(agui())
+    request.mockResolvedValueOnce(Response.json(health)).mockImplementationOnce(async (_, init) => agui(init))
     const user = await setup()
     await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
     await screen.findByText('返回内容')
@@ -312,7 +394,7 @@ describe('Agent 调试台', () => {
 
   it('内网 HTTP 缺少 randomUUID 时，两种调用都生成独立的请求 ID', async () => {
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
-    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(agui())
+    request.mockResolvedValueOnce(Response.json(health)).mockImplementationOnce(async (_, init) => agui(init))
       .mockResolvedValueOnce(Response.json(payload))
     const user = await setup()
     const button = screen.getByRole('button', { name: /运行 Agent/ })
@@ -484,7 +566,7 @@ describe('Agent 调试台', () => {
     await user.click(button)
     await user.click(screen.getByRole('button', { name: /停止运行/ }))
     expect(request.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
-    finish(agui())
+    finish(agui(request.mock.calls[1]?.[1]))
     await waitFor(() => expect(screen.getByText(/已停止接收响应/)).toBeTruthy())
     expect(screen.queryByText('返回内容')).toBeNull()
     const info = within(await openDiagnostics(user))
@@ -509,11 +591,11 @@ describe('Agent 调试台', () => {
   })
   it('没有前端组件时也能运行 Workflow，显示步骤并发送自定义字段', async () => {
     const events = [
-      { type: 'RUN_STARTED' },
+      { type: 'RUN_STARTED', runId: 'flow' },
       { type: 'STEP_STARTED', stepName: '准备' },
       { type: 'STEP_FINISHED', stepName: '准备' },
       { type: 'TEXT_MESSAGE_CONTENT', delta: JSON.stringify(payload) },
-      { type: 'RUN_FINISHED' },
+      { type: 'RUN_FINISHED', runId: 'flow' },
     ]
     catalogRequest.mockResolvedValueOnce(Response.json([flow]))
     request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
@@ -554,18 +636,8 @@ describe('Agent 调试台', () => {
   })
 
   it('合并连续文本分片并限制事件列表，长流仍校验完整结果、保留终止事件', async () => {
-    const events = [
-      { type: 'RUN_STARTED' },
-      ...Array.from({ length: 75 }, () => ({ type: 'CUSTOM', value: 'private-event' })),
-      { type: 'TEXT_MESSAGE_CONTENT', delta: '' },
-      ...Array.from(JSON.stringify(payload), (delta) => ({ type: 'TEXT_MESSAGE_CONTENT', delta })),
-      { type: 'RUN_FINISHED' },
-    ]
-    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(
-      new Response(events.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''), {
-        headers: { 'Content-Type': 'text/event-stream' },
-      }),
-    )
+    request.mockResolvedValueOnce(Response.json(health))
+      .mockImplementationOnce(async (_, init) => agui(init, { long: true }))
     const user = await setup()
     await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
     await screen.findByText('返回内容')
@@ -590,10 +662,8 @@ describe('Agent 调试台', () => {
   })
 
   it('失败的流式输出不能留在预览、JSON 和事件日志里', async () => {
-    const body = ['{"type":"RUN_STARTED"}', '{"type":"TEXT_MESSAGE_CONTENT","delta":"private-partial"}',
-      '{"type":"RUN_ERROR","message":"secret"}'].map((row) => 'data: ' + row + '\n\n').join('')
     request.mockResolvedValueOnce(Response.json(health))
-      .mockResolvedValueOnce(new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }))
+      .mockImplementationOnce(async (_, init) => agui(init, { failure: true }))
     const user = await setup()
     await user.click(screen.getByRole('button', { name: /运行 Agent/ }))
     await screen.findByText(/运行失败/)

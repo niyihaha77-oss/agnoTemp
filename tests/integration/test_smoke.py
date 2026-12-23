@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 
 from tests.__main__ import main
 from tests.integration.smoke import Sample, check, compare_stream, local_service
@@ -57,7 +58,69 @@ def entry(key, *, kind="agent", path=None):
     }
 
 
+def agui_frames(body, chunks):
+    ids = {key: body[key] for key in ("runId", "threadId")}
+    return [
+        {"type": "RUN_STARTED", **ids},
+        {"type": "TEXT_MESSAGE_START", "messageId": "reply"},
+        *({"type": "TEXT_MESSAGE_CONTENT", "messageId": "reply", "delta": part} for part in chunks),
+        {"type": "TEXT_MESSAGE_END", "messageId": "reply"},
+        {"type": "RUN_FINISHED", **ids},
+    ]
+
+
+def stream_response(events):
+    return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+
+
 class SmokeTest(unittest.TestCase):
+    def test_slow_run_budget_applies_to_posts_only(self):
+        for explicit, expected in ((None, 10), (45, 45)):
+            with (
+                self.subTest(seconds=explicit),
+                patch("tests.integration.smoke.build_opener") as client,
+            ):
+                send = client.return_value.open
+                send.side_effect = [
+                    response({"status": "ok", "provider": "local", "auth_required": False}),
+                    response([entry("probe")]),
+                    response({}),
+                    response({}),
+                    response([]),
+                ]
+                options = {} if explicit is None else {"run_timeout": explicit}
+                request = local_service(7777, **options)[0]
+                for path, body in (("/api/probe", {}), ("/api/probe/agui", {}), ("/agents", None)):
+                    request(path, body).close()
+                self.assertEqual(
+                    [call.kwargs["timeout"] for call in send.call_args_list],
+                    [10, 10, expected, expected, 10],
+                )
+
+    def test_requires_matching_run_thread_and_message_even_without_response_header(self):
+        sample = Sample("输入", {"ok": True})
+
+        def verify(change):
+            def request(path, payload):
+                frames = agui_frames(payload, ['{"ok":true}'])
+                change(frames)
+                return stream_response(frames)
+
+            return compare_stream(request, "/api/probe/agui", sample, sample.expected, False)
+
+        for change in (
+            lambda frames: frames[0].pop("runId"),
+            lambda frames: frames[0].update(runId="other"),
+            lambda frames: frames[-1].pop("threadId"),
+            lambda frames: frames[2].update(threadId="other"),
+            lambda frames: frames.pop(1),
+            lambda frames: frames[2].update(messageId="other"),
+            lambda frames: frames.pop(-2),
+            lambda frames: frames.insert(2, {"type": "STEP_STARTED", "stepName": "x"}),
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                verify(change)
+
     def test_unicode_catalog_paths_are_encoded_once_for_http(self):
         item = entry("probe", path="/api/摘要")
         with patch("tests.integration.smoke.build_opener") as client:
@@ -68,7 +131,7 @@ class SmokeTest(unittest.TestCase):
                 response({}),
                 response({}),
             ]
-            request, entries = local_service(7777)
+            request, entries, _ = local_service(7777)
             for key, suffix in (("json_path", ""), ("stream_path", "/agui")):
                 url = entries["probe"][key]
                 self.assertEqual(url, "/api/摘要" + suffix)
@@ -107,15 +170,12 @@ class SmokeTest(unittest.TestCase):
             if not streaming:
                 return response(result)
             data = json.dumps(result)
-            events = [
-                {"type": "RUN_STARTED"},
-                {"type": "TEXT_MESSAGE_CONTENT", "delta": data[:5]},
-                {"type": "TEXT_MESSAGE_CONTENT", "delta": data[5:]},
-                {"type": "RUN_FINISHED", "runId": body["runId"]},
-            ]
-            if extra_event:
+            events = agui_frames(body, [data[:5], data[5:]])
+            if extra_event == "RUN_FINISHED":
+                events.append(events[-1])
+            elif extra_event:
                 events.insert(2, {"type": extra_event})
-            return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+            return stream_response(events)
 
         with (
             patch("tests.integration.smoke.SAMPLES", samples),
@@ -193,14 +253,17 @@ class WorkflowSmokeTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "runId"):
             verify([a, done_a], end_id="different")
 
-    def run_flow(self, *, mismatch=False, step="prepare", reversed_steps=False):
+    def run_flow(self, *, mismatch=False, step="prepare", reversed_steps=False, declared=False):
         calls = []
 
         def request(req, timeout):
             if req.selector == "/api/health":
                 return response({"status": "ok", "provider": "local", "auth_required": False})
             if req.selector == "/api/v1/catalog":
-                return response([entry("pipe", kind="workflow")])
+                catalog = response([entry("pipe", kind="workflow")])
+                if declared:
+                    catalog.headers["X-Stream-Features"] = "keepalive, step-id"
+                return catalog
             if req.selector in ("/agents", "/teams"):
                 return response([])
             if req.selector == "/workflows":
@@ -210,15 +273,15 @@ class WorkflowSmokeTest(unittest.TestCase):
             if req.selector == "/api/pipe":
                 return response({"ok": True})
             events = [
-                {"type": "RUN_STARTED"},
+                {"type": "RUN_STARTED", "runId": "pipe-1"},
                 {"type": "STEP_STARTED", "stepName": step},
                 {"type": "STEP_FINISHED", "stepName": step},
                 {"type": "TEXT_MESSAGE_CONTENT", "delta": '{"ok":true}'},
-                {"type": "RUN_FINISHED"},
+                {"type": "RUN_FINISHED", "runId": "pipe-1"},
             ]
             if reversed_steps:
                 events[1], events[2] = events[2], events[1]
-            return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+            return stream_response(events)
 
         sample = Sample("处理", {"ok": True}, fields={"mode": "first"}, steps=("prepare",))
         with (
@@ -232,6 +295,34 @@ class WorkflowSmokeTest(unittest.TestCase):
 
     def test_workflow_receives_the_same_fields_over_both_protocols(self):
         self.run_flow()
+
+    def test_declared_step_ids_cannot_all_be_omitted(self):
+        with self.assertRaisesRegex(RuntimeError, "步骤标识"):
+            self.run_flow(declared=True)
+
+    def test_workflow_rejects_mixed_protocols_and_early_or_duplicate_results(self):
+        sample = Sample("处理", {"ok": True})
+        content = {"type": "TEXT_MESSAGE_CONTENT", "delta": '{"ok":true}'}
+        start = {"type": "STEP_STARTED", "stepName": "read"}
+        end = {**start, "type": "STEP_FINISHED"}
+        for middle in (
+            [start, content, end],
+            [content, start, end],
+            [content, {**content, "delta": " "}],
+            [{**content, "messageId": "other"}],
+            [{"type": "TEXT_MESSAGE_START", "messageId": "m"}, content],
+        ):
+            stream = stream_response(
+                [
+                    {"type": "RUN_STARTED", "runId": "one"},
+                    *middle,
+                    {"type": "RUN_FINISHED", "runId": "one"},
+                ]
+            )
+            with self.subTest(middle=middle), self.assertRaises(RuntimeError):
+                compare_stream(
+                    lambda *args, reply=stream: reply, "/events", sample, sample.expected, True
+                )
 
     def test_missing_native_registration_and_wrong_steps_fail(self):
         with self.assertRaisesRegex(RuntimeError, "原生"):
@@ -260,13 +351,7 @@ class ShortOutputTest(unittest.TestCase):
             if req.selector == "/api/flag":
                 return response({"ok": value})
             self.assertEqual(req.selector, "/api/flag/agui")
-            run_id = json.loads(req.data)["runId"]
-            events = [
-                {"type": "RUN_STARTED", "runId": run_id},
-                *({"type": "TEXT_MESSAGE_CONTENT", "delta": part} for part in chunks),
-                {"type": "RUN_FINISHED", "runId": run_id},
-            ]
-            return response(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in events))
+            return stream_response(agui_frames(json.loads(req.data), chunks))
 
         with (
             patch("tests.integration.smoke.SAMPLES", {"flag": Sample("检查", result)}),
@@ -347,6 +432,36 @@ class ShortOutputTest(unittest.TestCase):
 
 
 class PlatformTest(unittest.TestCase):
+    def test_explicit_run_timeout_is_passed_to_both_acceptance_layers(self):
+        with (
+            patch("sys.argv", ["tests", "platform", "--run-timeout", "45"]),
+            patch("tests.__main__.check") as probe,
+            patch("tests.__main__.shutil.which", return_value="pnpm"),
+            patch("tests.__main__.subprocess.run") as run,
+        ):
+            run.return_value.returncode = 0
+            self.assertEqual(main(), 0)
+            probe.assert_called_once_with(7777, check_page=False, run_timeout=45)
+            self.assertEqual(run.call_args.kwargs["env"]["AGENT_TEST_RUN_TIMEOUT"], "45")
+
+    def test_timeouts_are_distinct_from_unreachable_service_and_never_retried(self):
+        for error, message in (
+            (TimeoutError(), "等待.*超时.*未确认"),
+            (URLError(TimeoutError()), "等待.*超时.*未确认"),
+            (URLError(ConnectionRefusedError()), "端口未就绪"),
+            (HTTPError("", 504, "private", {}, None), "504.*未确认"),
+            (HTTPError("", 504, "private", {"X-Error-Code": "RUN_TIMEOUT"}, None), "RUN_TIMEOUT"),
+        ):
+            with (
+                self.subTest(message=message),
+                patch("sys.argv", ["tests", "smoke"]),
+                patch("tests.__main__.check", side_effect=error) as probe,
+                self.assertRaisesRegex(SystemExit, message) as failure,
+            ):
+                main()
+            self.assertNotIn("private", str(failure.exception))
+            probe.assert_called_once()
+
     def test_missing_frontend_tests_cannot_pass_as_a_partial_run(self):
         with (
             patch("sys.argv", ["tests", "platform", "--check-page"]),

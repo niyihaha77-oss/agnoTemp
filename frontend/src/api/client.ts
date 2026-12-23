@@ -118,21 +118,26 @@ async function sendRun(options: RunOptions, signal: AbortSignal, activity: () =>
     headers['X-Run-ID'] = control.runId
     headers['X-Run-Key'] = control.key
   }
-  const thread = control && mode === 'stream' && options.protocol === 'agui' ? requestId() : undefined
+  const runId = control?.runId ?? id
+  const agui = mode === 'stream' && options.protocol === 'agui'
+    ? { protocol: 'agui' as const, runId, threadId: control ? requestId() : 'thread-' + runId }
+    : undefined
   const response = await fetch(endpoints[mode], {
     method: 'POST', headers, signal, redirect: 'error',
-    body: JSON.stringify(requestBody(mode, text, control?.runId ?? id, options.protocol, options.fields, thread)),
+    body: JSON.stringify(requestBody(mode, text, runId, options.protocol, options.fields, agui?.threadId)),
   })
   const correlationId = responseId(response, token, control?.key) ?? id
   onRequest(correlationId, response.status, control?.runId)
   if (response.status === 401) throw new Unauthorized(correlationId)
   if (response.status === 422) throw runFailure('INPUT_VALIDATION_FAILED')
   const code = response.headers.get('X-Error-Code')
-  if (control && (response.ok || code === 'RUN_CANCELLED') && response.headers.get('X-Run-ID') !== control.runId) {
+  const responseRun = response.headers.get('X-Run-ID')
+  if ((control || (agui && responseRun !== null)) && (response.ok || code === 'RUN_CANCELLED')
+    && responseRun !== runId) {
     await response.body?.cancel().catch(() => undefined)
     throw new RunError('响应运行 ID 不匹配', 'OUTPUT_INVALID')
   }
-  if (response.status === 504) throw runFailure('RUN_TIMEOUT')
+  if (response.status === 504 && code !== 'RUN_TIMEOUT') throw runFailure('TRANSPORT_TIMEOUT')
   if (!response.ok) throw runFailure(code, '请求失败，HTTP ' + response.status + '。请用请求 ID 查看服务端日志')
   const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
   if (mode === 'json' && mime === 'application/json') return response.json()
@@ -142,8 +147,8 @@ async function sendRun(options: RunOptions, signal: AbortSignal, activity: () =>
       'OUTPUT_INVALID')
   }
   activity()
-  return readEventStream(response.body, onEvent, control?.runId, {
-    threadId: thread, requireStepIds: options.protocol === 'events' && options.capabilities.stepIds,
+  return readEventStream(response.body, onEvent, {
+    ...(agui ?? { protocol: 'events', runId: responseRun ?? undefined, requireStepIds: options.capabilities.stepIds }),
     onHeartbeat: options.onHeartbeat, onActivity: activity,
   })
 }

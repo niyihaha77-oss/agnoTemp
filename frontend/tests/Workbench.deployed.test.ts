@@ -1,10 +1,11 @@
 import { chromium, type Page } from 'playwright-core'
 import { expect, it } from 'vitest'
 import { kindNames, type Entry } from '../src/features/catalog'
-import { localService } from './liveService'
-import { casesFor, type PreviewCase } from './previewCases'
+import { localService, runWait } from './liveService'
+import { casesFor, previewCases, type PreviewCase } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
+const caseCount = Array.from(previewCases.values()).reduce((total, samples) => total + samples.length, 0)
 
 async function openBrowser() {
   const failures: unknown[] = []
@@ -36,7 +37,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     }
     const [response] = await Promise.all([
       page.waitForResponse((reply) => reply.request().method() === 'POST'
-        && reply.url() === new URL(agent.endpoints[mode], base).href),
+        && reply.url() === new URL(agent.endpoints[mode], base).href, runWait),
       page.getByRole('button', { name: '运行 ' + kindNames[agent.kind] }).click(),
     ])
     const label = `${agent.id} · ${mode} · ${sample.text}`
@@ -63,7 +64,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
       expected = JSON.parse(agent.decode(await response.json()).json)
       expect(expected, label).toMatchObject(sample.expected)
     }
-    await output.locator('.run-meta').getByText('已完成', { exact: true }).waitFor()
+    await output.locator('.run-meta').getByText('已完成', { exact: true }).waitFor(runWait)
     await output.getByRole('tab', { name: '结果预览', selected: true }).waitFor()
     const preview = (await output.locator('.output-body').innerText()).trim()
     expect(preview, label).not.toBe('')
@@ -154,4 +155,4 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
   } finally {
     await browser.close()
   }
-}, 30000)
+}, 30000 + 2 * caseCount * (runWait?.timeout ?? 0))

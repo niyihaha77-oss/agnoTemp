@@ -67,6 +67,49 @@ describe('入口能力与等待时限', () => {
     capabilities: { canCancel: false, keepalive: true, stepIds: false },
   } as const
 
+  it.each(['missing-thread', 'other-thread', 'other-run', 'unframed', 'missing-end-thread'])(
+    '没有取消能力时也拒绝错误的 AG-UI 响应 %s', async (problem) => {
+      vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body))
+        const runId = problem === 'other-run' ? 'other' : body.runId
+        const threadId = problem === 'missing-thread' ? undefined
+          : problem === 'other-thread' ? 'other' : body.threadId
+        const frames = [
+          { type: 'RUN_STARTED', runId, threadId },
+          ...problem === 'unframed' ? [{ type: 'TEXT_MESSAGE_CONTENT', delta: '{}' }] : [
+            { type: 'TEXT_MESSAGE_START', messageId: 'm' },
+            { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm', delta: '{}' },
+            { type: 'TEXT_MESSAGE_END', messageId: 'm' },
+          ],
+          { type: 'RUN_FINISHED', runId, threadId: problem === 'missing-end-thread' ? undefined : threadId },
+        ]
+        return new Response(frames.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''),
+          { headers: { 'Content-Type': 'text/event-stream' } })
+      })
+      await expect(runAgent({ ...options, protocol: 'agui', signal: new AbortController().signal }))
+        .rejects.toMatchObject({ code: 'OUTPUT_INVALID' })
+    },
+  )
+
+  it('步骤流只接收所有步骤完成后的一次最终正文', async () => {
+    const first = { type: 'STEP_STARTED', stepName: 'one' }
+    const last = { type: 'STEP_FINISHED', stepName: 'one' }
+    const text = { type: 'TEXT_MESSAGE_CONTENT', delta: '{}' }
+    for (const events of [
+      [first, text, last], [text, first, last], [first, last, text, { ...text, delta: ' ' }],
+      [first, last, { type: 'TEXT_MESSAGE_START', messageId: 'm' },
+        { ...text, messageId: 'm' }, { type: 'TEXT_MESSAGE_END', messageId: 'm' }],
+    ]) {
+      const frames = [{ type: 'RUN_STARTED', runId: 'one' }, ...events, { type: 'RUN_FINISHED', runId: 'one' }]
+      vi.stubGlobal('fetch', async () => new Response(
+        frames.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''),
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      ))
+      await expect(runAgent({ ...options, signal: new AbortController().signal }))
+        .rejects.toMatchObject({ code: 'OUTPUT_INVALID' })
+    }
+  })
+
   it.each(['stream', 'json'] as const)('等待 %s 响应受时限保护，超时不自动重发', async (mode) => {
     vi.useFakeTimers()
     const pending = vi.fn((_path: string, init: RequestInit) => new Promise<Response>((_, reject) => {

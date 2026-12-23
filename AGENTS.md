@@ -51,7 +51,7 @@
 
 - 复用[单次运行控制](backend/README.md#单次运行控制)。每次 HTTP 请求独立关联，取消指向原运行。控制凭证只放在请求头，禁止写入地址、日志、追踪和页面诊断。
 - 验证错误凭证、重复取消、已完成、超时和中断。停止接收时明确结果未确认。只有原调用确认取消后才能显示已取消。切换协议须提示不发送的附加参数。
-- 入口能力随清单响应头发布，空清单不声明。步骤实例用运行内的 `stepId` 配对，心跳只维持连接。调整流式协议时同步核对 Vite 和部署代理的响应头、空闲等待与终态，禁止自动重发任务或在诊断中复制业务内容。
+- 入口能力随清单响应头发布，空清单不声明。AG-UI 的运行、线程与消息标识须可核对。声明 `step-id` 后按步骤实例配对，步骤全部结束后只传一次结果。心跳只维持连接。调整流式协议时同步核对 Vite 和部署代理的响应头、空闲等待与终态，禁止自动重发任务或在诊断中复制业务内容。
 
 ## 测试隔离与越界确认
 
@@ -75,7 +75,7 @@
 | 开发环境预检 | `uv run python -m tests check tests.scaffold.test_environment`，再用 `scripts/check_env.py` 实测版本 |
 | 构建脚本 | `uv run python -m tests check tests.packaging.test_build tests.packaging.test_docker_archive`，需要 Bash |
 | 测试隔离与弹窗 | `uv run python -m tests check tests.governance.test_boundaries`，模拟越界只能放在测试目录或内存中 |
-| 平台验收规则 | `uv run python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |
+| 平台验收规则 | `uv run python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform`。慢任务显式指定 `--run-timeout`，保留默认快检时限 |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
 | 入口质量评测 | `uv run python -m tests eval <入口ID> --port <端口>`，仅对免令牌 local 服务运行指定入口 |
 | 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、真实清单和调试台样例，通用页面也要登记。示例只在手册维护。修改代码块或文件路径后运行 `tests.scaffold.test_handbook`。涉及联调、评测、追踪或部署时，按[手册完整演练](tests/README.md#手册完整演练)用临时副本验收 |
