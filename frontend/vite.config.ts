@@ -15,7 +15,8 @@ export default defineConfig(({ mode }) => {
   const proxy = Object.fromEntries(
     proxyPrefixes.map((prefix) => {
       // Vite 对普通字符串按开头匹配。限制路径段边界，避免 /api 也代理 /apiary。
-      const literal = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const path = new URL(prefix, 'http://localhost').pathname
+      const literal = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       return [`^${literal}(?:[/?]|$)`, { target, changeOrigin: true }]
     }),
   )

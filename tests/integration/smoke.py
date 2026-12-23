@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -44,8 +45,10 @@ def local_service(port: int):
         if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
             raise RuntimeError("仅允许本机固定路径")
         body = json.dumps(data).encode() if data is not None else None
+        # 清单使用原始路径，只有 HTTP 传输需要 UTF-8 百分号编码。
+        url = base + quote(path, safe="/:@!$&'()*+,;=")
         return client.open(
-            Request(base + path, data=body, headers={"Content-Type": "application/json"}),
+            Request(url, data=body, headers={"Content-Type": "application/json"}),
             timeout=10,
         )
 

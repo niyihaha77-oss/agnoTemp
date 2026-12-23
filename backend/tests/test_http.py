@@ -1,6 +1,7 @@
 import json
 import logging
 from dataclasses import replace
+from typing import Annotated
 
 import httpx
 import pytest
@@ -9,7 +10,15 @@ from agno.models.response import ModelResponse
 from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunContentEvent, RunErrorEvent
 from agno.utils.log import agent_logger
 from probe import ProbeModel, ProbeResult, probe_spec
-from pydantic import ConfigDict, model_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from app import registry
 from app.application import create_app
@@ -246,6 +255,95 @@ async def test_agui_preserves_omitted_defaults(settings, monkeypatch):
     assert json.loads("".join(e.get("delta", "") for e in events))["note"] is None
 
 
+class Score(BaseModel):
+    value: float
+
+
+class Detail(BaseModel):
+    title: str
+    note: str | None = None
+
+
+class Nested(BaseModel):
+    child: Detail
+
+
+class Trimmed(BaseModel):
+    value: str
+
+    @field_validator("value")
+    @classmethod
+    def trim(cls, value):
+        return value.strip()
+
+
+class Lowercase(BaseModel):
+    value: Annotated[str, StringConstraints(to_lower=True)]
+
+
+class AliasOrName(BaseModel):
+    model_config = ConfigDict(validate_by_name=True)
+    value: str = Field(alias="displayName")
+
+
+@pytest.mark.parametrize(
+    ("schema", "raw", "expected"),
+    [
+        (Score, '{"value":1}', {"value": 1.0}),
+        (Nested, '{"child":{"title":"ok"}}', {"child": {"title": "ok", "note": None}}),
+        (Trimmed, '{"value":" x "}', {"value": "x"}),
+        (Lowercase, '{"value":"ABC"}', {"value": "abc"}),
+        (AliasOrName, '{"value":"ok"}', {"displayName": "ok"}),
+    ],
+)
+async def test_agui_delivers_the_normalized_object(
+    settings, monkeypatch, service_logs, schema, raw, expected
+):
+    def invoke(*args, **kwargs):
+        return ModelResponse(role="assistant", content=raw)
+
+    monkeypatch.setattr(ProbeModel, "invoke", invoke)
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=schema),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        reply = await client.post("/api/probe", json={"text": "合成输入"})
+        assert reply.status_code == 200 and reply.json() == expected
+        events = await run_stream(client)
+    assert events[-1]["type"] == "RUN_FINISHED"
+    delivered = json.loads("".join(e.get("delta", "") for e in events))
+    assert json.dumps(delivered, sort_keys=True) == json.dumps(expected, sort_keys=True)
+    assert [row["outcome"] for row in service_logs("run.finished")] == ["success", "success"]
+
+
+@pytest.mark.parametrize("by_name", [False, True])
+async def test_local_aliases_across_protocols(settings, monkeypatch, by_name):
+    class Named(ProbeResult):
+        model_config = ConfigDict(validate_by_name=by_name)
+        value: str = Field(alias="displayName")
+        count: int = Field(serialization_alias="totalCount")
+
+    def render(self, text):
+        return Named(displayName="ok", count=2)
+
+    monkeypatch.setattr(ProbeModel, "render", render)
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=Named),))
+    expected = {"displayName": "ok", "totalCount": 2}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        reply = await client.post("/api/probe", json={"text": "合成输入"})
+        assert reply.status_code == 200 and reply.json() == expected
+        native = await client.post(
+            "/agents/probe/runs", data={"message": "输入", "stream": "false"}
+        )
+        assert native.json()["content"] == expected
+        assert (await native_stream(client))[-1]["content"] == expected
+        events = await run_stream(client)
+        assert events[-1]["type"] == "RUN_FINISHED"
+        assert json.loads("".join(e.get("delta", "") for e in events)) == expected
+
+
 async def test_agui_normalizes_the_delivered_text(settings, monkeypatch, service_logs):
     class Stripped(ProbeResult):
         model_config = ConfigDict(str_strip_whitespace=True)
@@ -323,17 +421,21 @@ async def test_invalid_structured_output_fails_closed(registered_client, invalid
     assert "COMPLETED" not in reply.text
 
 
-async def test_runtime_checks_the_serialized_object(settings, monkeypatch, service_logs):
-    class ArraySerializer(ProbeResult):
+@pytest.mark.parametrize(
+    "invalid",
+    [["wrapped"], {"another": 37}, {"value": 37}, {"value": ""}, {"value": "ok", "extra": 1}],
+)
+async def test_runtime_checks_the_serialized_object(settings, monkeypatch, service_logs, invalid):
+    class InvalidSerializer(ProbeResult):
         @model_serializer
-        def as_array(self):
-            return [self.value]
+        def malformed(self):
+            return invalid
 
     entry = probe_spec()
 
     def build(model, *, streaming=False):
         component = entry.factory(model, streaming=streaming)
-        component.output_schema = ArraySerializer
+        component.output_schema = InvalidSerializer
         return component
 
     monkeypatch.setattr(registry, "ENTRIES", (replace(entry, factory=build),))
@@ -342,11 +444,15 @@ async def test_runtime_checks_the_serialized_object(settings, monkeypatch, servi
     ) as client:
         reply = await client.post("/api/probe", json={"text": "合成输入"})
         assert reply.status_code == 502
+        native = await client.post(
+            "/agents/probe/runs", data={"message": "输入", "stream": "false"}
+        )
+        assert native.status_code == 502
         assert (await native_stream(client))[-1]["event"] == "RunError"
         assert (await run_stream(client))[-1]["type"] == "RUN_ERROR"
     assert [row["error_code"] for row in service_logs("run.finished")] == [
         "OUTPUT_VALIDATION_FAILED"
-    ] * 3
+    ] * 4
 
 
 async def test_non_json_numbers_do_not_log_success(settings, monkeypatch, service_logs):

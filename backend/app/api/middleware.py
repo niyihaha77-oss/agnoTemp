@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from hashlib import sha256
 from hmac import compare_digest
 from time import perf_counter
 from uuid import uuid4
@@ -41,11 +42,12 @@ class RequestMiddleware:
         received = headers.get("x-correlation-id", "")
         # 在鉴权和建立日志、追踪上下文之前替换误用的令牌，拒绝响应也遵循相同规则。
         scheme, _, credential = headers.get("authorization", "").strip().partition(" ")
+        bearer = credential.strip() if scheme.lower() == "bearer" else ""
         request_id = received
         if (
             not CORRELATION_ID.fullmatch(received)
             or (self.key and compare_digest(received, self.key.get_secret_value()))
-            or (scheme.lower() == "bearer" and credential.strip() == received)
+            or bearer == received
         ):
             request_id = uuid4().hex
         token = request_context.set(
@@ -55,6 +57,7 @@ class RequestMiddleware:
                 self.provider,
                 self.protocols.get(path, "native"),
                 getattr(scope["app"].state, "run_tracer", None) if "app" in scope else None,
+                bearer_digest=sha256(bearer.encode()).digest() if bearer else None,
             )
         )
         started = perf_counter()

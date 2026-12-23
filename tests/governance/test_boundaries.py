@@ -201,21 +201,40 @@ class SourceTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
-    def test_guide_reproduces_boundary_commands_in_workflow_order(self):
-        workflow = policy.ROOT / ".github/workflows/boundaries.yml"
-        guide = (policy.ROOT / "tests/README.md").read_text(encoding="utf-8")
-        commands = [
+    def commands(self, path):
+        return [
             line.strip().removeprefix("run: ")
-            for line in workflow.read_text(encoding="utf-8").splitlines()
+            for line in (policy.ROOT / path).read_text(encoding="utf-8").splitlines()
             if line.strip().startswith("run: ")
         ]
+
+    def test_self_hosted_checks_match_github(self):
+        expected = self.commands(".github/workflows/boundaries.yml")
+        # 自建运行器通过 uv 选择解释器，已有 pnpm 时无需启用 Corepack。
+        actual = [
+            command.removeprefix("uv run ").removeprefix("command -v pnpm >/dev/null 2>&1 || ")
+            for command in self.commands(".forgejo/workflows/ci.yml")
+        ]
+        self.assertEqual(actual, [command.removeprefix("uv run ") for command in expected])
+
+    def test_guide_reproduces_boundary_commands_in_workflow_order(self):
+        guide = (policy.ROOT / "tests/README.md").read_text(encoding="utf-8")
+        commands = self.commands(".github/workflows/boundaries.yml")
         self.assertTrue(any("scripts/check_boundaries.py" in command for command in commands))
         self.assertTrue(any("tests.governance.test_boundaries" in command for command in commands))
+        self.assertIn("(cd frontend && pnpm install --frozen-lockfile)", commands)
+        self.assertTrue(
+            any(command.startswith("(cd frontend && pnpm test tests/") for command in commands)
+        )
         for target in (
             "test_empty_registry_serves_health_and_catalog",
             "test_one_definition_registers_json_native_and_stream",
             "test_project_catalog_matches_acceptance_ids",
             "test_agui_checks_delivered_object",
+            "test_agui_delivers_the_normalized_object",
+            "test_local_aliases_across_protocols",
+            "test_unicode_catalog_paths_are_encoded_once_for_http",
+            "test_preflight_identifies_worktree_instructions_and_registry",
             "tests.scaffold.test_delivery.DeliveryTest.test_current_project",
             "test_runtime_requirements_match_uv_lock",
             "test_container_uses_nginx_upstream_with_local_env",

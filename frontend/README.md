@@ -7,13 +7,27 @@ pnpm install --frozen-lockfile
 pnpm run dev
 ```
 
-打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `pnpm run dev -- --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
+打开 [Agent 调试台](http://127.0.0.1:5173/home/)。后端默认地址是 `http://127.0.0.1:7777`。如需改端口，复制 `.env.example` 为 `.env`，改 `API_PROXY_TARGET` 并重启 Vite。浏览器继续使用相对路径。并行调试可用 `pnpm run dev --port 5174`，同时[核对独立后端端口](../documents/Agent开发操作手册.md#5-开发和测试)。
 
 空项目显示接入指引，保留服务连接状态和离线重试。清单为空时不展示运行表单或模拟结果。服务开启鉴权后，先提交服务令牌加载清单，401 后需重新输入。
 
 调试台根据 `/api/health` 的 `provider` 显示本地模型、Azure 或 OpenAI 兼容。模型地址和密钥只在[后端配置](../README.md#3-环境与配置)。页面中的服务令牌仅用于平台鉴权。
 
 调试台优先用 `crypto.randomUUID()` 生成请求 ID。普通内网 HTTP 缺少该方法时，使用 `crypto.getRandomValues()` 生成十六进制 ID。两者都不可用时，页面提示改用 HTTPS 或更换浏览器，停止发送正文。生产和携带令牌的访问使用 HTTPS。参见 [Web Crypto 接口](https://www.w3.org/TR/webcrypto-2/#crypto-interface)。
+
+## pnpm 版本检查
+
+从 `frontend/` 执行 `pnpm --version`，应与 [package.json](package.json) 的 `packageManager` 一致。根目录下的全局版本可能不同。若 Windows 上已有的 pnpm 抢先执行，或切换版本时报 `EPERM`，可在当前 PowerShell 窗口使用独立的 Corepack 启动目录。
+
+```powershell
+$bin = Join-Path $env:LOCALAPPDATA 'Corepack\agno-bin'
+New-Item -ItemType Directory -Force -Path $bin | Out-Null
+corepack enable --install-directory $bin pnpm
+$env:Path = "$bin;$env:Path"
+pnpm --version
+```
+
+在同一窗口回到仓库根执行 `uv run python scripts/check_env.py`。启动其他终端运行前端或平台验收时，确保它们也使用项目指定的 pnpm。
 
 ## 运行诊断
 
@@ -38,7 +52,7 @@ pnpm run dev
 
 `GET /api/v1/catalog` 是调试台入口来源。后端[注册](../backend/app/registry.py)后重启并刷新入口即可运行。通用页面初始正文为空，手动填入正文后可运行并查看 JSON 对象。Agent 和 Team 支持 AG-UI，Workflow 支持步骤 SSE。HTTP JSON 与 Workflow 步骤流可在「附加参数」中输入额外字段，正文通过主输入框填写。
 
-需要专用视图时，按[手册](../documents/Agent开发操作手册.md#前端开发)默认导出 `defineAgent(...)`，文件名或目录名与 ID 一致。`order` 越小越靠前，默认 100，同值沿用服务端顺序。更新前端代码后重启 Vite 或重新构建页面。
+需要专用视图时，按[手册](../documents/Agent开发操作手册.md#前端开发)默认导出 `defineAgent(...)`，文件名或目录名与 ID 一致。`order` 越小越靠前，默认 100，同值沿用服务端顺序。更新前端代码后重启 Vite 或重新构建页面。悬停在入口上可查看 ID，同名入口会直接显示「名称 · ID」。
 
 前后端共用[命名规则](../backend/app/resources/agent_id.json)，请在完整仓库中安装、测试和构建。浏览器只接收公开的命名约束，禁止引入后端环境文件或敏感规则。
 
@@ -48,9 +62,13 @@ pnpm run dev
 
 其他同源路径先核对[保留路径](../README.md#agent-id)。同步设置后端 `json_path`、可用时的 `agui_prefix`，核对显式配置的前端 `endpoints`，更新平台 `Sample.json_path`、`stream_path`。AG-UI 在前缀后追加 `/agui`，Workflow 在 JSON 路径后追加 `/events`。在 `agentProxyPrefixes` 登记额外的最小前缀，末尾不加斜杠。重启后经 Vite 和部署页面分别核验。Nginx 保留 `/home/` 给前端，其余接口原路径转发。
 
+路径始终填写原文，如 `/api/摘要`。代理匹配和 HTTP 客户端会在传输时编码。不要在注册表或样例中预先填写百分号编码。[当前项目联调](../tests/README.md#本地复现-github-actions)按服务端清单检查每个入口的开发与预览代理，通用页面同样适用。
+
 ## 业务资源
 
 在 `src/features/<id>/` 下用 `import labels from './labels.json'` 读取文案，用 `import iconUrl from './contract.svg'` 引用图片。Vite 会处理实际引用的资源，文件可能内联或改名。需要保留固定路径时，按需创建 `frontend/public/`。例如 `public/guide/brand.svg` 部署后可由 `/home/guide/brand.svg` 访问。
+
+Nginx 仅对 `/home/assets/` 下带 8 位内容哈希的脚本分块设置一年不可变缓存。入口文件和 `public/` 中的固定路径使用 `no-cache`，浏览器复用前需重新校验。已经按旧策略长期缓存的文件，首次迁移可更换文件名并更新引用。
 
 独立服务和 Docker 支持这两个目录中的 `.json`、`.svg`、`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.avif`、`.ico`、`.woff`、`.woff2`、`.ttf`、`.otf`。仅放可公开内容，尤其不要把本机配置放到 `public/`，本地 Vite 会直接提供该目录的文件。入口命名遵循[共享规则](../README.md#agent-id)，避开 `secret`、`secrets` 和 `credentials`。普通资源遵循[资源交付范围](../README.md#资源交付范围)。
 

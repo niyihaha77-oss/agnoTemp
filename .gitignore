@@ -1,9 +1,3 @@
-# Keep only source files in the internal secrets/ feature directory.
-/frontend/src/**/secrets/**
-!/frontend/src/features/secrets/*.ts
-!/frontend/src/features/secrets/*.tsx
-!/frontend/src/features/secrets/*.css
-
 # Local configuration and credentials
 *.[eE][nN][vV]*
 !/backend/app/config/dev.env.example
@@ -31,6 +25,7 @@
 /frontend/src/**/credentials.*
 /frontend/src/**/secret.*
 /frontend/src/**/secrets.*
+/frontend/src/**/secrets/
 /frontend/public/**/credentials.*
 /frontend/public/**/secret.*
 /frontend/public/**/secrets.*

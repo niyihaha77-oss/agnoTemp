@@ -25,9 +25,9 @@ RESOURCES = (
     "backend/app/skills/read-only/SKILL.md",
     "frontend/src/features/custom.feature.tsx",
     "frontend/src/features/dist/index.tsx",
-    "frontend/src/features/secrets/index.tsx",
+    "frontend/src/features/secrets_review/index.tsx",
     "frontend/src/features/secret_review.feature.tsx",
-    "frontend/src/features/secrets/contract.ts",
+    "frontend/src/features/secrets_review/contract.ts",
     "frontend/src/features/contract_review/labels.json",
     "frontend/src/features/contract_review/contract.svg",
     "frontend/src/features/contract_review/assets/cover.png",
@@ -104,6 +104,9 @@ LOCAL_ONLY = (
     "frontend/src/features/secret.feature.tsx",
     "frontend/src/features/credentials.feature.tsx",
     "tests/evals/secrets.jsonl",
+    "frontend/src/features/secrets/index.tsx",
+    "frontend/src/features/secrets/contract.ts",
+    "frontend/src/features/secrets/style.css",
     "frontend/src/features/secrets/private.json",
     "frontend/src/features/secrets/client.env.ts",
     "frontend/src/features/review/secrets/values.json",
@@ -386,6 +389,13 @@ class TemplateTest(unittest.TestCase):
             private.write_text("api_key: synthetic-only\n", encoding="utf-8")
             example = private.with_name("openai.example.yml")
             shutil.copy(ROOT / "backend/app/config/openai.example.yml", example)
+            excluded = root / "frontend/src/features/secrets/index.tsx"
+            excluded.parent.mkdir(parents=True, exist_ok=True)
+            excluded.write_bytes(b"")
+            self.assertIn(
+                b"export-ignore: set",
+                git("check-attr", "export-ignore", "--", excluded.relative_to(root).as_posix()),
+            )
             for name in (*RESOURCES, *TEST_DATA):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -398,6 +408,7 @@ class TemplateTest(unittest.TestCase):
             tree = git("write-tree").decode().strip()
             with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", tree))) as archive:
                 self.assertNotIn(private.relative_to(root).as_posix(), archive.namelist())
+                self.assertNotIn(excluded.relative_to(root).as_posix(), archive.namelist())
                 self.assertIn(b'api_key: ""', archive.read(example.relative_to(root).as_posix()))
                 for name in (*RESOURCES, *TEST_DATA):
                     with self.subTest(path=name):

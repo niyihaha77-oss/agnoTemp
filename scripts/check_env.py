@@ -23,7 +23,7 @@ def version(command: tuple[str, ...]) -> str:
     if not command:
         return platform.python_version()
     tool, *args = command
-    if sys.platform == "win32" and tool in {"npm", "pnpm"}:
+    if sys.platform == "win32" and tool == "pnpm":
         tool += ".cmd"
     executable = shutil.which(tool)
     if not executable:
@@ -31,7 +31,8 @@ def version(command: tuple[str, ...]) -> str:
     try:
         result = subprocess.run(
             [executable, *args],
-            cwd=ROOT,
+            # Corepack 按当前目录的 packageManager 选择 pnpm。
+            cwd=ROOT / "frontend" if command[0] == "pnpm" else ROOT,
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -107,15 +108,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     python = (ROOT / "backend/.python-version").read_text(encoding="utf-8").strip()
-    node = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))["engines"][
-        "node"
-    ]
+    package = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
+    node = package["engines"]["node"]
+    manager = package["packageManager"].split("+", 1)[0]
     checks = [
         ("Git", ("git", "--version"), "安装 Git 2.36 或更高版本"),
         ("uv", ("uv", "--version"), "安装 uv 0.11 或更高版本并加入 PATH（CI 使用 0.11.25）"),
         ("Python", (), f"用 uv python install {python} 安装并选用 Python {python}.x"),
         ("Node.js", ("node", "--version"), f"切换到 package.json 要求的 {node}"),
-        ("pnpm", ("pnpm", "--version"), "运行 corepack enable pnpm 后检查 PATH"),
+        (
+            "pnpm",
+            ("pnpm", "--version"),
+            f"按 frontend/package.json 启用 {manager}，检查 Corepack 和 PATH",
+        ),
         (
             "Docker",
             ("docker", "version", "--format", "{{.Server.Version}} {{.Server.Os}}"),
@@ -124,6 +129,13 @@ def main(argv: list[str] | None = None) -> int:
         ("Compose", ("docker", "compose", "version", "--short"), "安装 Compose 2.24.0 或更高版本"),
     ]
     failed = False
+    guides = ("AGENTS.md", "backend/AGENTS.md", "frontend/AGENTS.md")
+    registry = "backend/app/registry.py"
+    missing = [path for path in (*guides, registry) if not (ROOT / path).is_file()]
+    if missing:
+        print(f"[提示] 请核对当前工作区，缺少 {', '.join(missing)}")
+    else:
+        print(f"[协作] 从当前工作区读取 {', '.join(guides)} · 公开入口 {registry}")
     try:
         profile = select_profile(os.environ)
     except ValueError as exc:
@@ -145,6 +157,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError(display)
             if name == "Node.js":
                 check_node(output, node)
+            if name == "pnpm" and f"pnpm@{output}" != manager:
+                raise ValueError(display)
             if name == "Docker":
                 server, _, system = output.partition(" ")
                 check_engine(server)

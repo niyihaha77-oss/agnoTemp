@@ -10,6 +10,7 @@
 - `src/app/App.tsx` 集中配置 `ConfigProvider`、简体中文和 Ant Design `App` 上下文。用 `App.useApp()` 发出消息。颜色、圆角、控件尺寸优先使用 `src/app/theme.ts` 的 token。组件 API 以已安装的 6.x 类型声明和[迁移指南](https://ant.design/docs/react/migration-v6-cn/)为准。
 - `src/pages/` 编排业务流程，`src/components/` 放可复用视图，`src/hooks/` 管理连接、取消、竞态和运行状态。定制组件定义契约、默认输入与结果视图，使用 `export default defineAgent(...)`。工厂校验 ID 格式和保留字。自动注册只接收工厂返回的原始定义，校验文件名或目录与 ID 一致、接口地址无冲突。定制地址时与后端注册表、平台验收样例同步。
 - [页面入口](index.html)保留 `application-name` 和 `#root`。平台描述不列举具体 Agent。业务名称和结果文案分别由 Agent 用例和[页面样例](tests/previewCases.ts)验证。
+- 展示名称可以重复，入口选择、草稿和自动验收按 ID 定位。通用页面与定制页面都要验证清单中的两条接口路径。自定义路径使用原文，在 HTTP 传输和代理匹配时编码。
 - API 地址用同源路径，优先使用 `/api/<id>`。其他前缀按[自定义接口代理](README.md#自定义接口代理)同步 `vite.config.ts` 的 `agentProxyPrefixes`、后端和联调用例。开发与预览共用代理，部署由 Nginx 代理。保留 `/home/` 基路径、入口资源名和分块加载。`frontend/.env` 只用于本地代理目标。
 
 ## 契约与交互

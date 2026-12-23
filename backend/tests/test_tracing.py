@@ -155,6 +155,42 @@ async def test_token_as_request_id_is_replaced_in_logs_and_spans(
     assert not trace_report.report(settings.trace_file, correlation_id=key)
 
 
+@pytest.mark.parametrize("protected", [True, False])
+async def test_agui_run_id_never_records_the_bearer(
+    options, monkeypatch, service_logs, caplog, protected
+):
+    key = "1234567890abcdef" * 2
+    other = "953ab420-82ef-4e8f-a868-ee5749764d39"
+    settings = options(AGENT_API_KEY=key if protected else "")
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+    async with client_for(settings, monkeypatch) as client:
+        for run_id in (key, other):
+            reply = await client.post(
+                "/api/probe/agui",
+                headers={"Authorization": f"Bearer {key}", "X-Correlation-ID": run_id},
+                json={
+                    "threadId": "thread",
+                    "runId": run_id,
+                    "messages": [{"id": "m", "role": "user", "content": "ok"}],
+                    "state": {},
+                    "tools": [],
+                    "context": [],
+                    "forwardedProps": {},
+                },
+            )
+            events = [json.loads(s[5:]) for s in reply.text.splitlines() if s.startswith("data:")]
+            assert events[-1]["type"] == "RUN_FINISHED"
+            assert events[-1]["runId"] == run_id
+            assert reply.headers["x-correlation-id"] != key
+    assert key not in caplog.text
+    first, second = service_logs("run.finished")
+    assert "run_id" not in first and second["run_id"] == other
+    spans = trace_report.report(settings.trace_file, correlation_id=first["correlation_id"])
+    assert {row["name"] for row in spans} >= {"agent.run", "model.finished"}
+    assert key not in json.dumps(spans)
+    assert key.encode() not in settings.trace_file.read_bytes()
+
+
 async def test_rejected_bearer_is_not_echoed_as_correlation_id(options, monkeypatch, caplog):
     invalid = "invalid-synthetic-credential"
     async with client_for(options(AGENT_API_KEY="configured"), monkeypatch) as client:

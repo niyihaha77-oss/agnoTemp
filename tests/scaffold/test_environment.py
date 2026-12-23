@@ -41,9 +41,7 @@ class EnvironmentTest(unittest.TestCase):
             "Docker 运行依赖与 uv.lock 不一致，请按 backend/AGENTS.md 重新导出 requirements.txt",
         )
 
-    def run_checks(
-        self, *args, python="3.13.4", missing="", environ=None, hooks=None, **overrides
-    ):
+    def run_checks(self, *args, python="3.13.4", missing="", environ=None, hooks=None, **overrides):
         from scripts import check_env
 
         versions = {
@@ -59,6 +57,8 @@ class EnvironmentTest(unittest.TestCase):
 
         def execute(cmd, **kwargs):
             tool = Path(cmd[0]).stem
+            if tool == "pnpm":
+                self.assertEqual(kwargs["cwd"], check_env.ROOT / "frontend")
             if tool == "docker" and cmd[1] == "compose":
                 tool = "compose"
             if tool == "git" and cmd[1] in git_meta:
@@ -80,6 +80,20 @@ class EnvironmentTest(unittest.TestCase):
         ):
             status = check_env.main(list(args))
         return status, report.getvalue()
+
+    def test_preflight_identifies_worktree_instructions_and_registry(self):
+        root = Path(__file__).resolve().parents[2]
+        status, report = self.run_checks()
+        self.assertEqual(status, 0)
+        for path in (
+            "AGENTS.md",
+            "backend/AGENTS.md",
+            "frontend/AGENTS.md",
+            "backend/app/registry.py",
+        ):
+            self.assertTrue((root / path).is_file(), path)
+            self.assertIn(path, report)
+        self.assertIn("backend/app/registry.py", (root / "AGENTS.md").read_text(encoding="utf-8"))
 
     def test_preflight_validates_the_active_profile_without_showing_values_on_error(self):
         for profile in (None, "dev", "test", "prod"):
@@ -106,6 +120,12 @@ class EnvironmentTest(unittest.TestCase):
                 self.assertEqual(status, 0, report)
                 for tool in ("Git", "uv", "Python", "Node.js", "pnpm", "Docker", "Compose"):
                     self.assertIn(tool, report)
+
+    def test_pnpm_must_match_the_project_package_manager(self):
+        status, report = self.run_checks(pnpm="10.30.3")
+        self.assertEqual(status, 1)
+        self.assertIn("[失败] pnpm", report)
+        self.assertIn("frontend/package.json", report)
 
     def test_node_must_match_a_supported_stable_release(self):
         for node in ("v22.22.1", "v23.5.0", "v24.14.9", "v25.0.0", "v22.22.2-rc.1", "unknown"):

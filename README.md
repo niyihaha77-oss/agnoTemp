@@ -56,7 +56,7 @@ docker compose ps
 
 ### 本地开发
 
-准备 Git 2.36 及以上、uv、Python 3.13、Node.js 和 pnpm（用 `corepack enable pnpm` 启用）。首次开发先在仓库根目录[检查环境](scripts/check_env.py)。需要容器验收时在第二条命令末尾加 `--require-docker`。仅本地开发时 Docker 和 Compose 可选。
+准备 Git 2.36 及以上、uv 0.11 及以上、Python 3.13、Node.js 和 pnpm（用 `corepack enable pnpm` 启用）。首次开发先在仓库根目录[检查环境](scripts/check_env.py)。需要容器验收时在第二条命令末尾加 `--require-docker`。仅本地开发时 Docker 和 Compose 可选。pnpm 检查使用 [前端项目指定的版本](frontend/README.md#pnpm-版本检查)。
 
 ```sh
 uv python install 3.13
@@ -222,7 +222,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 ID 以小写字母开头，单词由小写字母或数字组成，用单个下划线分隔。前后端和评测工具共用[命名规则与保留字](backend/app/resources/agent_id.json)。`secret`、`secrets`、`credentials` 会使同名页面或评测文件命中凭据过滤规则，已列为保留名称。`secret_review` 这类完整名称可用。
 
-业务路由优先使用 `/api/<id>`。自定义路径须避开平台及框架保留的根路径和子路径，包括 `/metrics`、`/traces` 和 `/trace_session_stats`。例如 `/api/metrics` 可用，`/metrics/report` 会被拒绝。
+业务路由优先使用 `/api/<id>`。自定义路径使用原文，支持中文，避免预先编码。须避开平台及框架保留的根路径和子路径，包括 `/metrics`、`/traces` 和 `/trace_session_stats`。例如 `/api/metrics` 可用，`/metrics/report` 会被拒绝。调试台以 ID 区分同名入口。
 
 `<id>` 表示公开入口标识。一个项目可以只发布一个入口，内部复用多个成员、函数和技能。
 
@@ -241,7 +241,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | [backend/app/resources/](backend/README.md) | 非敏感 JSON、YAML 规则和字典 | 保留在 `/app/app/resources/` |
 | [openai.example.yml](backend/app/config/openai.example.yml) | 只随源码提供空密钥样例 | 私有模型配置通过[可选编排](deploy/compose.openai.yaml)只读挂载，镜像内不含配置文件 |
 | [frontend/src/](frontend/README.md#业务资源) | 业务代码导入的 JSON、图片和字体 | 由 Vite 打入页面或生成资源文件 |
-| `frontend/public/`（按需创建） | 可公开访问的静态资源 | 按相对路径发布到 `/home/` |
+| `frontend/public/`（按需创建） | 可公开访问的静态资源 | 按相对路径发布到 `/home/`，固定文件名复用前重新校验 |
 | [三处测试目录](tests/README.md#测试数据交付) | 合成的测试数据与夹具 | 不进入构建上下文和运行镜像 |
 
 真实凭据、业务原文、个人配置和依赖目录不参与交付。资源文件名避开 `*.env*`、`*.local.*`、`credentials.*`、`secret.*`、`secrets.*` 及隐藏目录和 `secrets/`。新增文件类型时同步核对 [Git 忽略规则](.gitignore)、[独立服务清单](scripts/new_service.py) 和 [Docker 白名单](.dockerignore)。

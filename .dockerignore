@@ -50,11 +50,6 @@ backend/app/skills/*/**
 !frontend/public/**/*.woff2
 !frontend/public/**/*.ttf
 !frontend/public/**/*.otf
-# 前端内部目录 features/secrets/ 仅保留直接包含的源码。
-frontend/**/secrets/**
-!frontend/src/features/secrets/*.ts
-!frontend/src/features/secrets/*.tsx
-!frontend/src/features/secrets/*.css
 # 递归放行之后再排除本机目录及其内容，避免嵌套依赖被重新纳入。
 **/.*
 **/.*/**
@@ -86,3 +81,4 @@ frontend/**/secret.*
 frontend/**/secret.*/**
 frontend/**/secrets.*
 frontend/**/secrets.*/**
+frontend/**/secrets/**

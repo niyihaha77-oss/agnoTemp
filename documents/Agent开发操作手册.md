@@ -22,7 +22,7 @@
 ## 准备开发环境
 
 1. 按[获取源码](../README.md#获取源码)克隆项目，或核对 SHA-256 后解压源码 ZIP。ZIP 没有 Git 历史，先在其他 Git 工作区之外按 README 建库。要单独发布的服务先看[独立服务初始化](#独立服务初始化)。
-2. 准备 Git 2.36 及以上、uv、Python 3.13、Node.js 22.22.2 及以上的 22.x 或 24.15.0 及以上的 24.x 和 pnpm（用 `corepack enable pnpm` 启用）。缺少 Python 时用 `uv python install 3.13`。首次安装依赖需要网络或已有缓存。容器验收还需要 Docker Linux 引擎和 Compose 2.24.0 及以上。
+2. 准备 Git 2.36 及以上、uv 0.11 及以上、Python 3.13、Node.js 22.22.2 及以上的 22.x 或 24.15.0 及以上的 24.x 和 pnpm（用 `corepack enable pnpm` 启用）。缺少 Python 时用 `uv python install 3.13`。首次查询 pnpm 版本和安装依赖需要网络或已有缓存。若版本不一致或出现 `EPERM`，按[pnpm 版本检查](../frontend/README.md#pnpm-版本检查)处理。容器验收还需要 Docker Linux 引擎和 Compose 2.24.0 及以上。
 3. 从项目根目录执行以下命令。当前工作区应干净，保留他人的改动。按[启用保护](../tests/README.md#新克隆启用保护)配置本地钩子。已在独立功能分支时跳过建分支。
 
 ```sh
@@ -37,6 +37,8 @@ cd ..
 ```
 
 除明确标注预期失败的测试外，每条命令成功后再执行下一条。默认 `dev + local` 可直接运行。`SPRING_PROFILES_ACTIVE` 只能是 `dev`、`test` 或 `prod`，清除冲突的 `APP_ENV`。免令牌联调前确认当前终端与本机开发配置未设置 `AGENT_API_KEY`，不要在对外服务上关闭鉴权。
+
+复用开发助手会话时，按预检的「协作」行从当前工作区重新读取根目录和相应子目录的 `AGENTS.md`。确认公开入口在 `backend/app/registry.py`，以实际 `ENTRIES` 和运行中的 `/api/v1/catalog` 核对已发布的组件。
 
 需要覆盖默认值时，复制 `backend/app/config/dev.env.example` 到同目录 `dev.env`。只取消需要覆盖的配置项的注释。开发环境从 `application-dev.yml` 读取默认模型 `local`。若已启用 `dev.openai.local.yml`，可在独立副本中使用默认配置做离线验收。后端监听端口为 `AGENT_PORT`，前端代理目标在 `frontend/.env` 的 `API_PROXY_TARGET` 中填写，可复制 `frontend/.env.example`。切换端口后同时更新代理并重启。参见[三种启动方式的配置对照表](../README.md#启动方式与配置来源)。
 
@@ -75,7 +77,9 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 
 示例 ID 为 `first_line`。输入为多行文本，输出为首个非空行。去除该行两端空白，保留内部空格。练习使用本地确定性规则，便于离线验证。使用云模型时需要单独评估实际输出。
 
-自选 ID 先查[共享保留字](../README.md#agent-id)。`secret`、`secrets`、`credentials` 与敏感文件名冲突。输出字段以 Pydantic 的序列化名称为准，例如使用 `serialization_alias="displayName"` 时，前端 Zod、接口样例和评测都应读取 `displayName`。同时核对空值和默认值。
+自选 ID 先查[共享保留字](../README.md#agent-id)。`secret`、`secrets`、`credentials` 与敏感文件名冲突。使用 `Field(alias="displayName")` 时，本地 `render` 按 `displayName` 构造模型。只改公开字段名时可用 `serialization_alias="displayName"`，模型仍按内部字段名构造。两种写法的前端 Zod、接口样例和评测都应读取 `displayName`。
+
+修改输出后分别核对普通和流式请求，按需覆盖嵌套默认值、显式空值、整数转浮点和自定义字段转换。复杂对象可能在校验后一次发送，收到 `RUN_FINISHED` 再解析。若使用自定义序列化器，按[输出校验与失败处理](../backend/README.md#输出校验与失败处理)补充缺字段、错误类型等失败用例。
 
 | 条件 | 预期 |
 | --- | --- |
@@ -320,6 +324,8 @@ cd ..
 ## 平台验收
 
 已安装前端依赖时，可在仓库根执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project`。命令使用独立端口验证当前交付源码的真实入口、接口样例和页面样例，通用页面也要登记。下面的步骤另行验证开发代理和原生接口。
+
+入口 ID 必须唯一。名称重复时，按调试台显示的「名称 · ID」选择目标。自定义路径在注册表、`Sample` 和定制页面中均使用原文，如 `/api/摘要`。使用 `/api` 之外的前缀时，同步[开发与预览代理](../frontend/README.md#自定义接口代理)。当前项目联调会比对服务端清单和代理规则，缺少代理时按报错列出的入口 ID 和路径补齐。
 
 按[验证空项目](#验证空项目)的终端一、二命令重新启动两个服务。确保浏览器访问 [Vite](http://127.0.0.1:5173/home/)。后端不会自动重新加载新增的 Python 包。
 
@@ -909,7 +915,7 @@ uv run --locked python -m app.main
 
 ```sh
 cd frontend
-pnpm run dev -- --port 5174
+pnpm run dev --port 5174
 ```
 
 **终端三，核对直连与代理**。PowerShell 使用 `curl.exe`。

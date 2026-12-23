@@ -36,7 +36,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     }
     const [response] = await Promise.all([
       page.waitForResponse((reply) => reply.request().method() === 'POST'
-        && reply.url() === base + agent.endpoints[mode]),
+        && reply.url() === new URL(agent.endpoints[mode], base).href),
       page.getByRole('button', { name: '运行 ' + kindNames[agent.kind] }).click(),
     ])
     const label = `${agent.id} · ${mode} · ${sample.text}`
@@ -114,7 +114,9 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
     if (viewport) await page.setViewportSize(viewport)
     for (const agent of agents) {
       const cases = casesFor(agent.id)
-      await page.locator('.agent-switch').getByText(agent.name, { exact: true }).click()
+      const option = page.locator('.agent-switch').getByTitle(agent.id, { exact: true })
+      expect(await option.textContent()).toBe(agent.name)
+      await option.click()
       const input = page.getByLabel(agent.inputLabel, { exact: true })
       expect(await input.inputValue()).toBe(agent.example)
       if (agent.example) expect(cases[0].text, agent.id).toBe(agent.example)

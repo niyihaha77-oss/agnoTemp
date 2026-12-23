@@ -8,6 +8,7 @@ dependencies = [
     "ag-ui-protocol>=0.1.22,<0.2",
     "fastapi>=0.136,<0.137",
     "httpx>=0.28,<1",
+    "jsonschema-rs>=0.67,<0.68",
     "openai>=2.20,<3",
     "openinference-instrumentation>=0.1.86,<0.2",
     "openinference-instrumentation-agno==1.2.9",

@@ -56,6 +56,26 @@ async function openDiagnostics(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('Agent 调试台', () => {
+  it('同名入口显示各自 ID，选择后只调用对应入口', async () => {
+    agents.length = 0
+    const entries = ['first', 'second'].map((id) => ({
+      ...flow, id, name: '同名', json_path: '/api/' + id, stream_path: '/api/' + id + '/events',
+    }))
+    catalogRequest.mockResolvedValueOnce(Response.json(entries))
+    request.mockResolvedValueOnce(Response.json(health)).mockResolvedValueOnce(Response.json(payload))
+    const user = await setup()
+    const selector = within(screen.getByRole('radiogroup', { name: '选择入口' }))
+    expect(selector.getByTitle('first').textContent).toContain('同名 · first')
+    const second = selector.getByTitle('second')
+    expect(second.textContent).toContain('同名 · second')
+    await user.click(second)
+    await user.click(screen.getByText('HTTP JSON'))
+    fireEvent.change(screen.getByLabelText('输入正文'), { target: { value: '内容' } })
+    await user.click(screen.getByRole('button', { name: '运行 Workflow' }))
+    await screen.findByText('已完成')
+    expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/health', '/api/second'])
+  })
+
   it('将兼容接口标识为 OpenAI 兼容', async () => {
     request.mockResolvedValueOnce(Response.json({ ...health, provider: 'openai' }))
     await setup()

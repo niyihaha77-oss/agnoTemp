@@ -128,7 +128,7 @@ function Runner({ first, agents, token, profile, lock }: RunnerProps) {
         <Segmented<string>
           aria-label="选择入口" className="agent-switch" size="large"
           value={agent.id} disabled={running}
-          options={agents.map(({ id, name, icon }) => ({ label: name, value: id, icon }))}
+          options={agents.map(({ id, name, icon }) => ({ label: name, title: id, value: id, icon }))}
           onChange={(id) => {
             const selected = agents.find((item) => item.id === id)
             if (selected) {

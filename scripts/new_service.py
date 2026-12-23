@@ -156,14 +156,6 @@ def sources(root: Path) -> list[Path]:
                     missing.discard(path.suffix)
         if missing:
             raise ValueError(f"缺少模板文件 {directory} 下的 {sorted(missing)}")
-    # 前端内部目录 features/secrets/ 仅保留直接包含的源码。
-    feature = root / "frontend/src/features/secrets"
-    if feature.is_dir():
-        for path in feature.iterdir():
-            if path.suffix in UI_CODE and not any(
-                fnmatchcase(path.name, p) for p in LOCAL_NAMES + PRIVATE_DATA
-            ):
-                candidates.add(path)
     for path in candidates:
         if not path.exists():
             raise ValueError(f"缺少模板文件 {path.relative_to(root)}")

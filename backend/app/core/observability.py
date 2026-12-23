@@ -7,6 +7,7 @@ import tomllib
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import TextIO
 
 from agno.utils.log import agent_logger, team_logger, workflow_logger
@@ -36,6 +37,7 @@ class RequestContext:
     protocol: str
     tracer: Tracer | None = None
     run_span: Span | None = None
+    bearer_digest: bytes | None = None
 
 
 request_context = ContextVar[RequestContext | None]("request_context", default=None)
@@ -104,9 +106,14 @@ def public_fields(fields: dict) -> dict:
             isinstance(value, str) and re.fullmatch(r"[\w.:-]{1,96}", value)
         ):
             continue
-        if key == "run_id" and not (isinstance(value, str) and _RUN_ID.fullmatch(value)):
-            # AG-UI 的 runId 可由调用方任意指定。非 UUID 仍按协议返回，不写进日志。
-            continue
+        if key == "run_id":
+            # AG-UI 仍按协议回传 runId。日志和 Span 只接受未复用令牌的 UUID。
+            if not isinstance(value, str) or not _RUN_ID.fullmatch(value):
+                continue
+            context = request_context.get()
+            digest = context.bearer_digest if context else None
+            if digest and digest == sha256(value.encode()).digest():
+                continue
         if value is None or isinstance(value, (str, int, float, bool)):
             data[key] = value
     return data

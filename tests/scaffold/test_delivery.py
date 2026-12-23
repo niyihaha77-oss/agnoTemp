@@ -9,11 +9,11 @@ import tempfile
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
 from scripts.check_boundaries import ROOT, authorize, scan
-from tests.integration.smoke import local_service
+from tests.integration.smoke import local_service, workbench_assets
 from tests.scaffold.test_handbook import HandbookFiles
 from tests.scaffold.test_template import copy_template
 
@@ -191,6 +191,22 @@ class DeliveryTest(HandbookFiles):
         compose("config", "--quiet")
         try:
             compose("up", "--build", "--wait", "--wait-timeout", "100", timeout=900)
+            request, _ = local_service(port)
+            with request("/home/index.html") as page:
+                self.assertEqual(page.headers["Cache-Control"], "no-cache")
+                assets = workbench_assets(page.read().decode("utf-8"))
+            for path in assets:
+                with request(path) as resource:
+                    if path.startswith("/home/assets/") and path.endswith(".js"):
+                        self.assertIn("immutable", resource.headers["Cache-Control"])
+                    else:
+                        self.assertEqual(resource.headers["Cache-Control"], "no-cache")
+            # 不在镜像中放样例图片。固定路径即便首次未命中也必须重新校验。
+            with self.assertRaises(HTTPError) as missing:
+                request(f"/home/assets/{uuid4().hex}.svg")
+            with missing.exception as error:
+                self.assertEqual(error.code, 404)
+                self.assertEqual(error.headers["Cache-Control"], "no-cache")
             self.verify(root, port, "platform", "--check-page")
             compose("stop")
             status = json.loads(compose("ps", "-a", "--format", "json", "agent", capture=True))

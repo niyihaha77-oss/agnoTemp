@@ -3,7 +3,31 @@ import { z } from 'zod'
 import { healthSchema } from '../src/api/protocol'
 import { agents } from '../src/features/agents'
 import { resolveCatalog } from '../src/features/catalog'
+import type { AgentFeature } from '../src/features/defineAgent'
 import { previewCases } from './previewCases'
+
+declare const __PROXY_RULES__: Record<'server' | 'preview', string[]>
+
+export function proxyMatcher(key: 'server' | 'preview') {
+  const rules = __PROXY_RULES__[key]
+  return (path: string) => {
+    const url = new URL(path, 'http://localhost')
+    const target = url.pathname + url.search
+    return rules.filter((rule) =>
+      rule.startsWith('^') ? new RegExp(rule).test(target) : target.startsWith(rule))
+  }
+}
+
+export function checkEntryProxies(entries: AgentFeature[]) {
+  for (const key of ['server', 'preview'] as const) {
+    const matches = proxyMatcher(key)
+    for (const { id, endpoints } of entries) {
+      for (const path of Object.values(endpoints)) {
+        expect(matches(path), `${key} 未代理 ${id} 的 ${path}，请检查 vite.config.ts`).not.toHaveLength(0)
+      }
+    }
+  }
+}
 
 // 两种联调都先确认本机端口、免令牌 local 服务、注册表和路由，再发送示例。
 export async function localService(port: string | undefined) {
@@ -19,6 +43,7 @@ export async function localService(port: string | undefined) {
   const catalog = await fetch(base + '/api/v1/catalog', { redirect: 'error' })
   expect(catalog.ok).toBe(true)
   const entries = resolveCatalog(await catalog.json(), agents)
+  checkEntryProxies(entries)
   const ids = entries.map(({ id }) => id).sort()
   expect([...previewCases.keys()].sort()).toEqual(ids)
   for (const { id } of agents) expect(ids).toContain(id)

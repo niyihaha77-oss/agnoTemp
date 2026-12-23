@@ -1,12 +1,35 @@
+import json
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 
 from agno.models.base import Model
 from agno.models.message import Message
 from agno.models.response import ModelResponse
-from pydantic import BaseModel
+from pydantic import AliasChoices, BaseModel
 
 from .observed import ObservedModel
+
+
+def _input_keys(value, data):
+    """本地响应先交给 Agno 按输入契约解析，公开别名由执行器在最后一步生成。"""
+    if isinstance(value, BaseModel) and isinstance(data, dict):
+        fields = type(value).model_fields
+        mapped = {}
+        for name, item in data.items():
+            field = fields.get(name)
+            alias = field.validation_alias if field else None
+            if isinstance(alias, AliasChoices):
+                alias = next((key for key in alias.choices if isinstance(key, str)), None)
+            key = name
+            if isinstance(alias, str) and value.model_config.get("validate_by_alias", True):
+                key = alias
+            mapped[key] = _input_keys(getattr(value, name, None), item) if field else item
+        return mapped
+    if isinstance(value, (list, tuple)) and isinstance(data, list):
+        return [_input_keys(child, item) for child, item in zip(value, data, strict=True)]
+    if isinstance(value, dict) and isinstance(data, dict):
+        return {key: _input_keys(value.get(key), item) for key, item in data.items()}
+    return data
 
 
 @dataclass
@@ -19,7 +42,10 @@ class LocalModel(ObservedModel, Model):
 
     def invoke(self, messages: list[Message], **kwargs) -> ModelResponse:
         text = next((m.get_content_string() for m in reversed(messages) if m.role == "user"), "")
-        return ModelResponse(role="assistant", content=self.render(text).model_dump_json())
+        result = self.render(text)
+        data = result.model_dump(mode="json", by_alias=False, round_trip=True)
+        content = json.dumps(_input_keys(result, data), ensure_ascii=False, separators=(",", ":"))
+        return ModelResponse(role="assistant", content=content)
 
     async def ainvoke(self, **kwargs) -> ModelResponse:
         # 与云模型适配一致，每轮单独计时，不估算本地 Token 用量。

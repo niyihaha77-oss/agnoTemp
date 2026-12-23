@@ -7,6 +7,8 @@ from functools import cache
 from agno.run.agent import RunOutput
 from agno.run.base import RunStatus
 from agno.run.team import TeamRunOutput
+from jsonschema_rs import Draft202012Validator, ReferencingError
+from pydantic import BaseModel, StringConstraints
 
 from app.core.observability import request_context
 
@@ -46,14 +48,22 @@ def _object_json(payload) -> str:
     )
 
 
+@cache
+def _output_validator(schema) -> Draft202012Validator:
+    # 按公开 Schema 校验实际交付的字段，支持嵌套引用，不解析远端资源。
+    return Draft202012Validator(schema.model_json_schema(mode="serialization"), offline=True)
+
+
 def _validate(component, content, *, from_json=False):
     schema = component.output_schema
     result = schema.model_validate_json(content) if from_json else schema.model_validate(content)
     # 自定义序列化器的实际返回类型可能与声明的 JSON Schema 不同。
     try:
-        serialized = result.model_dump(mode="json", by_alias=True)
+        serialized = result.model_dump(mode="json", by_alias=True, warnings="error")
         encoded = _object_json(serialized)
-    except (TypeError, ValueError):
+        if not _output_validator(schema).is_valid(serialized):
+            raise ValueError
+    except (TypeError, ValueError, ReferencingError):
         raise RunError(component.id, "OUTPUT_VALIDATION_FAILED") from None
     return result, serialized, encoded
 
@@ -68,12 +78,23 @@ def validated_object(component, content, *, from_json=False):
 
 @cache
 def _needs_render(schema) -> bool:
-    # 会改写字段或文本的模型须等到完整对象通过校验，再交付最终文本。
-    if any(not field.is_required() for field in schema.model_fields.values()):
+    # 自定义校验器、序列化器可以改写文本，JSON Schema 未必反映这些转换。
+    if schema.__pydantic_decorators__ != BaseModel.__pydantic_decorators__:
         return True
+    for field in schema.model_fields.values():
+        if field.annotation is not str or not field.is_required():
+            return True
+        # 允许字段名和别名同时输入时，两种 Schema 可能相同，但输出只应使用公开名称。
+        if field.validation_alias is not None or field.serialization_alias is not None:
+            return True
+        if any(
+            isinstance(meta, StringConstraints) or hasattr(meta, "__get_pydantic_core_schema__")
+            for meta in field.metadata
+        ):
+            return True
     return any(
         schema.model_config.get(key)
-        for key in ("str_strip_whitespace", "str_to_lower", "str_to_upper")
+        for key in ("str_strip_whitespace", "str_to_lower", "str_to_upper", "coerce_numbers_to_str")
     ) or schema.model_json_schema(mode="validation") != schema.model_json_schema(
         mode="serialization"
     )

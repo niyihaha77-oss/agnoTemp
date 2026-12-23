@@ -2,6 +2,8 @@
 
 适用于团队成员、Harness 和代码助手。根目录约定跨模块协作，进入具体目录时同时阅读相应规范。
 
+开始任务、恢复会话或切换分支后，先从当前工作区重新读取本文件和相关子目录的 `AGENTS.md`。Harness 应按工作区与当前版本加载规范，不在长期提示词中复制项目目录、路由或样例。遇到旧会话引用的文件不存在时，按下表和当前源码核对，保留用户本轮的明确要求。
+
 | 工作范围 | 实现入口 | 必读规范 |
 | --- | --- | --- |
 | Agent、Team、Workflow、工具、技能、模型和环境 | `backend/app/registry.py`、`backend/app/application.py` | [backend/AGENTS.md](backend/AGENTS.md) |

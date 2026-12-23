@@ -22,7 +22,10 @@ async function openWorkbench() {
 
   render(<App />)
   await screen.findByText(/本地模型/)
-  for (const { name } of entries) expect(screen.getByText(name)).toBeTruthy()
+  if (entries.length) {
+    const selector = within(screen.getByRole('radiogroup', { name: '选择入口' }))
+    for (const { id, name } of entries) expect(selector.getByTitle(id).textContent).toBe(name)
+  }
   return { entries, user: userEvent.setup() }
 }
 
@@ -40,7 +43,7 @@ for (const id of previewCases.keys()) {
     const { user, entries } = await openWorkbench()
     const agent = entries.find((item) => item.id === id)
     if (!agent) throw new Error('未找到入口 ' + id)
-    await user.click(screen.getByText(agent.name))
+    await user.click(within(screen.getByRole('radiogroup', { name: '选择入口' })).getByTitle(id))
     const input = screen.getByLabelText(agent.inputLabel)
     expect(input).toHaveProperty('value', agent.example)
     if (!agent.example) fireEvent.change(input, { target: { value: sample.text } })

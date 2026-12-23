@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.__main__ import main
-from tests.integration.smoke import Sample, check
+from tests.integration.smoke import Sample, check, local_service
 
 
 def response(data, content_type="text/event-stream"):
@@ -58,6 +58,25 @@ def entry(key, *, kind="agent", path=None):
 
 
 class SmokeTest(unittest.TestCase):
+    def test_unicode_catalog_paths_are_encoded_once_for_http(self):
+        item = entry("probe", path="/api/摘要")
+        with patch("tests.integration.smoke.build_opener") as client:
+            send = client.return_value.open
+            send.side_effect = [
+                response({"status": "ok", "provider": "local", "auth_required": False}),
+                response([item]),
+                response({}),
+                response({}),
+            ]
+            request, entries = local_service(7777)
+            for key, suffix in (("json_path", ""), ("stream_path", "/agui")):
+                url = entries["probe"][key]
+                self.assertEqual(url, "/api/摘要" + suffix)
+                with request(url, {"text": "合成输入"}):
+                    self.assertEqual(
+                        send.call_args.args[0].selector, "/api/%E6%91%98%E8%A6%81" + suffix
+                    )
+
     def run_probe(self, *, extra_event=None, ids=("probe", "custom")):
         samples = {
             "probe": Sample("首个输入", {"value": "首个输入"}),

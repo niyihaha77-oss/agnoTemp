@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { resolveCatalog } from '../src/features/catalog'
 import { probe } from './probe'
 import { agents, discoverAgents } from '../src/features/agents'
-import viteConfig from '../vite.config'
+import { checkEntryProxies, proxyMatcher } from './liveService'
 import { casesFor, previewCases } from './previewCases'
 
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
@@ -94,16 +94,9 @@ it('每个定制组件都有独立的页面预期，第一条使用默认示例'
 })
 
 it('Vite 开发和预览代理覆盖所有 Agent 接口，按路径段匹配', () => {
-  const config = viteConfig({ command: 'serve', mode: 'development' })
+  checkEntryProxies(agents)
   for (const key of ['server', 'preview'] as const) {
-    const rules = Object.keys(config[key]?.proxy ?? {})
-    const matches = (url: string) => rules.filter((rule) =>
-      rule.startsWith('^') ? new RegExp(rule).test(url) : url.startsWith(rule))
-    for (const { id, endpoints } of agents) {
-      for (const path of Object.values(endpoints)) {
-        expect(matches(path), `${key} 未代理 ${id} 的 ${path}，请检查 vite.config.ts`).not.toHaveLength(0)
-      }
-    }
+    const matches = proxyMatcher(key)
     for (const path of ['/api/health', '/api/v1/catalog', '/agents', '/teams', '/workflows', '/docs', '/openapi.json?version=1']) {
       expect(matches(path), path).not.toHaveLength(0)
     }
@@ -123,6 +116,17 @@ const flow = {
   id: 'flow', name: '执行', description: '流程', kind: 'workflow', protocol: 'events',
   json_path: '/api/flow', stream_path: '/api/flow/events',
 }
+
+it('通用页面按服务端清单检查 JSON 和流式代理', () => {
+  const [entry] = resolveCatalog([{ ...group, json_path: '/api/摘要' }], [])
+  if (!entry) throw new Error('缺少通用入口')
+  checkEntryProxies([entry])
+  for (const mode of ['json', 'stream'] as const) {
+    // 使用页面保留前缀，避免与新业务自定义代理重名。
+    const endpoints = { ...entry.endpoints, [mode]: '/home/unregistered/摘要' }
+    expect(() => checkEntryProxies([{ ...entry, endpoints }])).toThrow(/未代理 group.*unregistered/)
+  }
+})
 
 it('仅显示后端发布的入口，无业务组件时回退到结构化 JSON', () => {
   const local = probe('group')
