@@ -49,8 +49,9 @@ python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
 python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation
-uv run --directory backend --locked pytest -q tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
-uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
+uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_http.py::test_agui_stream_has_deltas_and_typed_final_content tests/test_http.py::test_agui_checks_delivered_object tests/test_http.py::test_agui_preserves_omitted_defaults tests/test_http.py::test_agui_normalizes_the_delivered_text tests/test_http.py::test_non_json_numbers_do_not_log_success
+uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 npm --prefix frontend ci --no-audit --no-fund
 npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
