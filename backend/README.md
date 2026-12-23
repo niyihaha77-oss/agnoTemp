@@ -18,7 +18,7 @@ uv run --locked python -m app.main
 | [app/main.py](app/main.py) | 读取配置，设置日志，启动 Uvicorn |
 | [app/application.py](app/application.py) | 组装 FastAPI、鉴权中间件、静态页面和按需启用的 AgentOS |
 | [app/api/routes.py](app/api/routes.py) | 健康检查、入口清单、按请求类型生成 JSON 路由和错误响应 |
-| [app/api/middleware.py](app/api/middleware.py) | 服务鉴权、请求 ID、HTTP 访问日志与异常响应 |
+| [app/api/middleware.py](app/api/middleware.py) | 服务鉴权、请求标识、表单与 AG-UI 正文检查、HTTP 访问日志与异常响应 |
 | [app/api/control.py](app/api/control.py) | 单次运行登记、凭证检查与取消 |
 | [app/api/events.py](app/api/events.py) | 复用 Agno AG-UI 编码，提供 Workflow 步骤流 |
 | [app/registry.py](app/registry.py) | 注册业务包，检查重复 ID、重叠路径与流式输出契约 |
@@ -49,7 +49,7 @@ uv run --locked python -m app.main
 
 平台 JSON 与 Workflow 步骤流接收 `TextRequest`。`request.to_agent_input()` 默认返回去除首尾空白的 `text`。`biz_id` 单独传入 `user_id`，不能作为鉴权依据。添加字段后需[显式映射](../documents/Agent开发操作手册.md#扩展-json-请求字段)，并把请求子类传入入口的 `request`。自定义路径按[前端代理规则](../frontend/README.md#自定义接口代理)同步配置。
 
-平台 JSON 和步骤流的 `text`、原生表单的 `message`、AG-UI 每条用户正文都按去除首尾空白后的 1 至 6000 个 Unicode 码点校验。AG-UI 至少需要一条用户文本消息，同一条消息的多个文本块先按顺序拼接。JSON、步骤流和 AG-UI 传递去除首尾空白的正文，原生表单保留 Agno 收到的原文。非法输入在执行前返回 422 和 `X-Error-Code: INPUT_VALIDATION_FAILED`。
+平台 JSON 和步骤流的 `text`、原生表单的 `message`、AG-UI 每条用户正文都按去除首尾空白后的 1 至 6000 个 Unicode 码点校验。业务请求继承 `TextRequest` 后可用 `text: str = Field(description=...)` 补充说明，基类仍校验长度并在 OpenAPI 输入模型中声明限制。AG-UI 至少需要一条用户文本消息，同一条消息的多个文本块先按顺序拼接。JSON、步骤流和 AG-UI 传递去除首尾空白的正文，原生表单保留 Agno 收到的原文。非法输入在执行前返回 422 和 `X-Error-Code: INPUT_VALIDATION_FAILED`。
 
 普通调用与 AG-UI 每次请求使用独立组件实例。模型客户端等资源可能被 SDK 复用，不在客户端对象或工具闭包中保存用户数据。
 
@@ -83,7 +83,7 @@ uv run --locked python -m app.main
 
 注册时检查普通与流式实例的 ID、输出模型和路由是否冲突。公开入口的 Pydantic 序列化 Schema 和实际输出都须为 JSON 对象。递归对象可用，根节点为列表或标量时会被拒绝。执行器用 `jsonschema-rs` 离线校验最终交付的对象，按模型复用校验器。自定义序列化器也必须满足公开契约，包括必填字段、类型、取值范围和模型声明的额外字段限制。校验失败记录 `OUTPUT_VALIDATION_FAILED`，不记录响应原文。
 
-本地模型先使用输入字段名或字符串校验别名供 Agno 解析。所有 HTTP 入口按 `model_dump(mode="json", by_alias=True)` 返回公开字段，保留默认值和显式空值。前端契约、页面预期和评测数据使用序列化后的字段名。Python 内部组合调用仍可访问 Pydantic 模型属性。
+本地模型先使用输入字段名或字符串校验别名供 Agno 解析。所有 HTTP 入口按 `model_dump(mode="json", by_alias=True)` 返回公开字段，保留默认值和显式空值。前端契约、页面预期和评测数据使用序列化后的字段名。长编号请声明为字符串，调试台拒绝绝对值超过 `9007199254740991` 的数值。Python 内部组合调用仍可访问 Pydantic 模型属性。
 
 AG-UI 校验实际文本分片拼出的对象和上游完成事件。两者不一致、缺少文本、根节点为数组或数值无法表示为标准 JSON 时，流以错误结束。仅含必填字符串且无需格式转换的输出可直传分片。涉及数值、嵌套对象、默认字段、别名、字符串规范化、自定义校验器或序列化器的模型，以及输入输出 Schema 不同的模型，在校验通过后一次发送完整对象。直传内容与最终对象不一致时，流以错误结束。客户端应在收到完成事件后使用结果。
 
@@ -96,9 +96,9 @@ AG-UI 校验实际文本分片拼出的对象和上游完成事件。两者不�
 
 Agent 和 Team 设置 `stream_events=false` 时只保留原生内容或错误事件。平台 AG-UI 复用 Agno 的事件转换。平台 AG-UI 和步骤流均由 FastAPI 分帧，空闲约 15 秒发送一条 `: ping` 注释。Nginx 关闭缓冲、压缩和上游重试，读取空闲时限为 120 秒。心跳不延长执行总时限。所有流的 HTTP 200 仅表示已建立连接。
 
-AG-UI 的 `RUN_STARTED`、`RUN_FINISHED` 必须回传请求的 `runId`、`threadId`。每条消息以 `TEXT_MESSAGE_START` 开始，分片和 `TEXT_MESSAGE_END` 必须携带相同的 `messageId`。未启用取消时仍须核对标识。
+AG-UI 请求的 `runId`、`threadId` 均须包含非空白字符，缺失或空白在执行前返回 422。`RUN_STARTED`、`RUN_FINISHED` 必须回传请求的 `runId`、`threadId`。每条消息以 `TEXT_MESSAGE_START` 开始，分片和 `TEXT_MESSAGE_END` 必须携带相同的 `messageId`。未启用取消时仍须核对标识。
 
-步骤流的 `STEP_STARTED` 与 `STEP_FINISHED` 携带相同的 `stepId` 和 `stepName`。每次运行按开始顺序分配 `s1`、`s2` 等标识，同名并行步骤和循环中的每次执行都有独立编号。每次运行重新编号，日志联查还需 `run_id`。名称使用不含业务数据的静态标签。首尾运行 ID 必须一致。所有步骤结束后用唯一的 `TEXT_MESSAGE_CONTENT` 发送结果，再发送 `RUN_FINISHED`。步骤缺失、重复或不匹配时流不能成功。原生接口保留 Agno 标识。
+步骤流的 `STEP_STARTED` 与 `STEP_FINISHED` 携带相同的 `stepId` 和 `stepName`。每次运行按开始顺序分配 `s1`、`s2` 等标识，同名并行步骤和循环中的每次执行都有独立编号。每次运行重新编号，日志联查还需 `run_id`。名称使用不含业务数据的静态标签。首尾运行 ID 必须一致。所有步骤结束后用唯一的 `TEXT_MESSAGE_CONTENT` 发送结果，再发送 `RUN_FINISHED`。服务端对照 Agno 最终结果中实际执行的叶子步骤，按原始步骤 ID 核对完成次数。跳过的分支不计入，并行无需按开始顺序结束。步骤缺失、重复或不匹配时流不能成功。原生接口保留 Agno 标识。
 
 平台按请求复制工作流。锁定的 Agno 2.5.5 在复制步骤时可能丢失人工介入和错误策略。注册表检查声明的步骤及嵌套分支，出现 `requires_confirmation`、`requires_user_input`、相应的 `@pause` 或非默认 `on_error` 时以 `ENTRY_WORKFLOW_UNSUPPORTED` 阻止启动。涉及审批的操作需先落实独立的授权与恢复流程。若 Agno 仅在最终结果中标明某步失败，平台按内部标识关联已开始的步骤，在日志和追踪中记录失败，向客户端发送 `RUN_ERROR`，不补造 `STEP_FINISHED`。
 

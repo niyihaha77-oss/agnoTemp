@@ -72,9 +72,24 @@ export function runFailure(value: unknown, fallback?: string) {
 export type Fields = Record<string, unknown>
 export const MAX_INPUT = 6000
 
+// 附加参数、HTTP 结果和拼接后的流式结果共用同一数值边界。
+export function parsePayload(source: string): unknown {
+  try {
+    return JSON.parse(source, (_key, value: unknown) => {
+      if (typeof value === 'number' && Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+        throw new RunError('JSON 数值超出安全范围，长编号请使用字符串', 'OUTPUT_INVALID')
+      }
+      return value
+    })
+  } catch (error) {
+    if (error instanceof RunError) throw error
+    throw new RunError('接口未返回有效 JSON，请检查服务和代理配置', 'OUTPUT_INVALID')
+  }
+}
+
 export function parseFields(source: string): Fields {
   if (!source.trim()) return {}
-  const value: unknown = JSON.parse(source)
+  const value = parsePayload(source)
   if (!value || Array.isArray(value) || typeof value !== 'object'
     || ['text', '__proto__', 'prototype', 'constructor'].some((key) => Object.hasOwn(value, key))) {
     throw new Error('附加参数需为 JSON 对象，正文请使用输入框')

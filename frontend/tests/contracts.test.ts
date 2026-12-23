@@ -30,6 +30,14 @@ describe('前后端约定', () => {
   })
 })
 
+it('附加参数保留字符串编号和安全数值，拒绝会被舍入或变成 null 的数字', () => {
+  expect(parseFields('{"values":["9007199254740993",9007199254740991,-9007199254740991,1.25]}'))
+    .toEqual({ values: ['9007199254740993', Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, 1.25] })
+  for (const raw of ['9007199254740993', '-9007199254740993', '1e400']) {
+    expect(() => parseFields('{"rows":[{"id":' + raw + '}]}')).toThrow(/字符串/)
+  }
+})
+
 it('Workflow 两种调用都发送校验字段，AG-UI 只发送正文', () => {
   const fields = parseFields('{"choice": "first"}')
   for (const mode of ['stream', 'json'] as const) {
@@ -66,6 +74,35 @@ describe('入口能力与等待时限', () => {
     text: 'private-input', token: '', onRequest: () => {}, onEvent: () => {},
     capabilities: { canCancel: false, keepalive: true, stepIds: false },
   } as const
+
+  it.each(['stream', 'json'] as const)('%s 不显示已损失精度的编号，原样保留字符串编号', async (mode) => {
+    const run = (value: string) => {
+      const payload = '{"rows":[{"id":' + value + '}]}'
+      const frames = [
+        { type: 'RUN_STARTED', runId: 'one' },
+        { type: 'TEXT_MESSAGE_CONTENT', delta: payload },
+        { type: 'RUN_FINISHED', runId: 'one' },
+      ]
+      vi.stubGlobal('fetch', async () => mode === 'json'
+        ? new Response(payload, { headers: { 'Content-Type': 'application/json' } })
+        : new Response(frames.map((e) => 'data: ' + JSON.stringify(e) + '\n\n').join(''),
+          { headers: { 'Content-Type': 'text/event-stream' } }))
+      return runAgent({ ...options, mode, signal: new AbortController().signal })
+    }
+    await expect(run('9007199254740993')).rejects.toMatchObject({ code: 'OUTPUT_INVALID' })
+    await expect(run('"9007199254740993"')).resolves.toEqual({ rows: [{ id: '9007199254740993' }] })
+  })
+
+  it('没有取消能力时也保留服务端的运行 ID，拒绝将令牌或随意的响应头放入诊断', async () => {
+    const id = 'a'.repeat(32)
+    for (const value of [id, 'b'.repeat(32), 'private-text']) {
+      const onRequest = vi.fn()
+      vi.stubGlobal('fetch', async () => Response.json({}, { headers: { 'X-Run-ID': value, 'X-Gateway-ID': value } }))
+      await runAgent({ ...options, mode: 'json', token: 'b'.repeat(32), onRequest, signal: new AbortController().signal })
+      const visible = value === id ? id : undefined
+      expect(onRequest).toHaveBeenLastCalledWith(expect.any(String), 200, visible, visible)
+    }
+  })
 
   it.each(['missing-thread', 'other-thread', 'other-run', 'unframed', 'missing-end-thread'])(
     '没有取消能力时也拒绝错误的 AG-UI 响应 %s', async (problem) => {

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger("agent_service")
 CORRELATION_ID = re.compile(r"[a-zA-Z0-9._-]{1,64}")
 _LOG_FIELDS = frozenset(
-    "environment provider port entry_count entry_id entry_kind protocol run_id method route status "
+    "environment provider port entry_count entry_id entry_kind protocol run_id gateway_id method route status "
     "outcome duration_ms input_tokens output_tokens budget_ms error_code error_type source "
     "component_id model_id model_calls ttft_ms tool_name tool_calls tool_errors "
     "step_id step_name workflow_steps step_errors trace_enabled trace_sample_rate".split()
@@ -131,6 +131,10 @@ def public_fields(fields: dict) -> dict:
     data = {}
     for key, value in fields.items():
         if key not in _LOG_FIELDS:
+            continue
+        if key == "gateway_id" and not (
+            isinstance(value, str) and re.fullmatch(r"[a-f0-9]{32}", value)
+        ):
             continue
         if key == "step_id" and not (
             isinstance(value, str) and re.fullmatch(r"s[1-9][0-9]{0,8}", value)

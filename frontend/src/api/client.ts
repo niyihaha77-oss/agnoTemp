@@ -1,4 +1,4 @@
-import { healthSchema, readCapabilities, requestBody, RunError, runFailure } from './protocol'
+import { healthSchema, parsePayload, readCapabilities, requestBody, RunError, runFailure } from './protocol'
 import type { Endpoints, Fields, Health, Mode, Protocol, RunCapabilities, StreamEvent } from './protocol'
 import { readEventStream } from './stream'
 
@@ -14,10 +14,16 @@ export class Unauthorized extends Error {
   }
 }
 
-// 对齐服务端的关联 ID 约束。代理返回的其他内容不能进入诊断或复制命令。
-function responseId(response: Response, token: string, key?: string) {
-  const value = response.headers.get('x-correlation-id')
-  return value && value !== token && value !== key && /^[a-zA-Z0-9._-]{1,64}$/.test(value) ? value : undefined
+// 只允许各类标识的公开格式进入诊断或复制命令。
+const idFormats = {
+  'X-Correlation-ID': /^[a-zA-Z0-9._-]{1,64}$/,
+  'X-Run-ID': /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i,
+  'X-Gateway-ID': /^[a-f0-9]{32}$/,
+}
+
+function responseId(response: Response, name: keyof typeof idFormats, token: string, key?: string) {
+  const value = response.headers.get(name)
+  return value && value !== token && value !== key && idFormats[name].test(value) ? value : undefined
 }
 
 export async function getCatalog(signal: AbortSignal, token: string) {
@@ -25,7 +31,7 @@ export async function getCatalog(signal: AbortSignal, token: string) {
     signal, cache: 'no-store', redirect: 'error',
     headers: token ? { Authorization: 'Bearer ' + token } : {},
   })
-  if (response.status === 401) throw new Unauthorized(responseId(response, token))
+  if (response.status === 401) throw new Unauthorized(responseId(response, 'X-Correlation-ID', token))
   if (!response.ok) throw new Error('获取入口清单失败')
   const items: unknown = await response.json()
   return { items, capabilities: readCapabilities(response.headers) }
@@ -41,7 +47,7 @@ interface RunOptions {
   capabilities: RunCapabilities
   control?: RunControl
   signal: AbortSignal
-  onRequest: (id: string, httpStatus?: number, runId?: string) => void
+  onRequest: (id: string, httpStatus?: number, runId?: string, gatewayId?: string) => void
   onEvent: (event: StreamEvent) => void
   onHeartbeat?: () => void
 }
@@ -107,7 +113,11 @@ export async function runAgent(options: RunOptions): Promise<unknown> {
 async function sendRun(options: RunOptions, signal: AbortSignal, activity: () => void): Promise<unknown> {
   const { endpoints, mode, text, token, onRequest, onEvent, control } = options
   const id = requestId()
-  onRequest(id, undefined, control?.runId)
+  const agui = mode === 'stream' && options.protocol === 'agui'
+    ? { protocol: 'agui' as const, runId: control?.runId ?? requestId(), threadId: requestId() }
+    : undefined
+  const runId = control?.runId ?? agui?.runId
+  onRequest(id, undefined, runId)
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Accept: mode === 'stream' ? 'text/event-stream' : 'application/json',
@@ -118,20 +128,19 @@ async function sendRun(options: RunOptions, signal: AbortSignal, activity: () =>
     headers['X-Run-ID'] = control.runId
     headers['X-Run-Key'] = control.key
   }
-  const runId = control?.runId ?? id
-  const agui = mode === 'stream' && options.protocol === 'agui'
-    ? { protocol: 'agui' as const, runId, threadId: control ? requestId() : 'thread-' + runId }
-    : undefined
   const response = await fetch(endpoints[mode], {
     method: 'POST', headers, signal, redirect: 'error',
-    body: JSON.stringify(requestBody(mode, text, runId, options.protocol, options.fields, agui?.threadId)),
+    body: JSON.stringify(requestBody(mode, text, runId ?? id, options.protocol, options.fields, agui?.threadId)),
   })
-  const correlationId = responseId(response, token, control?.key) ?? id
-  onRequest(correlationId, response.status, control?.runId)
+  const receivedId = responseId(response, 'X-Correlation-ID', token, control?.key)
+  const correlationId = receivedId ?? id
+  const gatewayId = receivedId ? undefined : responseId(response, 'X-Gateway-ID', token, control?.key)
+  const responseRun = response.headers.get('X-Run-ID')
+  const publicRunId = runId ?? responseId(response, 'X-Run-ID', token, control?.key)
+  onRequest(correlationId, response.status, publicRunId, gatewayId)
   if (response.status === 401) throw new Unauthorized(correlationId)
   if (response.status === 422) throw runFailure('INPUT_VALIDATION_FAILED')
   const code = response.headers.get('X-Error-Code')
-  const responseRun = response.headers.get('X-Run-ID')
   if ((control || (agui && responseRun !== null)) && (response.ok || code === 'RUN_CANCELLED')
     && responseRun !== runId) {
     await response.body?.cancel().catch(() => undefined)
@@ -140,7 +149,7 @@ async function sendRun(options: RunOptions, signal: AbortSignal, activity: () =>
   if (response.status === 504 && code !== 'RUN_TIMEOUT') throw runFailure('TRANSPORT_TIMEOUT')
   if (!response.ok) throw runFailure(code, '请求失败，HTTP ' + response.status + '。请用请求 ID 查看服务端日志')
   const mime = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
-  if (mode === 'json' && mime === 'application/json') return response.json()
+  if (mode === 'json' && mime === 'application/json') return parsePayload(await response.text())
   if (mode === 'json' || !response.body || mime !== 'text/event-stream') {
     await response.body?.cancel().catch(() => undefined)
     throw new RunError(mode === 'json' ? '未收到 JSON 响应，请检查服务地址' : '未收到事件流，请检查服务地址',

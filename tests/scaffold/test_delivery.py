@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from http.client import HTTPConnection
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
@@ -122,8 +123,10 @@ class DeliveryTest(HandbookFiles):
     def test_current_project(self):
         # 只复制交付源码，使用当前工作区已安装的前端依赖及真实验收清单。
         root = copy_template(self.enterContext(tempfile.TemporaryDirectory()))
+        wait = os.environ.get("AGENT_TEST_RUN_TIMEOUT", "").strip()
+        options = ["--run-timeout", wait] if wait else []
         with self.backend(root) as (port, _):
-            self.verify(ROOT, port, "platform")
+            self.verify(ROOT, port, "platform", *options)
 
     def check_trace(self, root: Path, port: int, log: Path):
         request, entries, _ = local_service(port)
@@ -176,6 +179,30 @@ class DeliveryTest(HandbookFiles):
         )
         print("通过 · 响应头、运行日志和本机追踪一致", flush=True)
 
+    def check_gateway(self, port: int):
+        supplied = uuid4().hex
+        headers = {"X-Gateway-ID": supplied}
+        with closing(HTTPConnection("127.0.0.1", port, timeout=10)) as client:
+            client.request("GET", "/api/v1/catalog", headers=headers)
+            with client.getresponse() as reply:
+                self.assertEqual(reply.status, 200)
+                gateway = reply.headers["X-Gateway-ID"]
+                correlation = reply.headers["X-Correlation-ID"]
+                self.assertRegex(gateway, r"^[a-f0-9]{32}$")
+                self.assertNotEqual(gateway, supplied)
+                self.assertTrue(correlation)
+                reply.read()
+            # 超过 Nginx 的 1 MiB 限制，在发送正文前被拒绝，后端没有响应头。
+            headers.update({"Content-Length": str(1024**2 + 1), "Expect": "100-continue"})
+            client.request("POST", "/api/v1/catalog", headers=headers)
+            with client.getresponse() as reply:
+                self.assertEqual(reply.status, 413)
+                rejected = reply.headers["X-Gateway-ID"]
+                self.assertRegex(rejected, r"^[a-f0-9]{32}$")
+                self.assertNotIn(rejected, (supplied, gateway))
+                self.assertNotIn("X-Correlation-ID", reply.headers)
+        return gateway, correlation, rejected
+
     def check_deployment(self, root: Path):
         port = free_port()
         env = local_env(AGENT_HTTP_PORT=str(port))
@@ -196,6 +223,7 @@ class DeliveryTest(HandbookFiles):
         try:
             compose("up", "--build", "--wait", "--wait-timeout", "100", timeout=900)
             request, _, _ = local_service(port)
+            gateway, correlation, rejected = self.check_gateway(port)
             with request("/home/index.html") as page:
                 self.assertEqual(page.headers["Cache-Control"], "no-cache")
                 assets = workbench_assets(page.read().decode("utf-8"))
@@ -213,6 +241,17 @@ class DeliveryTest(HandbookFiles):
                 self.assertEqual(error.headers["Cache-Control"], "no-cache")
             self.verify(root, port, "platform", "--check-page")
             compose("stop")
+            output = compose("logs", "--no-color", "--no-log-prefix", "agent", capture=True)
+            rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+            linked = {
+                row["event"]
+                for row in rows
+                if row.get("gateway_id") == gateway and row.get("correlation_id") == correlation
+            }
+            self.assertEqual(linked, {"proxy.response", "http.request.completed"})
+            [denied] = [row for row in rows if row.get("gateway_id") == rejected]
+            self.assertEqual((denied["event"], denied["status"]), ("proxy.response", 413))
+            print("通过 · 网关与后端的访问日志可关联，413 仅有网关记录", flush=True)
             status = json.loads(compose("ps", "-a", "--format", "json", "agent", capture=True))
             if isinstance(status, list):
                 [status] = status

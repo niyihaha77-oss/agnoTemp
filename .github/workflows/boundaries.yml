@@ -61,7 +61,13 @@ jobs:
         run: (cd frontend && pnpm install --frozen-lockfile)
       - name: Verify workbench registration, request diagnostics and stream privacy
         run: (cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts tests/contracts.test.ts)
+      - name: Test backend entries when present
+        run: if [ -d backend/tests/entries ]; then uv run --directory backend --locked pytest -q tests/entries; fi
+      - name: Test workbench entries when present
+        run: if [ -d frontend/tests/entries ]; then (cd frontend && pnpm test tests/entries/); fi
       - name: Exercise all current entries and workbench previews against a local service
+        env:
+          AGENT_TEST_RUN_TIMEOUT: ${{ vars.AGENT_TEST_RUN_TIMEOUT }}
         run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
       - name: Test and build the handbook examples
         run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

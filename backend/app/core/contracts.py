@@ -2,15 +2,17 @@
 
 import json
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, field_validator
 
 from .config import APP_DIR, StartupError
 
 _RULES = json.loads((APP_DIR / "resources/agent_id.json").read_text(encoding="utf-8"))
 
 EntryKind = Literal["agent", "team", "workflow"]
+UserText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
+user_text = TypeAdapter(UserText)
 
 
 class CatalogItem(BaseModel):
@@ -26,8 +28,14 @@ class CatalogItem(BaseModel):
 class TextRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    text: str = Field(min_length=1, max_length=6000)
+    text: str
     biz_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9._-]{1,64}$")
+
+    # 业务子类为 text 重新声明 Field(description=...) 时仍继承校验与 OpenAPI 输入约束。
+    @field_validator("text", mode="before", json_schema_input_type=UserText)
+    @classmethod
+    def validate_text(cls, value: object) -> str:
+        return user_text.validate_python(value)
 
     def to_agent_input(self) -> str:
         """仅将业务选定的字段映射为用户消息，运行参数由执行器管理。"""

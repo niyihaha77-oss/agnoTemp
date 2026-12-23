@@ -7,13 +7,15 @@ from hmac import compare_digest
 from time import perf_counter
 from uuid import uuid4
 
+from pydantic import ValidationError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
-from starlette.requests import ClientDisconnect, Request
+from starlette.requests import ClientDisconnect, HTTPConnection, Request
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import Settings
+from app.core.contracts import user_text
 from app.core.observability import (
     CORRELATION_ID,
     RequestContext,
@@ -23,6 +25,21 @@ from app.core.observability import (
 )
 
 from .control import begin_run
+
+
+def checked_text(content: object) -> str:
+    """表单和 AG-UI 不经过 JSON 请求模型，复用同一正文约束。"""
+    try:
+        return user_text.validate_python(content)
+    except ValidationError:
+        raise HTTPException(422, "请检查正文是否为空或超过允许长度") from None
+
+
+async def validate_native_message(request: HTTPConnection) -> None:
+    # FastAPI 已解析并缓存原生表单，只检查正文，保留 Agno 收到的原文。
+    context = request_context.get()
+    if isinstance(request, Request) and context and context.protocol == "native" and context.run:
+        checked_text((await request.form()).get("message"))
 
 
 class RequestMiddleware:
@@ -49,18 +66,23 @@ class RequestMiddleware:
             return
         headers = Headers(scope=scope)
         path = scope["path"]
-        received = headers.get("x-correlation-id", "")
         # 在鉴权和建立日志、追踪上下文之前替换误用的令牌，拒绝响应也遵循相同规则。
         scheme, _, credential = headers.get("authorization", "").strip().partition(" ")
         bearer = credential.strip() if scheme.lower() == "bearer" else ""
-        request_id = received
-        if (
-            not CORRELATION_ID.fullmatch(received)
-            or received in headers.getlist("x-run-key")
-            or (self.key and compare_digest(received, self.key.get_secret_value()))
-            or bearer == received
-        ):
-            request_id = uuid4().hex
+
+        def public_id(name: str) -> str:
+            value = headers.get(name, "")
+            if (
+                not CORRELATION_ID.fullmatch(value)
+                or value in headers.getlist("x-run-key")
+                or (self.key and compare_digest(value, self.key.get_secret_value()))
+                or value == bearer
+            ):
+                return ""
+            return value
+
+        request_id = public_id("x-correlation-id") or uuid4().hex
+        gateway_id = public_id("x-gateway-id")
         context = RequestContext(
             request_id,
             self.environment,
@@ -140,12 +162,17 @@ class RequestMiddleware:
             if context.run:
                 scope["app"].state.active_runs.pop(context.run.run_id, None)
             try:
-                self._log_request(scope, status, started, failure)
+                self._log_request(scope, status, started, failure, gateway_id)
             finally:
                 request_context.reset(token)
 
     def _log_request(
-        self, scope: Scope, status: int | None, started: float, failure: BaseException | None
+        self,
+        scope: Scope,
+        status: int | None,
+        started: float,
+        failure: BaseException | None,
+        gateway_id: str,
     ) -> None:
         event, level = "http.request.completed", logging.INFO
         reason = {}
@@ -174,6 +201,7 @@ class RequestMiddleware:
             level=level,
             method=scope.get("method", "WS"),
             route=getattr(scope.get("route"), "path", "unmatched"),
+            gateway_id=gateway_id,
             status=status,
             duration_ms=round((perf_counter() - started) * 1000, 1),
             **reason,

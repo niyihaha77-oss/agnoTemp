@@ -48,7 +48,7 @@ function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 
   async function copyDiagnostics() {
     // 仅复制白名单标识、结果和计时，不序列化整个状态、事件或步骤名。
     const data = {
-      correlationId: run.id, runId: run.runId, profile, protocol, httpStatus: run.httpStatus,
+      correlationId: run.id, runId: run.runId, gatewayId: run.gatewayId, profile, protocol, httpStatus: run.httpStatus,
       status: run.status, code: run.code, connection: run.connection, stopped: run.stopped,
       durationMs: run.duration, headersMs: run.headersMs,
       firstEventMs: run.firstEventMs, firstContentMs: run.firstContentMs,
@@ -93,12 +93,13 @@ function RunFooter({ run, protocol, profile }: Pick<Props, 'run' | 'protocol' | 
             {protocol !== 'json' && <div><dt>心跳次数</dt><dd>{run.heartbeats}</dd></div>}
           </dl>
           <p>请求 ID <code>{run.id}</code></p>
+          {run.gatewayId && <p>网关 ID <code>{run.gatewayId}</code>，用它查询网关日志中的 <code>gateway_id</code>。</p>}
           {run.runId && <p>运行 ID <code>{run.runId}</code></p>}
           {run.code && <p>错误码 <code>{run.code}</code></p>}
           <Button size="small" icon={<CopyOutlined aria-hidden="true" />}
             onClick={() => void copyDiagnostics()}>复制诊断</Button>
           {!run.httpStatus && <p>浏览器未收到响应头。用请求 ID 检查请求是否到达服务端。</p>}
-          {rejected && <p>按 <code>correlation_id</code> 查找 <code>
+          {rejected && !run.gatewayId && <p>按 <code>correlation_id</code> 查找 <code>
             {run.httpStatus === 403 ? 'auth.denied' : 'http.request.rejected'}
           </code>，核对请求是否被拒绝。</p>}
           {!!run.httpStatus && !rejected && <>

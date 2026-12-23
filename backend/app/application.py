@@ -10,9 +10,9 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import api_router, run_error_response
-from .api.control import cancel_endpoint, validate_native_message
+from .api.control import cancel_endpoint
 from .api.events import PlatformAGUI
-from .api.middleware import RequestMiddleware
+from .api.middleware import RequestMiddleware, validate_native_message
 from .core.config import APP_DIR, Settings
 from .core.observability import configure_agno_logging, log_event
 from .core.tracing import trace_store

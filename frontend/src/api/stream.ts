@@ -1,4 +1,4 @@
-import { eventType, RunError, runFailure, type StreamEvent } from './protocol'
+import { eventType, parsePayload, RunError, runFailure, type StreamEvent } from './protocol'
 
 type StreamOptions = (
   | { protocol: 'agui'; runId: string; threadId: string }
@@ -173,7 +173,7 @@ export async function readEventStream(
     if (partial) line(partial)
     line('')
     if (!finished) throw runFailure('STREAM_INTERRUPTED')
-    return parseJson(output)
+    return parsePayload(output)
   } finally {
     if (!eof) await reader.cancel().catch(() => undefined)
     reader.releaseLock()

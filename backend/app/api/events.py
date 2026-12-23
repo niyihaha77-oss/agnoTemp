@@ -15,7 +15,8 @@ from app.core.contracts import TextRequest
 from app.harness.execution import RunError
 from app.workflows import ValidatedWorkflow
 
-from .control import begin_run, checked_text
+from .control import begin_run
+from .middleware import checked_text
 
 
 def _validate_messages(run_input: RunAgentInput) -> None:
@@ -37,12 +38,13 @@ class PlatformAGUI(AGUI):
 
         # 在发送响应头前校验请求并登记运行。FastAPI 负责 SSE 分帧、空闲心跳和断开清理。
         async def prepare(run_input: RunAgentInput, request: Request):
+            if not run_input.run_id.strip() or not run_input.thread_id.strip():
+                raise HTTPException(422, "runId 和 threadId 不能为空")
             # 2.5.5 会将 forwardedProps.user_id 作为运行身份，平台不接受客户端指定。
             if run_input.forwarded_props:
                 raise HTTPException(422, "此入口不接受 forwardedProps 扩展参数")
             _validate_messages(run_input)
             run = begin_run(request, self.agent or self.team, run_input.run_id)
-            run_input.run_id = run.run_id
             source = (
                 run_agent(self.agent, run_input) if self.agent else run_team(self.team, run_input)
             )

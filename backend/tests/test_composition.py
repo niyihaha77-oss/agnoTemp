@@ -227,6 +227,47 @@ async def test_rejects_invalid_text_before_running(
     assert "private-input" not in caplog.text
 
 
+async def test_described_text_keeps_public_limits(settings, monkeypatch, service_logs):
+    class Described(ProbeRequest):
+        text: str = Field(description="用户输入正文")
+
+    entries = [
+        replace(entry, request=Described) for entry in (probe_spec(), GROUP, workflow(finish))
+    ]
+    async with connect(settings, monkeypatch, *entries) as client:
+        for path in ("/api/probe", "/api/group", "/api/pipe", "/api/pipe/events"):
+            for text in (" \u3000", "𠮷" * 6001):
+                reply = await client.post(path, json={"text": text})
+                assert reply.status_code == 422
+                assert reply.headers["X-Error-Code"] == "INPUT_VALIDATION_FAILED"
+        assert not service_logs("run.started")
+        text = "𠮷" * 6000
+        reply = await client.post("/api/probe", json={"text": f" {text} "})
+        assert reply.json() == {"value": text}
+        schema = Described.model_json_schema()["properties"]["text"]
+        assert (schema["description"], schema["minLength"], schema["maxLength"]) == (
+            "用户输入正文",
+            1,
+            6000,
+        )
+
+
+@pytest.mark.parametrize("entry,key", [(probe_spec(), "probe"), (GROUP, "group")])
+async def test_agui_rejects_blank_ids_before_execution(
+    settings, monkeypatch, service_logs, entry, key
+):
+    async with connect(settings, monkeypatch, entry) as client:
+        for field in ("runId", "threadId"):
+            for value in ("", " \t\u3000"):
+                reply = await client.post(f"/api/{key}/agui", json={**agui("ok"), field: value})
+                assert reply.status_code == 422
+                assert reply.headers["X-Error-Code"] == "INPUT_VALIDATION_FAILED"
+        assert not service_logs("run.started")
+        frames = events(await client.post(f"/api/{key}/agui", json=agui("ok")))
+        for frame in (frames[0], frames[-1]):
+            assert (frame["runId"], frame["threadId"]) == ("run", "thread")
+
+
 async def test_agui_requires_user_text_and_validates_joined_parts(
     settings, monkeypatch, service_logs
 ):
@@ -431,6 +472,41 @@ async def test_workflow_filters_unsafe_step_metadata(settings, monkeypatch, serv
         assert frames[1]["stepName"] == frames[2]["stepName"] == "未显示步骤名"
         assert frames[1]["stepId"] == frames[2]["stepId"] == "s1"
         assert "private" not in response.text + str(service_logs("workflow.step.finished"))
+
+
+async def test_workflow_counts_only_executed_branch_steps(settings, monkeypatch):
+    entry = workflow(
+        Condition(evaluator=False, steps=[Step(name="skipped", executor=finish)]),
+        Condition(evaluator=True, steps=[Step(name="chosen", executor=finish)]),
+        Step(name="end", executor=finish),
+    )
+    async with connect(settings, monkeypatch, entry) as client:
+        frames = events(await client.post("/api/pipe/events", json={"text": "合成"}))
+    assert frames[-1]["type"] == "RUN_FINISHED"
+    assert [e["stepName"] for e in frames if e["type"] == "STEP_FINISHED"] == ["chosen", "end"]
+
+
+@pytest.mark.parametrize("delivered", [0, 1])
+async def test_workflow_detects_missing_whole_step_pair(
+    settings, monkeypatch, service_logs, delivered
+):
+    async def stream(*args, **kwargs):
+        results = []
+        for index, name in enumerate(("one", "two")):
+            step = dict(step_id=name, step_name=name)
+            results.append(StepOutput(**step, content=ProbeResult(value="private")))
+            if index < delivered:
+                yield StepStartedEvent(**step, step_index=index)
+                yield StepCompletedEvent(**step, step_index=index, step_response=results[-1])
+        yield WorkflowCompletedEvent(content=ProbeResult(value="private"), step_results=results)
+
+    monkeypatch.setattr(Workflow, "arun", stream)
+    async with connect(settings, monkeypatch, workflow(finish)) as client:
+        reply = await client.post("/api/pipe/events", json={"text": "合成"})
+    assert events(reply)[-1]["type"] == "RUN_ERROR"
+    assert "private" not in reply.text
+    [record] = service_logs("run.finished")
+    assert (record["outcome"], record["error_code"]) == ("error", "STREAM_INCOMPLETE")
 
 
 async def test_explicit_step_error_keeps_instance_id(settings, monkeypatch, service_logs, caplog):

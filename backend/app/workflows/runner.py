@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import dataclass
 from itertools import count
 from time import perf_counter
@@ -5,12 +6,13 @@ from time import perf_counter
 from agno.run.workflow import WorkflowErrorEvent, WorkflowRunEvent
 from agno.workflow import OnError, Step, Workflow
 from agno.workflow.decorators import get_pause_metadata
+from agno.workflow.types import StepType
 from pydantic import BaseModel
 
 from app.core.config import StartupError
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
-from app.harness.execution import RunError, RunStats, observe_run
+from app.harness.execution import RunError, observe_run
 from app.harness.outputs import public_output, require_completed, validated_object
 
 
@@ -29,13 +31,13 @@ def _failed_step_ids(steps) -> set[str | None]:
     return failed
 
 
-def _record_steps(run: RunStats, steps) -> None:
-    # 非流式只有最终步骤树，组合节点不重复计入。纯函数可能没有计时指标。
+def _executed_steps(steps):
+    # 只遍历执行结果中的叶子步骤。空的条件分支和编排节点没有独立的步骤事件。
     for step in steps or ():
         if step.steps:
-            _record_steps(run, step.steps)
-        else:
-            run.step(step.step_name, step.success, step.metrics.duration if step.metrics else None)
+            yield from _executed_steps(step.steps)
+        elif step.step_type in (None, StepType.STEP, StepType.FUNCTION):
+            yield step
 
 
 @dataclass(init=False)
@@ -95,7 +97,9 @@ class ValidatedWorkflow(Workflow):
         try:
             with observe_run(self, kwargs) as run:
                 result = await run.result(super().arun, *args, **kwargs)
-                _record_steps(run, result.step_results)
+                for step in _executed_steps(result.step_results):
+                    duration = step.metrics.duration if step.metrics else None
+                    run.step(step.step_name, step.success, duration)
                 require_completed(self.id, result.status)
                 return self._checked(result)
         except RunError:
@@ -107,6 +111,7 @@ class ValidatedWorkflow(Workflow):
         run_id = kwargs.get("run_id")
         completed = None
         started = {}
+        finished = Counter()
         sequence = count(1)
         try:
             with observe_run(self, kwargs) as run:
@@ -139,6 +144,7 @@ class ValidatedWorkflow(Workflow):
                             run.step(event.step_name, not failed, perf_counter() - start, step_id)
                             if failed:
                                 raise RunError(self.id, "WORKFLOW_STEP_FAILED")
+                            finished[event.step_id] += 1
                             if public_steps:
                                 progress.step_id = step_id
                             progress.content = None
@@ -155,6 +161,12 @@ class ValidatedWorkflow(Workflow):
                                         run.step(name, False, perf_counter() - start, step_id)
                                 raise RunError(self.id, "WORKFLOW_STEP_FAILED")
                             completed = self._checked(event)
+                            # 循环可重用 ID，并行可乱序。只对照实际结果，不推测声明树中的执行路径。
+                            executed = Counter(
+                                s.step_id for s in _executed_steps(event.step_results)
+                            )
+                            if executed != finished:
+                                raise RunError(self.id, "STREAM_INCOMPLETE")
                         case WorkflowRunEvent.workflow_cancelled:
                             raise RunError(self.id, "RUN_CANCELLED")
                         case (

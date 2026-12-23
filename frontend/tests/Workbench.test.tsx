@@ -282,8 +282,9 @@ describe('Agent 调试台', () => {
   })
 
   it('网关 504 未给出执行终态时保留未知结果，不重发请求', async () => {
+    const gatewayId = 'c'.repeat(32)
     request.mockResolvedValueOnce(Response.json(health))
-      .mockResolvedValueOnce(new Response('private-body', { status: 504 }))
+      .mockResolvedValueOnce(new Response('private-body', { status: 504, headers: { 'X-Gateway-ID': gatewayId } }))
     const user = await setup()
     await user.click(screen.getByText('HTTP JSON'))
     await user.click(screen.getByRole('button', { name: '运行 Agent' }))
@@ -292,6 +293,11 @@ describe('Agent 调试台', () => {
     expect(info.textContent).toContain('结果未确认')
     expect(info.textContent).toContain('HTTP 504')
     expect(info.textContent).toContain('网关日志')
+    expect(info.textContent).toContain(gatewayId)
+    await user.click(within(info).getByRole('button', { name: '复制诊断' }))
+    const copied = JSON.parse(await navigator.clipboard.readText())
+    expect(copied.gatewayId).toBe(gatewayId)
+    expect(copied.correlationId).toBe(new Headers(request.mock.calls[1]?.[1]?.headers).get('X-Correlation-ID'))
     expect(document.body.textContent).not.toMatch(/执行超时|private-body|RUN_TIMEOUT/)
     expect(request).toHaveBeenCalledTimes(2)
   })
@@ -403,7 +409,14 @@ describe('Agent 调试台', () => {
     const stream = request.mock.calls[1]?.[1]
     const id = new Headers(stream?.headers).get('X-Correlation-ID')
     expect(id).toMatch(/^[a-zA-Z0-9._-]{1,64}$/)
-    expect(JSON.parse(String(stream?.body))).toMatchObject({ runId: id, threadId: 'thread-' + id })
+    const body = JSON.parse(String(stream?.body))
+    expect(body).toMatchObject({
+      runId: expect.stringMatching(/^[a-f0-9]{32}$/),
+      threadId: expect.stringMatching(/^[a-f0-9]{32}$/),
+    })
+    expect(new Set([id, body.runId, body.threadId]).size).toBe(3)
+    expect(new Headers(stream?.headers).has('X-Run-Key')).toBe(false)
+    expect((await openDiagnostics(user)).textContent).toContain(body.runId)
     await user.click(screen.getByText('HTTP JSON'))
     await user.click(button)
     await screen.findByText('已完成')

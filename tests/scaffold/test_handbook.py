@@ -103,8 +103,8 @@ class HandbookFiles(unittest.TestCase):
         name = agent_id[1]
         first, *rest = name.split("_")
         feature = first + "".join(word.title() for word in rest)
-        backend_test = f"tests/test_{name}.py"
-        frontend_test = f"tests/{feature}.test.ts"
+        backend_test = f"tests/entries/test_{name}.py"
+        frontend_test = f"tests/entries/{feature}.test.ts"
         registry = "backend/app/registry.py"
         previews = "frontend/tests/previewCases.ts"
         samples = "tests/integration/smoke.py"
@@ -162,7 +162,7 @@ class HandbookFiles(unittest.TestCase):
         self.assertCountEqual(
             [path for path, _ in blocks],
             [
-                "backend/tests/test_entries.py",
+                "backend/tests/entries/test_combinations.py",
                 "backend/app/teams/counts.py",
                 "backend/app/workflows/clean.py",
                 "backend/app/workflows/checked.py",
@@ -260,7 +260,12 @@ class HandbookFiles(unittest.TestCase):
         ):
             subprocess.run([pnpm, *args], cwd=frontend, check=True, timeout=300)
         subprocess.run(
-            [*pytest, backend_test, "tests/test_entries.py", "tests/test_ui_assets.py"],
+            [
+                *pytest,
+                backend_test,
+                "tests/entries/test_combinations.py",
+                "tests/test_ui_assets.py",
+            ],
             cwd=root / "backend",
             check=True,
             timeout=180,

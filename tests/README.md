@@ -55,6 +55,8 @@ uv run --directory backend --locked pytest -q tests/test_registry.py::test_regis
 corepack enable pnpm
 (cd frontend && pnpm install --frozen-lockfile)
 (cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts tests/contracts.test.ts)
+if [ -d backend/tests/entries ]; then uv run --directory backend --locked pytest -q tests/entries; fi
+if [ -d frontend/tests/entries ]; then (cd frontend && pnpm test tests/entries/); fi
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
@@ -62,6 +64,10 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run`，根目录 `.python-version` 会使其选用 3.13。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
 
 使用 Bash 在仓库根执行上述命令。前端步骤在子目录运行，Corepack 才能读取 `frontend/package.json` 中固定的 pnpm 版本。`test_current_project` 用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
+
+新增入口的接口测试放在 `backend/tests/entries/test_*.py`，前端契约和组件测试放在 `frontend/tests/entries/*.test.ts(x)`。GitHub 和 Forgejo 在目录存在时分别运行这两组用例。已有项目要把入口测试纳入这一步，需移入对应目录并调整相对导入。只在有测试时创建目录。
+
+慢任务可给 `test_current_project` 设置环境变量 `AGENT_TEST_RUN_TIMEOUT=45`，CI 在仓库变量中设置同名秒数。它只向本次 `platform` 传递 `--run-timeout 45`，不改服务配置。省略或留空时沿用快检时限。单次等待可设为 1 至 3600 秒，联调子进程仍限 300 秒，CI 作业仍限 15 分钟。耗时超过这些限制时，单独运行[本机平台验收](#本机平台验收)。
 
 `tests.scaffold.test_handbook` 在临时副本中从手册提取示例，先验证接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。首次运行需下载依赖。手册中的 shell 代码不会被执行。
 
@@ -74,7 +80,7 @@ uv run python scripts/check_env.py --require-docker
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_handbook_deployment
 ```
 
-完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，再构建独立 Compose 项目，核对入口和分块缓存策略、部署页面及容器退出码 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
+完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，再构建独立 Compose 项目，核对入口和分块缓存策略、网关与应用日志的关联、413 拒绝记录、部署页面及容器退出码 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
 
 ### 自建仓库的工作流
 

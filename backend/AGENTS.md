@@ -25,7 +25,7 @@
 
 ## JSON 请求映射
 
-继承 [TextRequest](app/core/contracts.py) 添加业务字段时，在请求类覆盖 `to_agent_input() -> str`，显式选取已校验的字段生成用户消息。将该类绑定到对应定义的 `request` 字段，保留执行器对 `biz_id` 的处理。禁止把整个请求展开成 Agno 运行参数或将令牌写入模型输入。用相同正文、不同选项和非法选项验证映射与 422 响应，Workflow 步骤流复用该输入映射，另行核对原生表单与 AG-UI。参见[扩展 JSON 请求字段](../documents/Agent开发操作手册.md#扩展-json-请求字段)。
+继承 [TextRequest](app/core/contracts.py) 添加业务字段时，在请求类覆盖 `to_agent_input() -> str`，显式选取已校验的字段生成用户消息。为 `text` 补充字段说明时保留其必填字符串类型，复用基类的长度与空白校验。将该类绑定到对应定义的 `request` 字段，保留执行器对 `biz_id` 的处理。禁止把整个请求展开成 Agno 运行参数或将令牌写入模型输入。用相同正文、不同选项和非法选项验证映射与 422 响应，Workflow 步骤流复用该输入映射，另行核对原生表单与 AG-UI。参见[扩展 JSON 请求字段](../documents/Agent开发操作手册.md#扩展-json-请求字段)。
 
 ## 运行与配置
 
@@ -45,6 +45,8 @@
 测试类、`test_*` 函数、模拟模型、测试夹具和替身只放在 `backend/tests/`。平台验收放根目录 `tests/`。禁止在 `app/` 导入测试模块、添加仅供用例触发的路由或分支。离线模型和环境配置属于产品功能，禁止在其中嵌入测试逻辑。pytest 由 [tests/conftest.py](tests/conftest.py) 在收集用例前检查后端。
 
 pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 [tests/.coveragerc](tests/.coveragerc)。`pyproject.toml` 只在开发依赖组中声明测试工具。越界时按[根规范](../AGENTS.md#测试隔离与越界确认)暂停并弹窗确认，未获本次同意不执行。
+
+新增入口的接口与业务规则用例放在 `tests/entries/test_*.py`，CI 自动运行此目录。平台契约的通用回归仍放在对应的 `tests/test_*.py`。
 
 ## 按修改选测试
 

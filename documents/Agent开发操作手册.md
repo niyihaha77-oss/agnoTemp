@@ -79,7 +79,7 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 
 自选 ID 先查[共享保留字](../README.md#agent-id)。`secret`、`secrets`、`credentials` 与敏感文件名冲突。使用 `Field(alias="displayName")` 时，本地 `render` 按 `displayName` 构造模型。只改公开字段名时可用 `serialization_alias="displayName"`，模型仍按内部字段名构造。两种写法的前端 Zod、接口样例和评测都应读取 `displayName`。
 
-修改输出后分别核对普通和流式请求，按需覆盖嵌套默认值、显式空值、整数转浮点和自定义字段转换。复杂对象可能在校验后一次发送，收到 `RUN_FINISHED` 再解析。若使用自定义序列化器，按[输出校验与失败处理](../backend/README.md#输出校验与失败处理)补充缺字段、错误类型等失败用例。
+长编号在 Pydantic 和前端契约中都声明为字符串。调试台拒绝绝对值超过 `9007199254740991` 的 JSON 数值，附加参数和响应中的嵌套字段也适用。修改输出后分别核对普通和流式请求，按需覆盖嵌套默认值、显式空值、整数转浮点和自定义字段转换。复杂对象可能在校验后一次发送，收到 `RUN_FINISHED` 再解析。若使用自定义序列化器，按[输出校验与失败处理](../backend/README.md#输出校验与失败处理)补充缺字段、错误类型等失败用例。
 
 | 条件 | 预期 |
 | --- | --- |
@@ -95,7 +95,9 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 
 ### 先写接口测试
 
-新建 `backend/tests/test_first_line.py`。
+有业务入口时再创建 `backend/tests/entries/`。定制页面的测试放入 `frontend/tests/entries/`。CI 会按目录运行这两组用例，通用页面只需登记页面验收预期。
+
+新建 `backend/tests/entries/test_first_line.py`。
 
 ```python
 import json
@@ -130,7 +132,7 @@ async def test_first_line(client):
 
 ```sh
 cd backend
-uv run --locked pytest -q tests/test_first_line.py
+uv run --locked pytest -q tests/entries/test_first_line.py
 cd ..
 ```
 
@@ -216,9 +218,9 @@ SAMPLES["first_line"] = Sample("春日计划\n确定范围", {"line": "春日计
 
 ```sh
 cd backend
-uv run --locked pytest -q tests/test_first_line.py tests/test_registry.py
-uv run --locked ruff check app/agents/first_line app/registry.py tests/test_first_line.py
-uv run --locked black --check app/agents/first_line app/registry.py tests/test_first_line.py
+uv run --locked pytest -q tests/entries/test_first_line.py tests/test_registry.py
+uv run --locked ruff check app/agents/first_line app/registry.py tests/entries/test_first_line.py
+uv run --locked black --check app/agents/first_line app/registry.py tests/entries/test_first_line.py
 cd ..
 ```
 
@@ -228,16 +230,16 @@ cd ..
 
 后端注册并重启后，清单中的新入口已能在通用调试台运行。按展示需要选择一条路径。
 
-- **通用展示**。直接[登记页面验收预期](#登记页面验收预期)。页面显示 JSON，输入框初始为空。测试命令中移除未创建的 `tests/firstLine.test.ts`。
+- **通用展示**。直接[登记页面验收预期](#登记页面验收预期)。页面显示 JSON，输入框初始为空。测试命令中移除未创建的 `tests/entries/firstLine.test.ts`。
 - **自定义展示**。依次完成以下小节，页面会预填示例正文，并用专用组件展示结果。
 
 ### 先写契约测试
 
-新建 `frontend/tests/firstLine.test.ts`。
+新建 `frontend/tests/entries/firstLine.test.ts`。
 
 ```ts
 import { expect, it } from 'vitest'
-import { agents } from '../src/features/agents'
+import { agents } from '../../src/features/agents'
 
 it('发现首行提取入口并拒绝无效输出', () => {
   const agent = agents.find(({ id }) => id === 'first_line')
@@ -254,7 +256,7 @@ it('发现首行提取入口并拒绝无效输出', () => {
 
 ```sh
 cd frontend
-pnpm test tests/firstLine.test.ts
+pnpm test tests/entries/firstLine.test.ts
 cd ..
 ```
 
@@ -315,7 +317,7 @@ previewCases.set('first_line', [
 ```sh
 cd frontend
 pnpm run typecheck:tests
-pnpm test tests/firstLine.test.ts tests/agents.test.ts
+pnpm test tests/entries/firstLine.test.ts tests/agents.test.ts
 pnpm run build
 cd ..
 ```
@@ -324,7 +326,7 @@ cd ..
 
 ## 平台验收
 
-已安装前端依赖时，可在仓库根执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project`。命令使用独立端口验证当前交付源码的真实入口、接口样例和页面样例，通用页面也要登记。下面的步骤另行验证开发代理和原生接口。
+已安装前端依赖时，可在仓库根执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project`。命令使用独立端口验证当前交付源码的真实入口、接口样例和页面样例，通用页面也要登记。慢任务可在本次命令前设置 `AGENT_TEST_RUN_TIMEOUT=45`（PowerShell 用 `$env:AGENT_TEST_RUN_TIMEOUT='45'`，完成后移除），CI 可使用同名仓库变量。详见[验收等待](../tests/README.md#本地复现-github-actions)。下面的步骤另行验证开发代理和原生接口。
 
 入口 ID 必须唯一。名称重复时，按调试台显示的「名称 · ID」选择目标。自定义路径在注册表、`Sample` 和定制页面中均使用原文，如 `/api/摘要`。使用 `/api` 之外的前缀时，同步[开发与预览代理](../frontend/README.md#自定义接口代理)。当前项目联调会比对服务端清单和代理规则，缺少代理时按报错列出的入口 ID 和路径补齐。
 
@@ -351,7 +353,7 @@ uv run python -m tests platform --port 5173
 
 「请求示例」只生成基础正文，不带入正在编辑的参数和正文。开发环境未启用令牌时，点击示例里的「OpenAPI 文档」，按 `POST /api/first_line` 查找请求模型和必填字段。启用令牌或使用生产环境时，请向维护者确认字段。
 
-先将以下用例追加到 `backend/tests/test_first_line.py`。在 `backend/` 运行 `uv run --locked pytest -q tests/test_first_line.py`。尚未扩展时，带 `part` 的请求应返回 422。
+先将以下用例追加到 `backend/tests/entries/test_first_line.py`。在 `backend/` 运行 `uv run --locked pytest -q tests/entries/test_first_line.py`。尚未扩展时，带 `part` 的请求应返回 422。
 
 ```python
 async def test_line_choice(client):
@@ -393,9 +395,9 @@ FIRST_LINE = AgentSpec(build, LocalFirstLine, LineRequest, "按选项提取首�
 
 ### 先定义验收
 
-在自己的开发分支创建以下测试文件。完整练习使用三个参数，只做一种时删去其余参数和对应的注册、验收样例。先运行 `uv run --directory backend --locked pytest -q tests/test_entries.py`，未实现时应找不到相应入口。
+在自己的开发分支创建以下测试文件。完整练习使用三个参数，只做一种时删去其余参数和对应的注册、验收样例。先运行 `uv run --directory backend --locked pytest -q tests/entries/test_combinations.py`，未实现时应找不到相应入口。
 
-新建 `backend/tests/test_entries.py`。
+新建 `backend/tests/entries/test_combinations.py`。
 
 ```python
 import pytest
@@ -640,11 +642,15 @@ previewCases.set('checked', [
 在根目录复验目标文件。重启后端、启动 Vite，刷新调试台再运行平台验收。
 
 ```sh
-uv run --directory backend --locked pytest -q tests/test_entries.py
+uv run --directory backend --locked pytest -q tests/entries/test_combinations.py
 uv run python -m tests platform --port 5173
 ```
 
-在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。在「事件流」中核对每个步骤开始和完成时的 `stepId` 一致，两个步骤分别为 `s1`、`s2`。同名并行步骤也按编号区分。步骤全部结束后只应有一条最终结果。AG-UI 的消息分片按 `messageId` 配对，首尾 `runId`、`threadId` 与请求一致。所有流最后都应看到 `RUN_FINISHED`。按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
+在调试台输入两行 `ab` 和 `cd`。Team 的 AG-UI 和 HTTP JSON 应得到 `{"chars":5,"lines":2}`。文本整理的步骤流依次完成 `normalize`、`finish`，得到 `{"text":"ab cd"}`。组合入口依次完成 `count`、`verify`。在「事件流」中核对每个步骤开始和完成时的 `stepId` 一致，两个步骤分别为 `s1`、`s2`。同名并行步骤也按编号区分。步骤全部结束后只应有一条最终结果。成功的流最后都应看到 `RUN_FINISHED`。
+
+「事件流」仅展示事件类型、时间、计数和步骤信息。要核对 AG-UI 标识，请用合成数据打开浏览器开发者工具的「网络」，选择对应的 POST 请求。对照请求载荷与响应中的 `RUN_STARTED`、`RUN_FINISHED`，确认 `runId`、`threadId` 一致。在响应流中核对每组文本消息的开始、分片和结束事件使用同一 `messageId`。不要分享原始请求或响应。
+
+按[容器部署](#容器部署)从同一份源码重新构建、验证浏览器并核对停止状态。
 
 ## 按需接入工具与技能
 

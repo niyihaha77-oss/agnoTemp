@@ -239,6 +239,8 @@ class WorkflowTest(unittest.TestCase):
             "test_runtime_requirements_match_uv_lock",
             "test_container_uses_nginx_upstream_with_local_env",
             "tests/agents.test.ts",
+            "pytest -q tests/entries",
+            "pnpm test tests/entries/",
             "test_documented_zip_matches_project_folder_and_readme",
             "tests.scaffold.test_handbook",
         ):

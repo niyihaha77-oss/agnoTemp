@@ -109,14 +109,8 @@ def _run_events(response, request_ids):
         if not isinstance(event, dict) or not isinstance(event.get("type"), str):
             raise RuntimeError("流式事件格式异常")
         kind = event["type"]
-        if kind == "RUN_ERROR":
-            if event.get("code") == "RUN_TIMEOUT":
-                raise RuntimeError("流式接口返回 RUN_ERROR · RUN_TIMEOUT，服务端执行超时")
-            raise RuntimeError("流式接口返回 RUN_ERROR，请查看服务端请求日志")
         if finished or (started and kind == "RUN_STARTED"):
             raise RuntimeError("事件流包含重复的开始或完成标志，或完成后仍有事件")
-        if not started and kind != "RUN_STARTED":
-            raise RuntimeError("事件流缺少开始标志")
         boundary = kind in ("RUN_STARTED", "RUN_FINISHED")
         if kind == "RUN_STARTED" and run_id is None:
             run_id = event.get("runId")
@@ -126,6 +120,12 @@ def _run_events(response, request_ids):
         if request_ids and (boundary or "threadId" in event):
             if event.get("threadId") != request_ids["threadId"]:
                 raise RuntimeError("流式响应 threadId 不匹配")
+        if kind == "RUN_ERROR":
+            if event.get("code") == "RUN_TIMEOUT":
+                raise RuntimeError("流式接口返回 RUN_ERROR · RUN_TIMEOUT，服务端执行超时")
+            raise RuntimeError("流式接口返回 RUN_ERROR，请查看服务端请求日志")
+        if not started and kind != "RUN_STARTED":
+            raise RuntimeError("事件流缺少开始标志")
         if kind == "RUN_STARTED":
             started = True
         elif kind == "RUN_FINISHED":

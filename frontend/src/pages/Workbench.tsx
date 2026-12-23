@@ -186,7 +186,7 @@ function Runner({ first, connection, retry, lock }: RunnerProps) {
           </details>}
           {!hasFields && draft.trim() &&
             <Alert showIcon type="warning" title="AG-UI 仅发送正文。附加参数已保留，切回 HTTP JSON 可一并发送。" />}
-          {!fields && <Alert type="error" showIcon title="附加参数需为有效的 JSON 对象，不能覆盖 text。" />}
+          {!fields && <Alert type="error" showIcon title="附加参数需为有效的 JSON 对象，不能覆盖 text。长编号请使用字符串。" />}
           <div className="endpoint">
             <code><b>POST</b> {agent.endpoints[mode]}</code>
             <RequestExample agent={agent} mode={mode} health={connection.health} capabilities={capabilities} />

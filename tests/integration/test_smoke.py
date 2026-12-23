@@ -121,6 +121,16 @@ class SmokeTest(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(RuntimeError):
                 verify(change)
 
+        def fail(**ids):
+            event = {"type": "RUN_ERROR", "code": "RUN_TIMEOUT", **ids}
+            verify(lambda frames: frames.insert(1, event))
+
+        with self.assertRaisesRegex(RuntimeError, "RUN_TIMEOUT"):
+            fail()
+        for field in ("runId", "threadId"):
+            with self.subTest(field=field), self.assertRaisesRegex(RuntimeError, field + " 不匹配"):
+                fail(**{field: "other"})
+
     def test_unicode_catalog_paths_are_encoded_once_for_http(self):
         item = entry("probe", path="/api/摘要")
         with patch("tests.integration.smoke.build_opener") as client:

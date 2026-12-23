@@ -11,6 +11,7 @@ export interface RunState {
   status: Status
   id?: string
   runId?: string
+  gatewayId?: string
   connection?: 'connecting' | 'connected' | 'closed' | 'disconnected'
   code?: ErrorCode
   stopped?: boolean
@@ -32,7 +33,6 @@ const initial: RunState = { status: 'idle', events: [] }
 
 function explain(error: unknown) {
   if (error instanceof RunError) return error
-  if (error instanceof SyntaxError) return new RunError('接口未返回有效 JSON，请检查服务和代理配置', 'OUTPUT_INVALID')
   return new RunError('网络请求中断，运行结果未确认，请检查后端连接和日志', 'STREAM_INTERRUPTED')
 }
 
@@ -74,10 +74,10 @@ export function useAgentRun(onUnauthorized: (message: string) => void, capabilit
       const raw = await runAgent({
         endpoints: agent.endpoints, mode, text, token, fields, control, capabilities,
         protocol: agent.protocol, signal: controller.signal,
-        onRequest: (id, httpStatus, runId) => {
+        onRequest: (id, httpStatus, runId, gatewayId) => {
           const headersMs = httpStatus ? elapsed() : undefined
           if (active()) setRun((prev) => ({
-            ...prev, id, httpStatus, runId, headersMs, connection: httpStatus ? 'connected' : 'connecting',
+            ...prev, id, httpStatus, runId, gatewayId, headersMs, connection: httpStatus ? 'connected' : 'connecting',
           }))
         },
         onHeartbeat: () => { heartbeats++ },

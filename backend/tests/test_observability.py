@@ -30,6 +30,32 @@ from app.core.contracts import TextRequest
 from app.core.observability import configure_agno_logging, log_event
 
 
+async def test_gateway_id_links_http_logs_without_copying_credentials(config_root, service_logs):
+    token = "b" * 32
+    settings = load_settings(
+        config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": token}
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        headers = {"X-Gateway-ID": "a" * 32, "Authorization": "Bearer " + token}
+        result = await client.get("/api/v1/catalog", headers=headers)
+        assert result.status_code == 200 and "X-Gateway-ID" not in result.headers
+        [record] = service_logs("http.request.completed")
+        assert record["gateway_id"] == headers["X-Gateway-ID"]
+        assert record["correlation_id"] == result.headers["X-Correlation-ID"]
+        assert record["gateway_id"] != record["correlation_id"]
+        for value, extra in [
+            ("private-value", {}),
+            (token, {}),
+            ("c" * 32, {"Authorization": "Bearer " + "c" * 32}),
+            ("d" * 32, {"X-Run-Key": "d" * 32}),
+        ]:
+            denied = await client.get("/api/v1/catalog", headers={"X-Gateway-ID": value, **extra})
+            assert denied.status_code == 401
+            assert "gateway_id" not in service_logs("auth.denied")[-1]
+
+
 def test_initialization_failure_does_not_expose_config(monkeypatch, service_logs, caplog):
     def invalid_settings():
         raise ValueError("private-settings")
