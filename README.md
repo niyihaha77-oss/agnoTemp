@@ -10,20 +10,25 @@
 
 ### 获取源码
 
+团队开发优先克隆仓库。克隆后已有 Git 历史，跳过建库步骤。
+
 ```sh
 git clone --branch main https://github.com/zhouyuanxinand/agnoTemp.git
 cd agnoTemp
 ```
 
-[源码开发包](documents/Agent开发操作手册.md#源码开发包)为 `dist/zhonghang-agno-starter.zip`。核对同名 `.zip.sha256` 文件后解压，进入 `agnoTemp/` 即可启动。ZIP 不含 Git 历史，需要版本管理时先按下方步骤建立本地仓库。
+使用[源码开发包](documents/Agent开发操作手册.md#源码开发包) `dist/zhonghang-agno-starter.zip` 时，核对同名 `.zip.sha256` 后完整解压，进入 `agnoTemp/`。仅试运行可直接启动。ZIP 不含 `.git/`，正式开发前按下方步骤建库。
 
 <details>
 <summary>从源码目录建立独立 Git 仓库（已克隆项目跳过）</summary>
 
-使用 Git 2.36 及以上版本，并确认已配置提交身份。将完整源码目录（含隐藏文件）放在其他 Git 工作区之外。生成的服务副本先按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)迁出，避免在 `services/` 下建库。以下命令从迁出或解压后的源码根目录执行。
+使用 Git 2.36 及以上版本，并确认已配置提交身份。将完整源码目录（含隐藏文件）放在其他 Git 工作区之外。生成的服务副本先按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)迁出，禁止在 `services/` 下建库。
+
+在迁出或解压后的源码根目录执行 `git rev-parse --show-toplevel`。若输出当前目录，跳过初始化。若输出上级目录，先迁出。仅在提示当前目录不属于 Git 仓库时执行以下命令。
 
 ```sh
 git init -b main
+git rev-parse --show-toplevel
 git status --short --untracked-files=all
 ```
 
@@ -39,6 +44,8 @@ git diff --cached --stat
 确认检查通过且没有真实配置、凭据或构建产物后，执行 `git commit -m "Initial project"`。本地练习不需要配置远端。
 
 </details>
+
+使用 Codex 开发时，打开 `git rev-parse --show-toplevel` 输出的项目根目录，新建会话并[核对三个开发技能](#开发助手技能)。
 
 ### Docker 快速启动
 
@@ -145,15 +152,15 @@ agnoTemp/
 
 ### 开发助手技能
 
-在 Codex 中打开克隆后的项目，开启新会话，直接提交 PRD。Codex 从 [`.agents/skills/`](.agents/skills/) 发现项目技能，按 [AGENTS.md](AGENTS.md#按任务读取开发技能) 先分析选型并等待确认。确认后按开发范围选择技能，无需安装到个人目录。
+项目根目录同时包含 [AGENTS.md](AGENTS.md#按任务读取开发技能)、[`.agents/skills/`](.agents/skills/)、`backend/` 和 `frontend/`。未建库时单独打开前后端子目录，可能缺少根目录规范和技能。请在根目录新建会话，打开技能列表（Codex CLI 可输入 `/skills` 或 `$`），核对以下三项。
 
-| 任务 | 技能 |
+| 技能 | 使用时机 |
 | --- | --- |
-| 从需求选择执行方式，明确验收和回退 | [agno-architecture](.agents/skills/agno-architecture/SKILL.md) |
-| 接入 Agent、Team 或 Workflow，联调接口和页面 | [agno-entry-development](.agents/skills/agno-entry-development/SKILL.md) |
-| 选择 React 与 Ant Design 6 组件，统一界面风格 | [agno-frontend-design](.agents/skills/agno-frontend-design/SKILL.md) |
+| [agno-architecture](.agents/skills/agno-architecture/SKILL.md) | 收到 PRD 后分析需求、提出方案，等待用户确认 |
+| [agno-entry-development](.agents/skills/agno-entry-development/SKILL.md) | 确认后接入 Agent、Team 或 Workflow，联调接口和页面 |
+| [agno-frontend-design](.agents/skills/agno-frontend-design/SKILL.md) | 确认后设计 React 与 Ant Design 6 页面或定制结果展示 |
 
-在 Codex 输入 `$` 可查看技能或显式指定 `$agno-architecture`。自动选择和确认流程由模型遵循项目指引，详见[手册](documents/Agent开发操作手册.md#先确认架构)。服务端另行[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
+可直接提交 PRD，无需手动安装技能或指定技能名。详见[识别验证与排查](documents/Agent开发操作手册.md#验证-codex-项目技能)和[选型确认流程](documents/Agent开发操作手册.md#先确认架构)。服务端另行[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
 
 ### 测试隔离和越界确认
 
