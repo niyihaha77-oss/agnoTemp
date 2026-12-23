@@ -339,7 +339,7 @@ class PreToolUseTest(unittest.TestCase):
             for shell in (
                 "git diff -- frontend/src/a.test.ts",
                 "Get-Content backend/tests/test_agent.py",
-                "pnpm test -- tests/contracts.test.ts",
+                "pnpm test tests/contracts.test.ts",
                 "Set-Content tests/helper.py 'import pytest'",
                 "mv scripts/smoke.py tests/integration/smoke.py",
             ):

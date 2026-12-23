@@ -71,7 +71,7 @@ def main() -> int:
         if not (ROOT / "frontend" / file).is_file():
             raise SystemExit(f"缺少联调用例 frontend/{file}，请检查开发包是否完整")
     return subprocess.run(
-        [pnpm, "test", "--", "--no-file-parallelism", *files],
+        [pnpm, "test", "--no-file-parallelism", *files],
         cwd=ROOT / "frontend",
         env={
             **os.environ,

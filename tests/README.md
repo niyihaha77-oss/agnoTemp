@@ -54,7 +54,7 @@ uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_htt
 uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 corepack enable pnpm
 pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
+pnpm --dir frontend test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
@@ -101,7 +101,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数使用 `fields`，用于 HTTP JSON 和 Workflow 步骤流。`expected` 指定独立预期字段，`visible` 列出定制组件必须出现的完整文本行或通用页面的 JSON 片段，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，默认两种调用的 JSON 结果须一致。若带参数的 HTTP JSON 与只传正文的 AG-UI 有不同预期，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
 
-在 `frontend/` 执行 `pnpm test -- tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
+在 `frontend/` 执行 `pnpm test tests/agents.test.ts` 会检查样例覆盖范围、默认输入及开发和预览代理。新增 [自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 
 `smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都需要独立的合成输入与预期输出。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 可用 `steps` 检查完成顺序。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对页面预期、`/openapi.json` 路由和页面选择器。
 

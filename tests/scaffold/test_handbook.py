@@ -255,7 +255,7 @@ class HandbookFiles(unittest.TestCase):
         for args in (
             ["install", "--frozen-lockfile"],
             ["run", "typecheck:tests"],
-            ["test", "--", frontend_test, "tests/agents.test.ts"],
+            ["test", frontend_test, "tests/agents.test.ts"],
             ["run", "build"],
         ):
             subprocess.run([pnpm, *args], cwd=frontend, check=True, timeout=300)

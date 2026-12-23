@@ -38,6 +38,6 @@ jobs:
       - name: Install locked workbench dependencies
         run: pnpm --dir frontend install --frozen-lockfile
       - name: Verify workbench registration, request diagnostics and stream privacy
-        run: pnpm --dir frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
+        run: pnpm --dir frontend test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
       - name: Test and build the handbook examples
         run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

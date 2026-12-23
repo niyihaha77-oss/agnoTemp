@@ -249,7 +249,7 @@ it('发现首行提取入口并拒绝无效输出', () => {
 
 ```sh
 cd frontend
-pnpm test -- tests/firstLine.test.ts
+pnpm test tests/firstLine.test.ts
 cd ..
 ```
 
@@ -310,7 +310,7 @@ previewCases.set('first_line', [
 ```sh
 cd frontend
 pnpm run typecheck:tests
-ppnpm test -- tests/firstLine.test.ts tests/agents.test.ts
+pnpm test tests/firstLine.test.ts tests/agents.test.ts
 pnpm run build
 cd ..
 ```

@@ -34,12 +34,14 @@
 | 修改 | 命令 |
 | --- | --- |
 | 用例与测试配置 | `pnpm run typecheck:tests`，再选对应 Vitest 文件 |
-| SSE、分片和错误事件 | `pnpm test -- tests/stream.test.ts` |
-| 新增字段、枚举、请求形状 | `pnpm test -- tests/contracts.test.ts` |
-| 新增业务包、默认排序与接口地址 | `pnpm test -- tests/agents.test.ts` |
-| 页面、选项、取消、令牌 | `pnpm test -- tests/Workbench.test.tsx` |
-| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `pnpm test -- tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。空项目验证接入指引，注册后验证各入口的两种调用 |
+| SSE、分片和错误事件 | `pnpm test tests/stream.test.ts` |
+| 新增字段、枚举、请求形状 | `pnpm test tests/contracts.test.ts` |
+| 新增业务包、默认排序与接口地址 | `pnpm test tests/agents.test.ts` |
+| 页面、选项、取消、令牌 | `pnpm test tests/Workbench.test.tsx` |
+| 本机真实接口联调 | 指定 `AGENT_TEST_PORT` 后执行 `pnpm test tests/Workbench.live.test.tsx`，仅连接免令牌的 local 服务。空项目验证接入指引，注册后验证各入口的两种调用 |
 | 部署页面与 Agent 列表 | 按[本机平台验收](../tests/README.md#本机平台验收)准备浏览器，在根目录执行 `uv run python -m tests platform --port <宿主端口> --check-page`，逐个核对真实页面上的两种调用 |
 | 入口、依赖、类型或构建配置 | `pnpm run build`，包含 `pnpm run typecheck`，再从根目录检验部署后的五个静态资源和页面 |
+
+pnpm 与 npm 传参不同：`--` 及其后的内容会被拼接到脚本字符串末尾，使过滤失效。指定测试文件时直接写文件名（如上表），不加 `--`。
 
 没有设置 `AGENT_TEST_PORT` 时联调用例会跳过。组件测试使用 jsdom，交付时说明是否另做了真实浏览器和移动端视觉验收。

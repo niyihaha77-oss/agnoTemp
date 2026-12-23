@@ -60,9 +60,9 @@ pnpm run dev
 
 ```sh
 pnpm run typecheck:tests
-pnpm test -- tests/agents.test.ts
-pnpm test -- tests/contracts.test.ts
-pnpm test -- tests/Workbench.test.tsx
+pnpm test tests/agents.test.ts
+pnpm test tests/contracts.test.ts
+pnpm test tests/Workbench.test.tsx
 pnpm run build
 ```
 
@@ -74,11 +74,11 @@ pnpm run build
 
 ```powershell
 $env:AGENT_TEST_PORT = "5173"
-pnpm test -- tests/Workbench.live.test.tsx
+pnpm test tests/Workbench.live.test.tsx
 Remove-Item Env:AGENT_TEST_PORT
 ```
 
-Bash 可执行 `AGENT_TEST_PORT=5173 pnpm test -- tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
+Bash 可执行 `AGENT_TEST_PORT=5173 pnpm test tests/Workbench.live.test.tsx`。这是 jsdom 组件与真实服务的联调。上线前还需在目标浏览器确认视觉布局和键盘可用性。
 
 部署验收从项目根目录运行 `uv run python -m tests platform --port 18777 --check-page`，端口替换为容器实际映射端口。[浏览器用例](tests/Workbench.deployed.test.ts)通过 Playwright 操作容器提供的页面，核对空页面或每个入口的示例、请求、预览与两种调用结果。浏览器准备和命令区别见[本机平台验收](../tests/README.md#本机平台验收)。
 

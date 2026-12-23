@@ -262,11 +262,11 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
 | 离线质量评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run python -m tests eval <id>` |
-| 修改调试台入口 | `frontend` | `pnpm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
+| 修改调试台入口 | `frontend` | `pnpm test tests/agents.test.ts tests/Workbench.test.tsx` |
 | 当前项目跨端登记 | 根目录 | 安装前端依赖后执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project` |
 | 手册示例端到端验收 | 根目录 | [手册完整演练](tests/README.md#手册完整演练)，含 Vite、离线评测、本机追踪与容器页面 |
-| 修改前端契约和交互 | `frontend` | `pnpm test -- tests/contracts.test.ts tests/Workbench.test.tsx` |
-| 修改分片处理 | `frontend` | `pnpm test -- tests/stream.test.ts` |
+| 修改前端契约和交互 | `frontend` | `pnpm test tests/contracts.test.ts tests/Workbench.test.tsx` |
+| 修改分片处理 | `frontend` | `pnpm test tests/stream.test.ts` |
 | 前端测试类型 | `frontend` | `pnpm run typecheck:tests` |
 | 生产前端构建 | `frontend` | `pnpm run build` |
 | 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
