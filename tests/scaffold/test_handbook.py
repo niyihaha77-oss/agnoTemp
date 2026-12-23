@@ -158,6 +158,11 @@ class HandbookFiles(unittest.TestCase):
         chapter = guide.partition("## 直接开发 Team 或 Workflow\n")[2].partition(
             "## 按需接入工具与技能\n"
         )[0]
+        self.assertIn(
+            "pytest -q tests/entries/test_combinations.py tests/test_registry.py",
+            chapter,
+            "注册 Team 或 Workflow 后需复验注册表",
+        )
         blocks = self.blocks(chapter)
         self.assertCountEqual(
             [path for path, _ in blocks],
@@ -264,6 +269,7 @@ class HandbookFiles(unittest.TestCase):
                 *pytest,
                 backend_test,
                 "tests/entries/test_combinations.py",
+                "tests/test_registry.py::test_project_catalog_matches_acceptance_ids",
                 "tests/test_ui_assets.py",
             ],
             cwd=root / "backend",

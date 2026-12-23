@@ -28,7 +28,7 @@
 
 ## 测试边界
 
-每个公开入口在 [previewCases.ts](tests/previewCases.ts) 中提供独立预期，定制组件的首条输入对应默认示例。新入口专属的契约和组件测试放在 `tests/entries/` 下，使用 `*.test.ts` 或 `*.test.tsx`，CI 自动运行此目录。涉及允许和拒绝、有无结果等分支时同时覆盖正反例，明确应显示和不应显示的内容。期望值不得从业务组件或接口响应自动生成。
+每个公开入口在 [previewCases.ts](tests/previewCases.ts) 中提供独立预期。通用页面填写完整 JSON 对象，按文本片段检查必显与禁显内容。定制组件的首条输入对应默认示例，按完整文本行检查展示。新入口专属的契约和组件测试放在 `tests/entries/` 下，使用 `*.test.ts` 或 `*.test.tsx`，CI 自动运行此目录。涉及允许和拒绝、有无结果等分支时同时覆盖正反例。期望值不得从业务组件或接口响应自动生成。
 
 `*.test.ts(x)`、`*.spec.ts(x)`、DOM 模拟、测试数据和测试专用配置只放在 `frontend/tests/`。平台验收由根目录 `tests/` 编排。`src/` 不得导入测试模块、Vitest 或 Testing Library，不添加测试专用组件和模拟响应。`vite.config.ts` 与根 `tsconfig.json` 仅服务于正式应用，测试配置独立放在 [tests/vitest.config.ts](tests/vitest.config.ts) 和 [tests/tsconfig.json](tests/tsconfig.json)。
 

@@ -516,7 +516,15 @@ class TemplateTest(unittest.TestCase):
             for skill in ("agno-architecture", "agno-entry-development", "agno-frontend-design"):
                 folder = Path(".agents/skills") / skill
                 instructions = (service / folder / "SKILL.md").read_text(encoding="utf-8")
-                self.assertIn(f"name: {skill}", instructions.split("---", 2)[1].splitlines())
+                self.assertTrue(instructions.startswith("---\n"), skill)
+                header, end, _ = instructions[4:].partition("\n---\n")
+                self.assertTrue(end, skill)
+                self.assertIn(f"name: {skill}", header.splitlines())
+                self.assertRegex(header, r"(?m)^description:[ \t]+\S", skill)
+                metadata = (service / folder / "agents/openai.yaml").read_text(encoding="utf-8")
+                self.assertRegex(metadata, r"(?m)^ +display_name:[ \t]+\S", skill)
+                self.assertIn(f"${skill}", metadata)
+                self.assertNotRegex(metadata, r"allow_implicit_invocation:\s*false\b", skill)
                 for file in ("SKILL.md", "agents/openai.yaml"):
                     name = folder / file
                     self.assertEqual(

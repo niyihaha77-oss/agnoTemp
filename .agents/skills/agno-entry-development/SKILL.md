@@ -23,5 +23,5 @@ description: 在方案确认后，为当前脚手架新增或修改 Agent、Team
 
 1. 为入口在 [SAMPLES](../../../tests/integration/smoke.py) 和 [previewCases](../../../frontend/tests/previewCases.ts) 分别写接口与可见页面预期。先复用通用调试台，需要专用展示时再按[前端设计](../agno-frontend-design/SKILL.md)补充契约与组件。
 2. 入口专属测试放在 `backend/tests/entries/` 和 `frontend/tests/entries/`。在 `backend/` 运行 `uv run --locked pytest -q tests/test_registry.py` 和受影响的入口测试。按[平台验收](../../../documents/Agent开发操作手册.md#平台验收)重启后端、刷新清单，核对 ID、类型、路由和能力。
-3. 用同一份合成输入核对 JSON、原生表单及其流式结果、调试台事件流和最终输出。覆盖不合法输入和执行失败。通过 `X-Correlation-ID` 查找 [run.finished](../../../documents/日志与可观测性规范.md)，确认页面与服务端终态一致，日志不含正文和凭据。
+3. 用同一份合成输入核对 JSON、原生表单及其流式结果、调试台事件流和最终输出。按响应头 `X-Correlation-ID` [联查日志](../../../documents/日志与可观测性规范.md)。执行前的 401 查 `auth.denied`，输入校验失败的 422 查 `http.request.rejected`。只有进入执行器后才查 `run.finished`，核对成功或失败终态与页面一致。日志不得包含正文和凭据。
 4. 按改动范围复验代理或[容器部署](../../../documents/Agent开发操作手册.md#容器部署)。交付时列出入口、验证命令、实际结果和未覆盖项。单独取得授权后才能调用付费模型或对外发布。

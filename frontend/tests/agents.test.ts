@@ -3,7 +3,7 @@ import { resolveCatalog } from '../src/features/catalog'
 import { probe } from './probe'
 import { agents, discoverAgents } from '../src/features/agents'
 import { checkEntryProxies, proxyMatcher } from './liveService'
-import { casesFor, previewCases } from './previewCases'
+import { casesFor, expectGenericPreview, previewCases, type ExpectedPreview } from './previewCases'
 
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
   const feature = probe('probe')
@@ -116,6 +116,18 @@ const flow = {
   id: 'flow', name: '执行', description: '流程', kind: 'workflow', protocol: 'events',
   json_path: '/api/flow', stream_path: '/api/flow/events',
 }
+
+it('通用预览逐项核对完整 JSON，禁止内容出现在字段值内也会失败', () => {
+  const view: ExpectedPreview = {
+    expected: { value: 'A  B' }, visible: ['A  B'], absent: ['A B', '禁止显示'],
+  }
+  expectGenericPreview(JSON.stringify(view.expected, null, 2), view, '通用预览')
+  const extra = JSON.stringify({ ...view.expected, other: '额外字段' })
+  expect(() => expectGenericPreview(extra, view, '多余字段')).toThrow(/多余字段/)
+  const nested = { ...view.expected, details: ['前缀禁止显示后缀'] }
+  const text = JSON.stringify(nested, null, 2)
+  expect(() => expectGenericPreview(text, { ...view, expected: nested }, '禁止片段')).toThrow(/禁止片段/)
+})
 
 it('通用页面按服务端清单检查 JSON 和流式代理', () => {
   const [entry] = resolveCatalog([{ ...group, json_path: '/api/摘要' }], [])

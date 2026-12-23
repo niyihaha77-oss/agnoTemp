@@ -1,5 +1,5 @@
 # 自建仓库（Gitea/Forgejo Actions）的薄工作流。与 .github/workflows/boundaries.yml
-# 执行同一批仓库脚本，步骤命令一致；前四步经 uv 调用解释器（runner 无需预装 Python），
+# 执行同一批仓库脚本，步骤命令一致。通过 uv 调用解释器（runner 无需预装 Python），
 # pnpm 一步优先使用 runner 已有的 pnpm。runner 自行检出工作区，无需 actions/checkout。
 # 工具要求：Git 2.36+、uv、Node.js 22（含 corepack）和 Bash。Python 3.13 由 uv 按根目录
 # .python-version 获取。runs-on 按 runner 注册标签调整；Gitea 实例请把本文件放到
@@ -27,6 +27,8 @@ jobs:
         run: uv run python -X utf8 -m tests check tests.governance.test_boundaries
       - name: Check the documented source archive
         run: uv run python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme tests.scaffold.test_template.TemplateTest.test_git_ignores_local_files_but_keeps_team_hooks tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes
+      - name: Verify project skills and standalone service contents
+        run: uv run python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite
       - name: Check Docker dependencies, the Nginx upstream and offline evaluations
         run: uv run python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.scaffold.test_environment.EnvironmentTest.test_hooks_hint_checks_the_resolved_pre_commit_file tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http tests.integration.test_smoke.SmokeTest.test_requires_matching_run_thread_and_message_even_without_response_header tests.integration.test_smoke.SmokeTest.test_slow_run_budget_applies_to_posts_only tests.integration.test_smoke.WorkflowSmokeTest tests.integration.test_smoke.PlatformTest
       - name: Verify the empty starter and actual public entries

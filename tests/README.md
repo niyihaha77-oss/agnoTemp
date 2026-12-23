@@ -42,12 +42,15 @@ uv run python -m tests check tests.scaffold.test_environment
 
 ### 本地复现 GitHub Actions
 
-[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查边界和源码包命名，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[操作手册](../documents/Agent开发操作手册.md)中的示例。工作流使用 Ubuntu、Python 3.13、uv、Node.js 22 和 pnpm。准备好 Git 和这些工具后（pnpm 可用 `corepack enable pnpm` 启用），从项目根目录执行以下命令。
+[Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查测试边界、源码包和独立服务中的三个开发技能，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[手册示例](../documents/Agent开发操作手册.md)。技能检查核对文件与元数据，不调用模型。[自动选择和确认流程](../documents/Agent开发操作手册.md#先确认架构)需在 Codex 会话中验证。
+
+工作流使用 Ubuntu、Python 3.13、uv、Node.js 22 和 pnpm。准备好 Git 和这些工具后（pnpm 可用 `corepack enable pnpm` 启用），从项目根目录执行以下命令。
 
 ```sh
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme tests.scaffold.test_template.TemplateTest.test_git_ignores_local_files_but_keeps_team_hooks tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes
+python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite
 python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.scaffold.test_environment.EnvironmentTest.test_hooks_hint_checks_the_resolved_pre_commit_file tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http tests.integration.test_smoke.SmokeTest.test_requires_matching_run_thread_and_message_even_without_response_header tests.integration.test_smoke.SmokeTest.test_slow_run_budget_applies_to_posts_only tests.integration.test_smoke.WorkflowSmokeTest tests.integration.test_smoke.PlatformTest
 uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
 uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_http.py::test_agui_stream_has_deltas_and_typed_final_content tests/test_http.py::test_agui_checks_delivered_object tests/test_http.py::test_agui_preserves_omitted_defaults tests/test_http.py::test_agui_normalizes_the_delivered_text tests/test_http.py::test_non_json_numbers_do_not_log_success tests/test_http.py::test_agui_delivers_the_normalized_object tests/test_http.py::test_local_aliases_across_protocols
@@ -84,7 +87,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 ### 自建仓库的工作流
 
-[自建仓库工作流](../.forgejo/workflows/ci.yml)在 Gitea 或 Forgejo 上执行同一组检查。前四条命令通过 uv 调用 Python，优先使用运行器已有的 pnpm。运行器负责检出源码，需预装 Git 2.36+、uv 0.11+、Bash 和带 Corepack 的 Node.js 22。uv 按根目录的 `.python-version` 选择 Python 3.13。请按运行器标签设置 `runs-on`，Gitea 项目将工作流放在 `.gitea/workflows/`。变更检查项时同步两份工作流及上面的复现命令。
+[自建仓库工作流](../.forgejo/workflows/ci.yml)在 Gitea 或 Forgejo 上执行同一组检查。通过 uv 调用 Python，优先使用运行器已有的 pnpm。运行器负责检出源码，需预装 Git 2.36+、uv 0.11+、Bash 和带 Corepack 的 Node.js 22。uv 按根目录的 `.python-version` 选择 Python 3.13。请按运行器标签设置 `runs-on`，Gitea 项目将工作流放在 `.gitea/workflows/`。变更检查项时同步两份工作流及上面的复现命令。
 
 ### 本机平台验收
 
@@ -109,7 +112,14 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `platform --check-page` 串行执行组件联调和浏览器用例。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。每次运行还会核对请求头、响应头和诊断查询命令中的关联 ID。该检查不访问追踪库。目标设备上的布局和键盘体验仍需人工确认。
 
-在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数使用 `fields`，用于 HTTP JSON 和 Workflow 步骤流。`expected` 指定独立预期字段，`visible` 列出定制组件必须出现的完整文本行或通用页面的 JSON 片段，`absent` 可列出禁止出现的行。每条样例都由浏览器实际执行 HTTP 和流式两种调用。两种预览分别核对文案，默认两种调用的 JSON 结果须一致。若带参数的 HTTP JSON 与只传正文的 AG-UI 有不同预期，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md)。
+在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
+
+| 展示方式 | `expected` | `visible` 和可选的 `absent` |
+| --- | --- | --- |
+| 通用 JSON | 独立填写完整对象，额外字段、缺失字段或数值类型变化均失败 | 按预览中的 JSON 文本片段匹配，包含嵌套字段值，排除旁边的步骤列表 |
+| 定制组件 | 可指定需核对的关键字段 | 填写应出现和禁止出现的完整文本行 |
+
+浏览器对每条样例执行 HTTP 和流式两种调用，分别核对预览和 JSON。默认两种调用的结果须一致。带参数的 HTTP JSON 和只传正文的 AG-UI 若有差异，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md#登记页面验收预期)。
 
 在 `frontend/` 执行 `pnpm test tests/agents.test.ts` 可检查定制组件、默认输入、样例和代理规则。`test_current_project` 与 `platform` 还会检查真实清单中每个入口的 JSON 与流式路径能否命中开发和预览代理，覆盖通用页面。路径按原文登记，传输时自动编码。同名入口通过 ID 选择并核对展示名。新增[自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 

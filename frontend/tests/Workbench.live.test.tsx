@@ -6,7 +6,7 @@ import { App } from '../src/app/App'
 import { kindNames } from '../src/features/catalog'
 import { installLayoutMocks } from './dom'
 import { localService, runWait } from './liveService'
-import { casesFor, previewCases } from './previewCases'
+import { casesFor, expectGenericPreview, previewCases, type ExpectedPreview } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
 afterEach(cleanup)
@@ -56,30 +56,34 @@ for (const id of previewCases.keys()) {
     await user.click(submit)
     const panel = screen.getByRole('region', { name: '运行结果' })
     const output = within(panel)
-    await output.findByText('已完成', { selector: '.succeeded' }, runWait)
-    // 业务文案也可能是「已完成」，只在结果正文内匹配样例。
-    const preview = panel.querySelector<HTMLElement>('.output-body')
-    if (!preview) throw new Error('未找到结果预览')
-    const result = within(preview)
-    const stream = sample.stream ?? sample
-    for (const text of stream.visible) {
-      if (agent.example) expect(result.getAllByText(text).length).toBeGreaterThan(0)
-      else expect(preview.textContent).toContain(text)
+    const checkResult = async (view: ExpectedPreview) => {
+      await output.findByText('已完成', { selector: '.succeeded' }, runWait)
+      const preview = panel.querySelector<HTMLElement>('.output-body')
+      if (!preview) throw new Error('未找到结果预览')
+      const pre = preview.querySelector('pre')?.textContent
+      if (agent.example) {
+        const result = within(preview)
+        for (const text of view.visible) expect(result.getAllByText(text).length).toBeGreaterThan(0)
+        const lines = pre?.split(/\r?\n/).map((line) => line.trim())
+        for (const text of view.absent ?? []) {
+          expect(result.queryByText(text)).toBeNull()
+          if (lines) expect(lines).not.toContain(text)
+        }
+      } else {
+        // Workflow 的步骤列表在 JSON 预览旁边，不能参与正文匹配。
+        expectGenericPreview(pre ?? '', view, id)
+      }
+      await user.click(output.getByRole('tab', { name: 'JSON' }))
+      const json = JSON.parse(panel.querySelector('pre')?.textContent ?? '')
+      if (agent.example) expect(json).toMatchObject(view.expected)
+      else expect(json).toStrictEqual(view.expected)
     }
-    const lines = preview.querySelector('pre')?.textContent?.split(/\r?\n/).map((line) => line.trim())
-    for (const text of stream.absent ?? []) {
-      expect(result.queryByText(text)).toBeNull()
-      if (lines) expect(lines).not.toContain(text)
-    }
-    await user.click(output.getByRole('tab', { name: 'JSON' }))
-    expect(JSON.parse(panel.querySelector('pre')?.textContent ?? '')).toMatchObject(stream.expected)
+    await checkResult(sample.stream ?? sample)
     await user.click(output.getByRole('tab', { name: '事件流' }))
     expect(output.getByText('RUN_FINISHED')).toBeTruthy()
     await user.click(screen.getByText('HTTP JSON'))
     if (sample.fields) fillFields()
     await user.click(submit)
-    await output.findByText('已完成', { selector: '.succeeded' }, runWait)
-    await user.click(output.getByRole('tab', { name: 'JSON' }))
-    expect(JSON.parse(panel.querySelector('pre')?.textContent ?? '')).toMatchObject(sample.expected)
+    await checkResult(sample)
   }, runWait && 5000 + 2 * runWait.timeout)
 }

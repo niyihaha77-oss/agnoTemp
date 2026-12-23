@@ -2,7 +2,7 @@ import { chromium, type Page } from 'playwright-core'
 import { expect, it } from 'vitest'
 import { kindNames, type Entry } from '../src/features/catalog'
 import { localService, runWait } from './liveService'
-import { casesFor, previewCases, type PreviewCase } from './previewCases'
+import { casesFor, expectGenericPreview, previewCases, type PreviewCase } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
 const caseCount = Array.from(previewCases.values()).reduce((total, samples) => total + samples.length, 0)
@@ -24,7 +24,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
   const input = page.getByLabel(agent.inputLabel, { exact: true })
   await input.fill('  ' + sample.text + '\n')
   const output = page.getByRole('region', { name: '运行结果' })
-  let expected: unknown
+  let httpResult: unknown
   for (const mode of ['json', 'stream'] as const) {
     const streamLabel = agent.protocol === 'events' ? '步骤流 SSE' : 'AG-UI 流式'
     await page.getByText(mode === 'json' ? 'HTTP JSON' : streamLabel, { exact: true }).click()
@@ -61,23 +61,27 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
       if (sample.fields) expect(body, label).toMatchObject(sample.fields)
     }
     if (mode === 'json') {
-      expected = JSON.parse(agent.decode(await response.json()).json)
-      expect(expected, label).toMatchObject(sample.expected)
+      httpResult = JSON.parse(agent.decode(await response.json()).json)
+      if (agent.example) expect(httpResult, label).toMatchObject(sample.expected)
+      else expect(httpResult, label).toStrictEqual(sample.expected)
     }
     await output.locator('.run-meta').getByText('已完成', { exact: true }).waitFor(runWait)
     await output.getByRole('tab', { name: '结果预览', selected: true }).waitFor()
-    const preview = (await output.locator('.output-body').innerText()).trim()
-    expect(preview, label).not.toBe('')
-    const lines = preview.split(/\r?\n/).map((line) => line.trim())
+    const preview = output.locator('.output-body')
     const alternate = mode === 'stream' ? sample.stream : undefined
     const view = alternate ?? sample
-    for (const text of view.visible) {
-      if (agent.example) expect(lines, label).toContain(text)
-      else expect(preview, label).toContain(text)
+    if (agent.example) {
+      const text = (await preview.innerText()).trim()
+      expect(text, label).not.toBe('')
+      const lines = text.split(/\r?\n/).map((line) => line.trim())
+      for (const line of view.visible) expect(lines, label).toContain(line)
+      for (const line of view.absent ?? []) expect(lines, label).not.toContain(line)
+    } else {
+      expectGenericPreview(await preview.locator('pre').innerText(), view, label)
     }
-    for (const text of view.absent ?? []) expect(lines, label).not.toContain(text)
     await output.getByRole('tab', { name: 'JSON', exact: true }).click()
-    expect(JSON.parse(await output.locator('pre').innerText()), label).toEqual(alternate?.expected ?? expected)
+    const expected = agent.example ? alternate?.expected ?? httpResult : view.expected
+    expect(JSON.parse(await output.locator('pre').innerText()), label).toEqual(expected)
     if (mode === 'stream') {
       await output.getByRole('tab', { name: '事件流' }).click()
       await output.getByText('RUN_FINISHED', { exact: true }).waitFor()

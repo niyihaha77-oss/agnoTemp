@@ -33,10 +33,12 @@
 ## 接手任务
 
 1. 查看 `git status --short` 和目标文件的现有改动。写清用户场景、输入、成功与失败示例、受影响入口。保留他人工作。
-2. 在根目录运行 `uv run python scripts/check_env.py` 预检开发工具，容器验收时加 `--require-docker`。一个平台通常在当前项目内开发，按实际职责选择单文件或分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。根目录的 `services/` 与 `cache/` 仅用于本机产物。
+2. 只读分析时按仓库声明核对版本，无需运行 `uv run` 或安装依赖。工具已就绪且确需预检时，用已安装的 Python 3.13 执行 `python -B scripts/check_env.py`，避免初始化 uv 缓存。权限受限时注明未核验项，继续分析。获准开发后在可写环境从根目录运行 `uv run python scripts/check_env.py`，容器验收时加 `--require-docker`。
 3. 跨端任务先约定 [Agent ID](README.md#agent-id)、入口类型、JSON 路由、流式协议、输入输出字段及错误语义。前后端共用 [agent_id.json](backend/app/resources/agent_id.json)。由一位成员合并配置和锁文件。按可回退的变更安排提交。
 4. 新增外部依赖前核对锁定版本和调用方式。Python 或 Agno 升级需单独评估兼容性、流式事件和模型行为，并取得项目负责人确认。
 5. 技术约定以根目录和两端的 AGENTS、README 与可执行测试为准。README 只描述当前项目的配置、接口和使用方法。
+
+一个平台通常在当前项目内开发，按实际职责选择单文件或分包。需要独立发布、独立依赖或独立权限边界时，才用 `scripts/new_service.py` 生成独立副本。根目录的 `services/` 与 `cache/` 仅用于本机产物。
 
 ## 交付边界
 

@@ -242,6 +242,7 @@ class WorkflowTest(unittest.TestCase):
             "pytest -q tests/entries",
             "pnpm test tests/entries/",
             "test_documented_zip_matches_project_folder_and_readme",
+            "test_standalone_copy_omits_local_data_and_rejects_overwrite",
             "tests.scaffold.test_handbook",
         ):
             self.assertTrue(any(target in command for command in commands), target)

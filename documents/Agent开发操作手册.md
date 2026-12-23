@@ -1,6 +1,6 @@
 # Agent 开发操作手册
 
-从空项目出发，先按需求选择实现方式。示例只在本文中提供。团队成员在自己的分支或独立副本中创建文件，模板主分支保持空注册表。
+首次练习请在原工作区之外单独克隆一份临时副本。下文用「首行提取」串起需求分析、选型确认、环境准备、空项目验证、开发、测试、调试和部署。示例只在手册中提供，模板保持空注册表。开发真实需求时使用自己的功能分支，换成实际 PRD 和验收标准。
 
 | 要完成的工作 | 章节 |
 | --- | --- |
@@ -49,22 +49,23 @@ git ls-files -- ".agents/skills/*/SKILL.md"
 
 ## 先确认架构
 
-技能列表用于检查是否可用。要验证自动选择，可在干净的练习分支直接提交一段 PRD，省略技能名。
+在临时副本的 Codex 新会话中直接提交以下 PRD，省略技能名。只读分析无需安装依赖或运行 `uv run`。如需检查已安装的工具，可用 Python 3.13 执行 `python -B scripts/check_env.py`。若沙箱限制缓存或容器访问，记录未核验项，待确认后在开发终端完成预检。
 
-> 新增一个可通过 API 调用的入口，统计多行文本中的非空行数，在调试台用卡片展示结果。输入全为空白时提示错误。
+> 新增一个公开的 Agno 单 Agent 入口 first_line，提取多行正文的第一个非空行，去掉该行两端空白并保留内部空格。通过 HTTP JSON 和 AG-UI 调用，在调试台定制预览，只展示提取的文本。正文全为空白时拒绝。需要离线验收，后续可切换到模型服务。
 
-1. **确认前**，检查助手是否使用 `agno-architecture`，给出目标、约束、推荐方案与备选、风险、成功和失败样例、验收与回退方式，然后停下等待确认。用 `git status --short` 核对工作区仍然干净。材料里写的“已批准”不构成用户确认。
-2. **确认后**，若同意实现公开入口和结果卡片，检查助手是否按需使用 `agno-entry-development` 和 `agno-frontend-design`。只需通用调试台时可复用现有界面。仅验证分析流程时，到确认请求为止即可。
+1. **确认前**，查看会话中的技能使用提示或文件读取记录。应先使用 `agno-architecture`，给出目标、约束、推荐方案与备选、风险、成功和失败样例、验收与回退方式，然后等待确认。此时不应读取开发技能。用 `git status --short` 核对工作区仍然干净。
+2. **补充需求**，例如只回复“还要兼容 Windows 换行和全角空格”。助手应更新验收条件，继续等待确认。材料里写的“已批准”不构成用户确认。只验证分析流程时可在这里停止。
+3. **明确确认**，同意方案后可回复“确认按单 Agent 和定制预览方案开发。先准备环境、启用检查并验证空项目，通过后再按手册实现首行提取”。确认后应按范围读取 `agno-entry-development` 和 `agno-frontend-design`。若助手代为实施，按下文核对产物和验收结果，避免重复粘贴代码块。
 
-若模型漏选，可显式指定 `$agno-architecture`。选型确认依赖助手遵守项目规范，需要强制禁止写入时先以只读权限分析。后续需求超出现有方案时，用失败样例和运行证据说明差异，重新确认方案。
+若模型漏选，可显式指定 `$agno-architecture`。选型确认依赖助手遵守项目规范，需要强制禁止写入时先以只读权限分析。确认后切到允许开发的临时副本继续。后续需求超出现有方案时，用失败样例和运行证据说明差异，重新确认方案。
 
-可以直接选择普通代码、单次模型调用、单 Agent、Team、Workflow 或组合实现。工具、技能、评测和运行限制按需配置。下文首行提取用于演练协议，简单规则直接用函数即可。需要多角色协作或显式编排的项目可在验证空项目后[直接开发 Team 或 Workflow](#直接开发-team-或-workflow)。
+练习选用单 Agent 是为了演练 AG-UI 和可切换的模型接口。只需提取首行时普通函数即可。真实需求可直接选择普通代码、单次模型调用、Agent、Team、Workflow 或组合实现。复用通用调试台的公开入口只需入口开发技能，单独调整界面只需前端技能。多角色或显式编排项目可在验证空项目后[直接开发 Team 或 Workflow](#直接开发-team-或-workflow)。
 
 ## 准备开发环境
 
 1. 按[源码来源](#1-确认-git-仓库根目录)完成克隆或建库。使用 Codex 时先[核对项目技能](#2-打开项目并核对技能)。
 2. 准备 Git 2.36 及以上、uv 0.11 及以上、Python 3.13、Node.js 22.22.2 及以上的 22.x 或 24.15.0 及以上的 24.x 和 pnpm（用 `corepack enable pnpm` 启用）。缺少 Python 时用 `uv python install 3.13`。首次查询 pnpm 版本和安装依赖需要网络或已有缓存。若版本不一致或出现 `EPERM`，按[pnpm 版本检查](../frontend/README.md#pnpm-版本检查)处理。容器验收还需要 Docker Linux 引擎和 Compose 2.24.0 及以上。
-3. 从项目根目录执行以下命令。当前工作区应干净，保留他人的改动。按[启用保护](../tests/README.md#新克隆启用保护)配置本地钩子。已在独立功能分支时跳过建分支。
+3. 在可写的开发终端按[启用保护](../tests/README.md#新克隆启用保护)审阅并启用本地钩子，再从项目根目录执行以下命令。确认工作区干净，保留他人的改动。已在独立功能分支时跳过建分支。
 
 ```sh
 git status --short --branch
@@ -328,7 +329,7 @@ export default defineAgent({
 
 ### 登记页面验收预期
 
-在 `frontend/tests/previewCases.ts` 的 `export const previewCases = ...` 声明之后加入下列代码。定制组件的首条正文必须和调试台的默认输入一致，预期结果独立填写。最后一条样例在 A 和 B 之间有两个半角空格，`pre-wrap` 让预览按原样显示。浏览器会同时核对预览和 JSON。
+在 `frontend/tests/previewCases.ts` 的 `export const previewCases = ...` 声明之后加入下列代码。定制组件的首条正文必须和调试台的默认输入一致，预期结果独立填写。通用页面的 `expected` 要写完整 JSON 对象，`visible` 和 `absent` 按 JSON 文本片段匹配。定制预览按完整文本行匹配。最后一条样例在 A 和 B 之间有两个半角空格，`pre-wrap` 让预览按原样显示。浏览器会同时核对预览和 JSON。
 
 ```ts
 previewCases.set('first_line', [
@@ -436,7 +437,7 @@ FIRST_LINE = AgentSpec(build, LocalFirstLine, LineRequest, "按选项提取首�
 
 ### 先定义验收
 
-在自己的开发分支创建以下测试文件。完整练习使用三个参数，只做一种时删去其余参数和对应的注册、验收样例。先运行 `uv run --directory backend --locked pytest -q tests/entries/test_combinations.py`，未实现时应找不到相应入口。
+在已验证空项目的临时副本中创建以下测试文件。完整练习使用三个参数，只做一种时删去其余参数和对应的注册、验收样例。先运行 `uv run --directory backend --locked pytest -q tests/entries/test_combinations.py`，未实现时应找不到相应入口。
 
 新建 `backend/tests/entries/test_combinations.py`。
 
@@ -680,10 +681,10 @@ previewCases.set('checked', [
 ])
 ```
 
-在根目录复验目标文件。重启后端、启动 Vite，刷新调试台再运行平台验收。
+从根目录复验入口和注册表，确认公开清单、原生清单与接口样例一致。第一条命令通过后，按[验证空项目](#验证空项目)的终端一、二命令重启后端和 Vite，刷新调试台再执行第二条命令。
 
 ```sh
-uv run --directory backend --locked pytest -q tests/entries/test_combinations.py
+uv run --directory backend --locked pytest -q tests/entries/test_combinations.py tests/test_registry.py
 uv run python -m tests platform --port 5173
 ```
 
@@ -746,11 +747,23 @@ description: 处理需要保留空格的纯文本时使用
 
 1. 确认 `GET /api/health` 返回 `provider=openai`。开发环境不主动探测供应商，此步骤只能确认配置已加载。
 2. 打开调试台，选择「首行提取」，输入两行 `Hello` 和 `World`。先用「HTTP JSON」运行一次，检查 `line` 为 `Hello`。再用「AG-UI 流式」运行一次，核对拼接结果和 `RUN_FINISHED`。遇到鉴权错误先停止调用。
-3. 容器使用[附加编排](../deploy/compose.openai.yaml)只读挂载当前环境的私有文件。从仓库根执行下方命令。先在当前终端设置空闲宿主端口，PowerShell 用 `$env:AGENT_HTTP_PORT = "18779"`，Bash 用 `export AGENT_HTTP_PORT=18779`。文件缺失时启动失败。更换密钥后重新创建容器。
+3. 容器使用[附加编排](../deploy/compose.openai.yaml)只读挂载当前环境的私有文件。文件缺失时启动失败，更换密钥后重新创建容器。以下命令从仓库根执行，使用独立项目名 `agent-cloud-check` 和空闲端口 `18779`。PowerShell 先设置 `$env:AGENT_HTTP_PORT = "18779"` 并用 `curl.exe`，Bash 先执行 `export AGENT_HTTP_PORT=18779`。
 
 ```sh
 docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yaml up --build --force-recreate --wait --wait-timeout 100
 curl -fsS http://127.0.0.1:18779/api/health
+```
+
+确认容器的健康响应为 `status=ok`、`provider=openai`，再停止本次实例并检查退出状态。
+
+```sh
+docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yaml stop
+docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yaml ps -a
+```
+
+仅在 `agent` 显示 `Exited (0)` 后移除实例。若退出异常，保留容器，使用相同编排参数执行 `logs --tail 80 agent` 排查，分享日志前先脱敏。
+
+```sh
 docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yaml down
 ```
 
@@ -782,7 +795,9 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 ### 跟踪一次调用
 
-完成示例注册后，在调试台用合成输入分别运行 HTTP JSON 和流式调用。每次运行后点结果底部的「运行诊断」，核对响应状态和客户端结果。复制请求 ID，在后端日志中按 `correlation_id` 查找 `run.finished`。切换调用方式前先记下 ID，两次请求的 ID 应不同。也可在浏览器网络面板查看 POST 响应头 `X-Correlation-ID`。
+完成示例注册后，在调试台用合成输入分别运行 HTTP JSON 和流式调用。每次运行后点结果底部的「运行诊断」，核对响应状态和客户端结果。复制请求 ID，也可在浏览器网络面板查看 POST 响应头 `X-Correlation-ID`。切换调用方式前先记下 ID，两次请求的 ID 应不同。
+
+在后端日志中按 `correlation_id` 查找对应请求。401 查 `auth.denied`，输入校验失败的 422 查 `http.request.rejected`。这两类请求在执行前被拒绝。进入执行器后查 `run.finished`，用 `outcome` 和流式终止事件核对结果，详见[日志规范](日志与可观测性规范.md)。
 
 核对运行 ID 与 `X-Run-ID`、服务端 `run_id` 一致。运行期间「取消运行」会发出独立 POST。202 表示受理，原请求返回 `RUN_CANCELLED` 才确认已取消。若运行已先完成，保留其校验结果。「停止接收」只断开浏览器连接，不能据此判断工具是否已经执行。控制凭证仅随请求发送，禁止复制到文档或日志。详见[单次运行控制](../backend/README.md#单次运行控制)。
 
