@@ -38,9 +38,29 @@ RESOURCES = (
         f"frontend/{directory}/icons/sample.{extension}"
         for directory in ("src", "public")
         for extension in (
-            "json", "svg", "png", "jpg", "jpeg", "gif", "webp", "avif", "ico", "woff", "woff2", "ttf", "otf",
+            "json",
+            "svg",
+            "png",
+            "jpg",
+            "jpeg",
+            "gif",
+            "webp",
+            "avif",
+            "ico",
+            "woff",
+            "woff2",
+            "ttf",
+            "otf",
         )
     ),
+)
+
+DESIGN_ZIP = "skills/agno-frontend-design.zip"
+DEVELOPMENT_SKILLS = (
+    "skills/authoring/SKILL.md",
+    "skills/authoring/agents/openai.yaml",
+    "skills/authoring/references/layout.md",
+    "skills/authoring/assets/icon.svg",
 )
 
 TEST_DATA = (
@@ -56,6 +76,13 @@ TEST_DATA = (
 )
 
 LOCAL_ONLY = (
+    "skills/authoring.zip",
+    "skills/authoring/draft.md",
+    "skills/authoring/agents/private.yaml",
+    "skills/authoring/scripts/helper.py",
+    "skills/authoring/references/.notes.md",
+    "skills/authoring/references/private.local.md",
+    "skills/authoring/references/credentials.md",
     "documents/archive/notes.md",
     "documents/archive/drafts/outline.txt",
     ".codex/config.toml",
@@ -309,6 +336,8 @@ class TemplateTest(unittest.TestCase):
                 *LOCAL_ONLY,
                 *RESOURCES,
                 *TEST_DATA,
+                *DEVELOPMENT_SKILLS,
+                DESIGN_ZIP,
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
                 "backend/tests/.coveragerc",
@@ -398,13 +427,14 @@ class TemplateTest(unittest.TestCase):
                 b"export-ignore: set",
                 git("check-attr", "export-ignore", "--", excluded.relative_to(root).as_posix()),
             )
-            for name in (*RESOURCES, *TEST_DATA):
+            for name in (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 if path.suffix in {".jsonl", ".csv", ".txt"}:
                     path.write_bytes(b"{}\r\n{}\n")
                 else:
                     path.write_bytes(b"first\nsecond\n")
+            shutil.copyfile(ROOT / DESIGN_ZIP, root / DESIGN_ZIP)
             git("add", "--", ".")
             git("diff", "--cached", "--check")
             tree = git("write-tree").decode().strip()
@@ -412,7 +442,7 @@ class TemplateTest(unittest.TestCase):
                 self.assertNotIn(private.relative_to(root).as_posix(), archive.namelist())
                 self.assertNotIn(excluded.relative_to(root).as_posix(), archive.namelist())
                 self.assertIn(b'api_key: ""', archive.read(example.relative_to(root).as_posix()))
-                for name in (*RESOURCES, *TEST_DATA):
+                for name in (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS, DESIGN_ZIP):
                     with self.subTest(path=name):
                         self.assertEqual(archive.read(name), (root / name).read_bytes())
 
@@ -437,7 +467,7 @@ class TemplateTest(unittest.TestCase):
             context.mkdir()
             shutil.copy(ROOT / ".dockerignore", context)
             runtime = (*RESOURCES, "backend/pyproject.toml")
-            for name in (*runtime, *TEST_DATA, *LOCAL_ONLY):
+            for name in (*runtime, *TEST_DATA, *DEVELOPMENT_SKILLS, DESIGN_ZIP, *LOCAL_ONLY):
                 path = context / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}")
@@ -476,12 +506,23 @@ class TemplateTest(unittest.TestCase):
                 "backend/app/resources/raw.txt",
                 "services/unrelated/README.md",
             ]
-            delivered = (*RESOURCES, *TEST_DATA)
+            delivered = (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS)
             for name in (*private, *delivered):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}" if name in delivered else b"local")
             service = create_service("data-check", root)
+            self.assertEqual((service / DESIGN_ZIP).read_bytes(), (ROOT / DESIGN_ZIP).read_bytes())
+            design = (service / DESIGN_ZIP).with_suffix("")
+            with zipfile.ZipFile(service / DESIGN_ZIP) as bundle:
+                files = {
+                    path.relative_to(design.parent).as_posix(): path
+                    for path in design.rglob("*")
+                    if path.is_file()
+                }
+                self.assertCountEqual(bundle.namelist(), files)
+                for name, path in files.items():
+                    self.assertEqual(bundle.read(name), path.read_bytes(), name)
             self.assertFalse((service / "documents/archive").exists())
             for name in private:
                 self.assertFalse((service / name).exists(), name)

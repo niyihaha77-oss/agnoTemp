@@ -1,0 +1,13 @@
+interface:
+  display_name: "Agno 前端选型与视觉规范"
+  short_description: "统一核心前端技术、Agent 平台专项选型与视觉规范，页面布局自由"
+  default_prompt: "使用 $agno-frontend-design 结合现有项目，为本次需求选择核心技术和 Agent 专项组件，沿用统一视觉规范，自主设计适合任务的界面与布局。"
+  icon_small: "./assets/icon.svg"
+  icon_large: "./assets/icon.svg"
+policy:
+  products:
+    - "chatgpt"
+    - "codex"
+    - "api"
+    - "atlas"
+  allow_implicit_invocation: true

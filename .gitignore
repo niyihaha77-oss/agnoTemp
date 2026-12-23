@@ -1,3 +1,19 @@
+# Share development instructions and supporting files only.
+/skills/**
+!/skills/*/
+!/skills/*/SKILL.md
+!/skills/*/agents/
+!/skills/*/agents/openai.yaml
+!/skills/*/references/
+!/skills/*/references/*.md
+!/skills/*/assets/
+!/skills/*/assets/*.svg
+/skills/**/.*
+/skills/**/credentials.*
+/skills/**/secret.*
+/skills/**/secrets.*
+/skills/**/secrets/
+
 # Local configuration and credentials
 *.[eE][nN][vV]*
 !/backend/app/config/dev.env.example
@@ -72,6 +88,7 @@ coverage.xml
 *.tar
 *.tar.*
 *.zip
+!/skills/agno-frontend-design.zip
 *.db
 *.db-*
 *.sqlite*

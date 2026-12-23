@@ -654,6 +654,8 @@ uv run python -m tests platform --port 5173
 
 ## 按需接入工具与技能
 
+开发时，按[开发助手技能](../README.md#开发助手技能)选择根目录 `skills/` 下的指引。下列步骤用于给运行中的 Agno 组件绑定能力。
+
 1. 在 `backend/app/tools/` 中添加小型具名函数，明确参数类型、授权主体、返回值、超时和副作用。在 `backend/tests/` 中覆盖合法参数、拒绝及失败。只将本入口需要的函数传给 `build_structured_agent(..., tools=(函数名,), tool_call_limit=3)` 或团队工厂。不要把可执行函数名交给客户端选择。
 2. 需要复用操作指引时，按 `backend/app/skills/技能名/SKILL.md` 新建只读技能。例如技能名为 `plain-text` 时，文档内容可以如下。
 

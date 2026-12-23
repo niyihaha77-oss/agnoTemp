@@ -70,6 +70,7 @@ FILES = (
     "documents/需求分析与架构选型指南.md",
     "documents/日志与可观测性规范.md",
     "documents/Docker打包准则.md",
+    "skills/agno-frontend-design.zip",
     "scripts/new_service.py",
     "scripts/check_env.py",
     "scripts/check_boundaries.py",
@@ -94,12 +95,19 @@ UI_ASSETS = {
     ".otf",
 }
 TEST_DATA = {".json", ".jsonl", ".yaml", ".yml", ".csv", ".txt"}
+DEVELOPMENT_SKILL_FILES = (
+    "*/SKILL.md",
+    "*/agents/openai.yaml",
+    "*/references/*.md",
+    "*/assets/*.svg",
+)
 # 每个目录分别列出必需的源码类型与可选资源类型。业务资源无需占位文件。
 TREES = {
     "backend/app": ({".py"}, set()),
     "backend/app/resources": (set(), {".py", ".json", ".yaml", ".yml"}),
     "frontend/src": (UI_CODE, UI_ASSETS),
     "frontend/public": (set(), UI_ASSETS),
+    "skills": ({".md"}, {".yaml", ".svg"}),
     "backend/tests": ({".py"}, TEST_DATA),
     "frontend/tests": ({".ts", ".tsx"}, TEST_DATA),
     "tests": ({".py"}, TEST_DATA),
@@ -145,6 +153,11 @@ def sources(root: Path) -> list[Path]:
                 continue
             for name in filenames:
                 path = folder / name
+                if directory == "skills" and not any(
+                    path.relative_to(base).full_match(pattern, case_sensitive=True)
+                    for pattern in DEVELOPMENT_SKILL_FILES
+                ):
+                    continue
                 prompt = name == "prompt.md" and folder.parent in (
                     root / "backend/app/agents",
                     root / "backend/app/teams",

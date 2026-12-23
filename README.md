@@ -107,7 +107,7 @@ agnoTemp/
 │   │   ├── teams/       多 Agent 协作
 │   │   ├── workflows/   步骤与组合编排
 │   │   ├── tools/       显式绑定的工具
-│   │   ├── skills/      只读技能
+│   │   ├── skills/      Agno 运行时只读技能
 │   │   ├── harness/     执行时限、输出校验与运行统计
 │   │   ├── api/         HTTP、鉴权、运行控制、AG-UI 与步骤事件
 │   │   ├── models/      本地、Azure、OpenAI 兼容适配与调用统计
@@ -128,6 +128,7 @@ agnoTemp/
 ├── tests/              联调、离线评测、打包、脚手架与边界检查
 ├── deploy/             Nginx、容器入口及可选的模型配置和追踪库挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
+├── skills/             开发助手技能与前端技能 ZIP
 ├── documents/          选型指南、开发手册、日志规范与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
@@ -141,6 +142,18 @@ agnoTemp/
 ```
 
 [后端分包](backend/README.md) · [前端分包](frontend/README.md) · [平台测试](tests/README.md)
+
+### 开发助手技能
+
+在项目对话中可直接指定文件，例如「请按 `skills/agno-architecture/SKILL.md` 分析这份 PRD，等我确认后再开发」。支持 [AGENTS.md](AGENTS.md#按任务读取开发技能) 的助手也可根据任务读取对应技能。
+
+| 任务 | 技能 |
+| --- | --- |
+| 从需求选择执行方式，明确验收和回退 | [agno-architecture](skills/agno-architecture/SKILL.md) |
+| 接入 Agent、Team 或 Workflow，联调接口和页面 | [agno-entry-development](skills/agno-entry-development/SKILL.md) |
+| 选择 React 与 Ant Design 6 组件，统一界面风格 | [agno-frontend-design](skills/agno-frontend-design/SKILL.md) · [下载 ZIP](skills/agno-frontend-design.zip) |
+
+项目已包含展开的技能文件，无需解压。根目录 `skills/` 供开发助手读取。需要让运行中的 Agent 使用指引时，按手册[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
 
 ### 测试隔离和越界确认
 
@@ -240,7 +253,8 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 位置 | 用途 | Docker 交付方式 |
 | --- | --- | --- |
 | `backend/app/agents/<id>/prompt.md`、`backend/app/teams/<id>/prompt.md` | 项目指令 | 与业务包同路径复制到镜像 |
-| `backend/app/skills/<技能名>/SKILL.md` | 只读技能 | 仅交付技能说明 |
+| `skills/` | 开发技能的 `SKILL.md`、`agents/openai.yaml`、`references/*.md`、`assets/*.svg` 和前端技能 ZIP | 不进入构建上下文和运行镜像 |
+| `backend/app/skills/<技能名>/SKILL.md` | Agno 运行时技能 | 仅交付技能说明 |
 | [backend/app/resources/](backend/README.md) | 非敏感 JSON、YAML 规则和字典 | 保留在 `/app/app/resources/` |
 | [openai.example.yml](backend/app/config/openai.example.yml) | 只随源码提供空密钥样例 | 私有模型配置通过[可选编排](deploy/compose.openai.yaml)只读挂载，镜像内不含配置文件 |
 | [frontend/src/](frontend/README.md#业务资源) | 业务代码导入的 JSON、图片和字体 | 由 Vite 打入页面或生成资源文件 |

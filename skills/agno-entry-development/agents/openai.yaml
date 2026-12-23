@@ -1,0 +1,4 @@
+interface:
+  display_name: "Agno 入口开发与联调"
+  short_description: "按已确认的方案开发 Agent、Team 或 Workflow，联调接口和页面"
+  default_prompt: "使用 $agno-entry-development 按已确认的方案接入公开入口，验证离线执行、流式结果和调试台展示。"
