@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import runpy
+import socket
 import sys
 import traceback
 from dataclasses import replace
@@ -96,6 +97,28 @@ def test_startup_classifies_failures_without_raw_messages(
     assert row["error_code"] == code
     assert hint in str(failure.value)
     assert "private-" not in caplog.text + "".join(traceback.format_exception(failure.value))
+
+
+def test_busy_port_never_reports_ready(settings, monkeypatch, service_logs):
+    for name in ("", "httpx", "httpcore", "uvicorn.error", "uvicorn.access", "uvicorn.asgi"):
+        logger = logging.getLogger(name)
+        monkeypatch.setattr(logger, "level", logger.level)
+        monkeypatch.setattr(logger, "handlers", list(logger.handlers))
+        monkeypatch.setattr(logger, "filters", list(logger.filters))
+    for source in (agent_logger, team_logger, workflow_logger):
+        monkeypatch.setattr(source, "handlers", list(source.handlers))
+    monkeypatch.setattr(registry, "ENTRIES", ())
+    with socket.create_server(("127.0.0.1", 0)) as busy:
+        port = busy.getsockname()[1]
+        options = settings.model_copy(update={"port": port, "log_level": "INFO"})
+        monkeypatch.setattr(config, "load_settings", lambda: options)
+        with pytest.raises(SystemExit) as failure:
+            runpy.run_module("app.main", run_name="__main__")
+        assert failure.value.code != 0
+    assert not service_logs("service.ready")
+    assert not service_logs("service.listening")
+    [row] = service_logs("service.start_failed")
+    assert (row["port"], row["error_code"]) == (port, "PORT_IN_USE")
 
 
 def test_standalone_factory_scrubs_child_diagnostics(monkeypatch):

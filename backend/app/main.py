@@ -1,6 +1,8 @@
 """从 backend 目录执行 uv run --locked python -m app.main。"""
 
+import errno
 import logging
+import socket
 import sys
 
 import uvicorn
@@ -49,7 +51,7 @@ except Exception as exc:
     raise RuntimeError(f"服务初始化失败 [{code}]，{_HINTS[code]}") from None
 
 if __name__ == "__main__":
-    uvicorn.run(
+    config = uvicorn.Config(
         app,
         host=settings.host,
         port=settings.port,
@@ -58,3 +60,23 @@ if __name__ == "__main__":
         log_level="error" if settings.log_level == "ERROR" else "warning",
         access_log=False,
     )
+    # Uvicorn 默认在应用生命周期开始后才绑定端口。用已监听的同一个套接字启动，
+    # 避免先探测再释放端口的竞争，也避免误报就绪后才发现地址不可用。
+    address = (settings.host, settings.port)
+    family = socket.AF_INET6 if ":" in settings.host else socket.AF_INET
+    try:
+        listener = socket.create_server(address, family=family, backlog=config.backlog)
+    except OSError as exc:
+        code = "PORT_IN_USE" if exc.errno == errno.EADDRINUSE else "LISTEN_FAILED"
+        log_event(
+            "service.start_failed",
+            level=logging.ERROR,
+            environment=settings.profile,
+            port=settings.port,
+            error_code=code,
+            error_type=type(exc).__name__,
+        )
+        raise SystemExit(f"服务监听失败 [{code}]，请检查地址和端口 {settings.port}") from None
+    with listener:
+        log_event("service.listening", environment=settings.profile, port=settings.port)
+        uvicorn.Server(config).run(sockets=[listener])

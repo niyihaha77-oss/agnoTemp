@@ -55,6 +55,11 @@ class EvaluationTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             evaluate(7777, "../probe", self.root)
 
+    def test_rejects_reserved_ids_before_opening_a_dataset(self):
+        for key in ("secret", "secrets", "credentials", "test_agent"):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "入口 ID 无效"):
+                evaluate(7777, key, self.root)
+
     def test_paid_or_authenticated_instance_is_not_invoked(self):
         self.file.write_text(json.dumps(self.row), encoding="utf-8")
         for provider, auth in (("openai", False), ("local", True)):

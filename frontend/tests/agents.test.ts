@@ -51,7 +51,8 @@ it('Agent ID 必须可用作后端模块名和前端业务目录名', () => {
   }
   for (const id of [
     'data-review', 'Review', '2review', 'a__b', 'a_', 'class', 'con', 'com1', 'node_modules',
-    'factory', 'runner', 'health', 'review_test', 'test_report', 'summary\n', '../private', '__proto__',
+    'factory', 'runner', 'health', 'secret', 'secrets', 'credentials',
+    'review_test', 'test_report', 'summary\n', '../private', '__proto__',
   ]) {
     expect(() => probe(id), id).toThrow(/Agent ID/)
   }

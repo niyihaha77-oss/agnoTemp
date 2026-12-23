@@ -13,7 +13,20 @@ from scripts.check_boundaries import ROOT, authorize, scan, violation
 from tests.scaffold.test_template import copy_template
 
 
-class HandbookTest(unittest.TestCase):
+def declaration(module: ast.Module, name: str) -> ast.Assign | ast.AnnAssign:
+    """只定位模块级声明，不依赖类型标注、空格或下一条语句。"""
+    found = []
+    for node in module.body:
+        if isinstance(node, ast.Assign | ast.AnnAssign):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            if any(isinstance(t, ast.Name) and t.id == name for t in targets):
+                found.append(node)
+    if len(found) != 1:
+        raise AssertionError(f"应有唯一的 {name} 声明")
+    return found[0]
+
+
+class HandbookFiles(unittest.TestCase):
     @staticmethod
     def blocks(chapter: str):
         return re.findall(
@@ -36,33 +49,50 @@ class HandbookTest(unittest.TestCase):
             self.enterContext(tempfile.TemporaryDirectory()), source_root=project, exclude=omit
         )
 
-        # 保留平台装配代码。业务导入和多行 ENTRIES 按 Python 语句边界处理。
         registry = "backend/app/registry.py"
-        source = (root / registry).read_text(encoding="utf-8")
+        samples = "tests/integration/smoke.py"
+        self.write_files(
+            root,
+            {
+                registry: self.empty_entries(root / registry, "ENTRIES"),
+                samples: self.empty_entries(root / samples, "SAMPLES"),
+            },
+        )
+        return root
+
+    @staticmethod
+    def empty_entries(path: Path, name: str) -> str:
+        source = path.read_text(encoding="utf-8")
         lines = source.splitlines(keepends=True)
-        for node in reversed(ast.parse(source).body):
-            if isinstance(node, ast.ImportFrom):
-                module = (node.module or "").removeprefix("app.")
-                if module.startswith(("agents.", "teams.", "workflows.")) and module not in {
+        module = ast.parse(source)
+        target = declaration(module, name)
+        for node in reversed(module.body):
+            if node is target:
+                node.value = (
+                    ast.Tuple(elts=[]) if name == "ENTRIES" else ast.Dict(keys=[], values=[])
+                )
+                lines[node.lineno - 1 : node.end_lineno] = [ast.unparse(node) + "\n"]
+            elif name == "ENTRIES" and isinstance(node, ast.ImportFrom):
+                package = (node.module or "").removeprefix("app.")
+                if package.startswith(("agents.", "teams.", "workflows.")) and package not in {
                     "agents.factory",
                     "agents.runner",
                     "teams.factory",
                     "workflows.runner",
                 }:
                     del lines[node.lineno - 1 : node.end_lineno]
-            elif isinstance(node, ast.AnnAssign | ast.Assign):
-                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-                if any(isinstance(t, ast.Name) and t.id == "ENTRIES" for t in targets):
-                    lines[node.lineno - 1 : node.end_lineno] = [
-                        "ENTRIES: tuple[Definition, ...] = ()\n"
-                    ]
-        samples = "tests/integration/smoke.py"
-        content = (root / samples).read_text(encoding="utf-8")
-        start = content.index("\nSAMPLES") + 1
-        end = content.index("def same_json(", start)
-        empty = content[:start] + "SAMPLES: dict[str, Sample] = {}\n\n\n" + content[end:]
-        self.write_files(root, {registry: "".join(lines), samples: empty})
-        return root
+            elif name == "SAMPLES":
+                # 只移除样例登记，保留相邻的校验函数和其他平台代码。
+                match node:
+                    case ast.Assign(targets=[ast.Subscript(value=ast.Name(id="SAMPLES"))]):
+                        del lines[node.lineno - 1 : node.end_lineno]
+                    case ast.Expr(
+                        value=ast.Call(
+                            func=ast.Attribute(value=ast.Name(id="SAMPLES"), attr="update")
+                        )
+                    ):
+                        del lines[node.lineno - 1 : node.end_lineno]
+        return "".join(lines)
 
     def prepare_example(self, root: Path, *, backend_only=False, extended=False) -> tuple[str, str]:
         guide = (root / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
@@ -148,47 +178,36 @@ class HandbookTest(unittest.TestCase):
         previews = "frontend/tests/previewCases.ts"
         samples = "tests/integration/smoke.py"
 
-        def insert_after(original: str, prefix: str, addition: str) -> str:
-            if addition in original:
-                return original
-            lines = [line for line in original.splitlines() if line.startswith(prefix)]
-            self.assertEqual(len(lines), 1, f"应有唯一的 {prefix} 声明")
-            return original.replace(lines[0] + "\n", lines[0] + "\n" + addition, 1)
-
-        imports, declaration = files[registry].strip().split("\n\n")
         source = (root / registry).read_text(encoding="utf-8")
-        for package, anchor in (
-            ("agents", "agents.factory"),
-            ("teams", "teams"),
-            ("workflows", "workflows"),
-        ):
-            lines = [
-                line for line in imports.splitlines() if line.startswith(f"from app.{package}.")
-            ]
-            if lines:
-                source = insert_after(source, f"from app.{anchor} import ", "\n".join(lines) + "\n")
-        start = "ENTRIES: tuple[Definition, ...] = ("
-        self.assertEqual(source.count(start), 1)
-        self.assertTrue(declaration.startswith(start) and declaration.endswith(")"))
-        entries = [item.strip() for item in declaration[len(start) : -1].split(",") if item.strip()]
-        existing = source.partition(start)[2].partition(")")[0]
-        additions = [
-            item
-            for item in entries
-            if item not in existing.replace("\n", "").replace(" ", "").split(",")
+        module = ast.parse(source)
+        block = ast.parse(files[registry])
+        current = declaration(module, "ENTRIES")
+        addition = declaration(block, "ENTRIES")
+        self.assertIsInstance(current.value, ast.Tuple)
+        self.assertIsInstance(addition.value, ast.Tuple)
+        entries = {ast.unparse(item): item for item in current.value.elts}
+        entries.update({ast.unparse(item): item for item in addition.value.elts})
+        current.value.elts = list(entries.values())
+        lines = source.splitlines(keepends=True)
+        lines[current.lineno - 1 : current.end_lineno] = [ast.unparse(current) + "\n"]
+        imports = [
+            n for n in module.body if isinstance(n, ast.ImportFrom) and n.lineno < current.lineno
         ]
-        if additions:
-            if not existing.strip():
-                source = source.replace(start + existing + ")", declaration, 1)
-            else:
-                combined = ", ".join([existing.strip().rstrip(","), *additions])
-                source = source.replace(start + existing + ")", start + combined + ")", 1)
-        files[registry] = source
-        files[samples] = insert_after(
-            (root / samples).read_text(encoding="utf-8"),
-            "SAMPLES: dict[str, Sample] = {}",
-            files[samples],
-        )
+        known = {ast.unparse(n) for n in imports}
+        anchor = imports[-1].end_lineno
+        lines[anchor:anchor] = [
+            ast.unparse(n) + "\n"
+            for n in block.body
+            if isinstance(n, ast.ImportFrom) and ast.unparse(n) not in known
+        ]
+        files[registry] = "".join(lines)
+
+        content = (root / samples).read_text(encoding="utf-8")
+        lines = content.splitlines(keepends=True)
+        anchor = declaration(ast.parse(content), "SAMPLES").end_lineno
+        if files[samples] not in content:
+            lines.insert(anchor, files[samples])
+        files[samples] = "".join(lines)
         if previews in files:
             # Map.set 覆盖同名练习数据，保留其他定制组件的验收样例。
             content = (root / previews).read_text(encoding="utf-8")
@@ -218,53 +237,7 @@ class HandbookTest(unittest.TestCase):
             destination.write_text(body, encoding="utf-8")
         self.assertTrue(authorize(scan(root), "运行手册示例"))
 
-    def test_registered_example_is_not_duplicated(self):
-        root = self.handbook_copy()
-        self.prepare_example(root)
-        self.prepare_composition(root)
-        targets = (
-            root / "backend/app/registry.py",
-            root / "frontend/tests/previewCases.ts",
-            root / "tests/integration/smoke.py",
-        )
-        registered = [path.read_bytes() for path in targets]
-        self.prepare_example(root)
-        self.prepare_composition(root)
-        self.assertEqual([path.read_bytes() for path in targets], registered)
-
-    def test_handbook_is_independent_of_an_extended_project(self):
-        project = self.handbook_copy()
-        backend_test, _ = self.prepare_example(project, extended=True)
-        self.prepare_composition(project)
-        samples = "tests/integration/smoke.py"
-        content = (project / samples).read_text(encoding="utf-8")
-        self.write_files(
-            project, {samples: content.replace("SAMPLES: dict[str, Sample] = {}", "SAMPLES = {}")}
-        )
-        target = Path("backend") / backend_test
-        original = (project / target).read_bytes()
-        exercise = self.handbook_copy(project)
-        self.prepare_example(exercise)
-        self.prepare_composition(exercise)
-        self.assertNotEqual((exercise / target).read_bytes(), original)
-        self.assertEqual((project / target).read_bytes(), original)
-        subprocess.run(
-            [
-                sys.executable,
-                "-X",
-                "utf8",
-                "-m",
-                "pytest",
-                "-q",
-                backend_test,
-                "tests/test_registry.py::test_project_catalog_matches_acceptance_ids",
-            ],
-            cwd=project / "backend",
-            check=True,
-            timeout=180,
-        )
-
-    def test_agent_from_handbook(self):
+    def build_handbook(self) -> Path:
         root = self.handbook_copy()
         pytest = [sys.executable, "-X", "utf8", "-m", "pytest", "-q"]
         backend_test, _ = self.prepare_example(root, backend_only=True)
@@ -292,3 +265,88 @@ class HandbookTest(unittest.TestCase):
             check=True,
             timeout=180,
         )
+        return root
+
+
+class HandbookTest(HandbookFiles):
+    @staticmethod
+    def replace_declaration(path: Path, name: str, replacement: str) -> str:
+        source = path.read_text(encoding="utf-8")
+        node = declaration(ast.parse(source), name)
+        lines = source.splitlines(keepends=True)
+        lines[node.lineno - 1 : node.end_lineno] = [replacement + "\n"]
+        return "".join(lines)
+
+    def test_uses_declarations_instead_of_exact_source_layout(self):
+        project = self.handbook_copy()
+        registry = "backend/app/registry.py"
+        samples = "tests/integration/smoke.py"
+        self.write_files(
+            project,
+            {
+                registry: self.replace_declaration(project / registry, "ENTRIES", "ENTRIES = (\n)"),
+                samples: self.replace_declaration(
+                    project / samples,
+                    "SAMPLES",
+                    "SAMPLES = dict()\n\n\ndef nearby_helper():\n    return len(SAMPLES)",
+                ),
+            },
+        )
+        root = self.handbook_copy(project)
+        self.prepare_example(root)
+        self.prepare_composition(root)
+        result = (root / samples).read_text(encoding="utf-8")
+        self.assertIn("def nearby_helper()", result)
+        self.assertIn('SAMPLES["first_line"]', result)
+        self.assertIn('SAMPLES["checked"]', result)
+        entries = (root / registry).read_text(encoding="utf-8")
+        self.assertIn("ENTRIES = (FIRST_LINE, COUNTS, CLEAN, CHECKED)", entries)
+
+    def test_registered_example_is_not_duplicated(self):
+        root = self.handbook_copy()
+        self.prepare_example(root)
+        self.prepare_composition(root)
+        targets = (
+            root / "backend/app/registry.py",
+            root / "frontend/tests/previewCases.ts",
+            root / "tests/integration/smoke.py",
+        )
+        registered = [path.read_bytes() for path in targets]
+        self.prepare_example(root)
+        self.prepare_composition(root)
+        self.assertEqual([path.read_bytes() for path in targets], registered)
+
+    def test_handbook_is_independent_of_an_extended_project(self):
+        project = self.handbook_copy()
+        backend_test, _ = self.prepare_example(project, extended=True)
+        self.prepare_composition(project)
+        samples = "tests/integration/smoke.py"
+        self.write_files(
+            project,
+            {samples: self.replace_declaration(project / samples, "SAMPLES", "SAMPLES = {}")},
+        )
+        target = Path("backend") / backend_test
+        original = (project / target).read_bytes()
+        exercise = self.handbook_copy(project)
+        self.prepare_example(exercise)
+        self.prepare_composition(exercise)
+        self.assertNotEqual((exercise / target).read_bytes(), original)
+        self.assertEqual((project / target).read_bytes(), original)
+        subprocess.run(
+            [
+                sys.executable,
+                "-X",
+                "utf8",
+                "-m",
+                "pytest",
+                "-q",
+                backend_test,
+                "tests/test_registry.py::test_project_catalog_matches_acceptance_ids",
+            ],
+            cwd=project / "backend",
+            check=True,
+            timeout=180,
+        )
+
+    def test_agent_from_handbook(self):
+        self.build_handbook()

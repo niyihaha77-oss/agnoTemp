@@ -70,7 +70,7 @@
 | 平台验收规则 | `uv run --python 3.13 python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform` |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run --python 3.13 python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
 | 入口质量评测 | `uv run --python 3.13 python -m tests eval <入口ID> --port <端口>`，仅对免令牌 local 服务运行指定入口 |
-| 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、注册和手册示例。示例只在手册维护，修改代码块或文件路径后运行 `tests.scaffold.test_handbook`。涉及代理和部署时，再在干净副本验证 Vite 和部署页面 |
+| 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、真实清单和调试台样例，通用页面也要登记。示例只在手册维护。修改代码块或文件路径后运行 `tests.scaffold.test_handbook`。涉及联调、评测、追踪或部署时，按[手册完整演练](tests/README.md#手册完整演练)用临时副本验收 |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。
 

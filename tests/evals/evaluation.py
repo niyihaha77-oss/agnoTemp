@@ -9,7 +9,13 @@ from tests.integration.smoke import local_service, same_json
 
 
 def _cases(root: Path, entry_id: str) -> list[dict]:
-    if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z0-9]+)*", entry_id):
+    rules_path = Path(__file__).resolve().parents[2] / "backend/app/resources/agent_id.json"
+    rules = json.loads(rules_path.read_text(encoding="utf-8"))
+    if (
+        not re.fullmatch(rules["pattern"], entry_id)
+        or entry_id in rules["reservedNames"]
+        or any(part in rules["reservedParts"] for part in entry_id.split("_"))
+    ):
         raise RuntimeError("入口 ID 无效")
     path = root / f"{entry_id}.jsonl"
     if not path.is_file() or path.is_symlink():

@@ -1,12 +1,16 @@
 """校验公共入口和 Agno 组合调用的最终输出，屏蔽上游错误正文。"""
 
+import json
 from dataclasses import fields
+from functools import cache
 
 from agno.run.agent import RunOutput
 from agno.run.base import RunStatus
 from agno.run.team import TeamRunOutput
 
-from .execution import RunError, observe_run
+from app.core.observability import request_context
+
+from .execution import RunError, active_run, observe_run
 
 # Agno 原生响应默认还包含消息历史、工具结果、模型详情和成员的中间产物。
 # 使用同一 SDK 类型返回公开字段，保留原生序列化和嵌套执行需要的标识。
@@ -34,17 +38,62 @@ def require_completed(component_id: str, status: RunStatus) -> None:
         raise RunError(component_id)
 
 
-def validated_object(component, content, *, from_json=False):
+def _object_json(payload) -> str:
+    if not isinstance(payload, dict):
+        raise ValueError
+    return json.dumps(
+        payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False
+    )
+
+
+def _validate(component, content, *, from_json=False):
     schema = component.output_schema
     result = schema.model_validate_json(content) if from_json else schema.model_validate(content)
     # 自定义序列化器的实际返回类型可能与声明的 JSON Schema 不同。
     try:
         serialized = result.model_dump(mode="json", by_alias=True)
-    except ValueError:
+        encoded = _object_json(serialized)
+    except (TypeError, ValueError):
         raise RunError(component.id, "OUTPUT_VALIDATION_FAILED") from None
-    if not isinstance(serialized, dict):
-        raise RunError(component.id, "OUTPUT_VALIDATION_FAILED")
+    return result, serialized, encoded
+
+
+def validated_object(component, content, *, from_json=False):
+    result, serialized, _ = _validate(component, content, from_json=from_json)
+    # 只有最外层 HTTP 响应改用已校验的对象。Python 调用与编排中的成员保留业务模型。
+    if request_context.get() is not None and active_run.get() is None:
+        return serialized
     return result
+
+
+@cache
+def _needs_render(schema) -> bool:
+    # 会改写字段或文本的模型须等到完整对象通过校验，再交付最终文本。
+    if any(not field.is_required() for field in schema.model_fields.values()):
+        return True
+    return any(
+        schema.model_config.get(key)
+        for key in ("str_strip_whitespace", "str_to_lower", "str_to_upper")
+    ) or schema.model_json_schema(mode="validation") != schema.model_json_schema(
+        mode="serialization"
+    )
+
+
+def _stream_object(component, text: str, final: str, render: bool) -> str:
+    # 同时检查真实分片与上游完成事件。前置校验器不能把数组或标量伪装成成功对象。
+    try:
+        signature = _object_json(json.loads(text))
+        if text != final and signature != _object_json(json.loads(final)):
+            raise ValueError
+        _, _, encoded = _validate(component, text, from_json=True)
+        if render:
+            return encoded
+        # 直传分片无法撤回。若校验器改变了实际值，禁止报告成功。
+        if signature != encoded:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise RunError(component.id, "OUTPUT_VALIDATION_FAILED") from None
+    return text
 
 
 def _check_event(component, event, completed) -> None:
@@ -126,23 +175,37 @@ class StructuredStream:
 
     async def arun(self, **kwargs):
         family = self.event_family
-        completed = None
+        completed = pending = None
+        parts = []
         kwargs.pop("stream", None)
         kwargs.update(stream_events=True, output_schema=self.output_schema)
         try:
             with observe_run(self, kwargs) as run:
                 # AG-UI 将注册的组件保存在路由闭包中，每次执行单独复制其运行状态。
                 component = self.deep_copy()
+                render = _needs_render(self.output_schema)
                 async for event in run.events(super(StructuredStream, component).arun, **kwargs):
                     _check_event(self, event, completed)
                     if event.event == family.run_completed:
-                        validated_object(self, event.content, from_json=True)
                         completed = event
-                    elif event.event in (family.run_started, family.run_content):
+                    elif event.event == family.run_started:
                         yield public_output(event)
+                    elif event.event == family.run_content and event.content is not None:
+                        if not isinstance(event.content, str):
+                            raise RunError(self.id, "OUTPUT_VALIDATION_FAILED")
+                        parts.append(event.content)
+                        if render:
+                            pending = event
+                        else:
+                            yield public_output(event)
                 if completed is None:
                     raise RunError(self.id, "STREAM_INCOMPLETE")
                 result = public_output(completed)
+                result.content = _stream_object(self, "".join(parts), completed.content, render)
+                if pending is not None:
+                    chunk = public_output(pending)
+                    chunk.content = result.content
+                    yield chunk
             yield result
         except Exception:
             # AG-UI 会把异常消息放进 RUN_ERROR，禁止返回供应商原文。

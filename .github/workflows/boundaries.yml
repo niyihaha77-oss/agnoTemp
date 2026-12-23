@@ -47,15 +47,17 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           package-manager-cache: false
-      - name: Check Docker runtime dependencies and the Nginx upstream
-        run: python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env
-      - name: Verify the empty starter and actual public entries
-        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
-      - name: Verify contracts, composition, tools, execution limits and observability
-        run: uv run --directory backend --locked pytest -q tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+      - name: Check Docker dependencies, the Nginx upstream and offline evaluations
+        run: python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation
+      - name: Verify native and public entries against the acceptance samples
+        run: uv run --directory backend --locked pytest -q tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
+      - name: Verify the empty starter, HTTP contracts, composition, tools, execution limits and observability
+        run: uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
       - name: Install locked workbench dependencies
         run: npm --prefix frontend ci --no-audit --no-fund
       - name: Verify workbench registration, request diagnostics and stream privacy
         run: npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
+      - name: Exercise all current entries and workbench previews against a local service
+        run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
       - name: Test and build the handbook examples
         run: uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook

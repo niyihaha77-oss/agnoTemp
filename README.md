@@ -205,6 +205,8 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 空注册表只装配 FastAPI 和平台接口。注册后重启后端即可启用 AgentOS。JSON 请求接受 `text`（去除首尾空白后 1 至 6000 个 Unicode 码点）及可选 `biz_id`。扩展字段需在请求类中[实现输入映射](documents/Agent开发操作手册.md#扩展-json-请求字段)。原生表单和 AG-UI 各有独立的请求结构。
 
+默认不开放依赖 AgentOS 数据库的历史查询、会话、记忆、评测、指标和追踪接口。知识库接口需要带内容存储的知识实例。执行接口可独立使用，开启[本机追踪](documents/日志与可观测性规范.md#本机追踪与查询)也不会公开数据库。
+
 平台 JSON 在输出不合规时返回 502。发送响应头前，执行超时返回 504，未处理异常返回 500 和请求 ID。流式调用需核对[完成事件与输出契约](backend/README.md#输出校验与失败处理)。
 
 配置服务令牌后，访问受保护接口使用 `Authorization: Bearer <令牌>`。健康检查和调试台静态资源可公开访问。内网 HTTP 可用合成数据调试，生产或传输令牌、业务正文时使用 HTTPS。
@@ -217,7 +219,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 ### Agent ID
 
-ID 以小写字母开头，单词由小写字母或数字组成，用单个下划线分隔。前后端共用[命名规则与保留字](backend/app/resources/agent_id.json)。
+ID 以小写字母开头，单词由小写字母或数字组成，用单个下划线分隔。前后端和评测工具共用[命名规则与保留字](backend/app/resources/agent_id.json)。`secret`、`secrets`、`credentials` 会使同名页面或评测文件命中凭据过滤规则，已列为保留名称。`secret_review` 这类完整名称可用。
 
 业务路由优先使用 `/api/<id>`。自定义路径须避开平台及框架保留的根路径和子路径，包括 `/metrics`、`/traces` 和 `/trace_session_stats`。例如 `/api/metrics` 可用，`/metrics/report` 会被拒绝。
 
@@ -260,6 +262,8 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
 | 离线质量评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run --python 3.13 python -m tests eval <id>` |
 | 修改调试台入口 | `frontend` | `npm test -- tests/agents.test.ts tests/Workbench.test.tsx` |
+| 当前项目跨端登记 | 根目录 | 安装前端依赖后执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project` |
+| 手册示例端到端验收 | 根目录 | [手册完整演练](tests/README.md#手册完整演练)，含 Vite、离线评测、本机追踪与容器页面 |
 | 修改前端契约和交互 | `frontend` | `npm test -- tests/contracts.test.ts tests/Workbench.test.tsx` |
 | 修改分片处理 | `frontend` | `npm test -- tests/stream.test.ts` |
 | 前端测试类型 | `frontend` | `npm run typecheck:tests` |

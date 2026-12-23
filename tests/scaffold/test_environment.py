@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from backend.app.core.profile import select_profile
+from tests.packaging.test_build import BASH, run_entrypoint
 
 
 class EnvironmentTest(unittest.TestCase):
@@ -186,15 +187,25 @@ class ComposeProfileTest(unittest.TestCase):
             service = self.service(tmp, host)
             self.assertNotIn("AGENT_API_KEY", service["environment"])
             self.assertNotIn("MODEL_PROVIDER", service["environment"])
+            self.assertNotIn("AGENT_HOST", service["environment"])
+            self.assertNotIn("AGENT_PORT", service["environment"])
             self.assertEqual(str(service["ports"][0]["published"]), "18778")
             self.assertEqual(service["ports"][0]["target"], 80)
             (folder / "test.env").write_text(
                 "MODEL_PROVIDER=local\nAGENT_API_KEY=file-only\nAGENT_PORT=7778\n",
                 encoding="utf-8",
             )
-            actual = self.service(tmp, host)["environment"]
-            self.assertEqual(actual["MODEL_PROVIDER"], "local")
-            self.assertEqual(actual["AGENT_API_KEY"], "file-only")
+            configured = self.service(tmp, host)["environment"]
+            self.assertEqual(configured["MODEL_PROVIDER"], "local")
+            self.assertEqual(configured["AGENT_API_KEY"], "file-only")
+            self.assertEqual(configured["AGENT_PORT"], "7778")
+            if not BASH:
+                self.skipTest("验证容器入口的最终监听地址需要 Bash")
+            result = run_entrypoint(configured)
+            self.assertEqual(result.returncode, 23, result.stderr)
+            host, port = result.stdout.strip().split(":")
+            actual = {"AGENT_HOST": host, "AGENT_PORT": port}
+            self.assertEqual(actual["AGENT_HOST"], "127.0.0.1")
             self.assertEqual(actual["AGENT_PORT"], "7777")
 
     def test_rejects_legacy_selector_from_host_or_environment_file(self):

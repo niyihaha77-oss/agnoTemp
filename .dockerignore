@@ -49,7 +49,7 @@ backend/app/skills/*/**
 !frontend/public/**/*.woff2
 !frontend/public/**/*.ttf
 !frontend/public/**/*.otf
-# secrets 作为 Agent ID 时仅保留业务包根目录的源码。
+# 前端内部目录 features/secrets/ 仅保留直接包含的源码。
 frontend/**/secrets/**
 !frontend/src/features/secrets/*.ts
 !frontend/src/features/secrets/*.tsx

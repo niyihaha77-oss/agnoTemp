@@ -11,7 +11,7 @@
 5. Team 使用 [TeamSpec 和团队工厂](app/teams/)。业务工厂接收 `settings` 和关键字 `streaming=False`，显式创建各成员和模型，声明协调方式与工具预算。普通和流式组件的 ID 与输出类型必须相同。Workflow 使用 [WorkflowSpec 和 ValidatedWorkflow](app/workflows/)，工厂接收 `settings`。混合方案按外层执行结构注册。
 6. 用 [build_model](app/models/factory.py) 选择本地、Azure OpenAI 或兼容模型。用 [LocalModel](app/models/local.py) 实现不联网的确定性路径。对外部 I/O 设置超时、重试上限和失败路径。
 7. [工具](app/tools/)按组件显式列出，技能按名称加载只读 [SKILL.md](app/skills/)。敏感操作先设计权限、批准和幂等控制。保留 [Harness](app/harness/) 的输出校验、执行时限与失败语义。禁止用模型自评代替代码校验或鉴权。
-8. 按[后端契约](README.md#输出校验与失败处理)验证原生表单、JSON 和适配的流式接口。自定义路径同步[前端代理](../frontend/README.md#自定义接口代理)和平台验收。内部委派和步骤要验证最终效果、异常与取消，不能靠最终文本猜测是否曾调用某个成员。
+8. 按[后端契约](README.md#输出校验与失败处理)验证原生表单、JSON 和流式接口。比较实际分片拼出的对象、序列化别名、默认值和空值，失败时同时核对终止事件和运行日志。自定义路径同步[前端代理](../frontend/README.md#自定义接口代理)和平台验收。内部委派和步骤要验证最终效果、异常与取消。
 
 ## JSON 请求映射
 

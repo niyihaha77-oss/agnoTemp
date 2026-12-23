@@ -153,7 +153,7 @@ def sources(root: Path) -> list[Path]:
                     missing.discard(path.suffix)
         if missing:
             raise ValueError(f"缺少模板文件 {directory} 下的 {sorted(missing)}")
-    # secrets 也可以是业务 ID，仅保留该业务包根目录的源码。
+    # 前端内部目录 features/secrets/ 仅保留直接包含的源码。
     feature = root / "frontend/src/features/secrets"
     if feature.is_dir():
         for path in feature.iterdir():

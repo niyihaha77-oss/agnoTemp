@@ -12,6 +12,7 @@ from shutil import copytree
 import httpx
 import pytest
 from agno.db.sqlite import SqliteDb
+from agno.knowledge.knowledge import Knowledge
 from agno.models.response import ModelResponse
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.trace import NonRecordingSpan, SpanContext, get_tracer_provider, use_span
@@ -72,6 +73,13 @@ async def test_local_store_does_not_expose_unconfigured_agentos_routes(
             "/traces",
             "/traces/{trace_id}",
             "/trace_session_stats",
+            "/sessions",
+            "/memories",
+            "/memory_topics",
+            "/user_memory_stats",
+            "/eval-runs",
+            "/knowledge/content",
+            "/knowledge/config",
         ):
             assert path not in paths
             method = "POST" if path.endswith("refresh") else "GET"
@@ -79,6 +87,16 @@ async def test_local_store_does_not_expose_unconfigured_agentos_routes(
                 await client.request(method, path.replace("{trace_id}", "a" * 32))
             ).status_code == 404
         assert "/agents/{agent_id}/runs" in paths
+        assert "post" in paths["/agents/{agent_id}/runs"]
+        assert not any(
+            path.startswith(
+                ("/sessions/", "/memories/", "/knowledge/", "/databases/", "/eval-runs/")
+            )
+            or path == "/optimize-memories"
+            or ("/runs" in path and "get" in methods)
+            for path, methods in paths.items()
+        )
+        assert (await client.post("/api/probe", json={"text": "ok"})).json() == {"value": "ok"}
 
 
 def test_explicit_agentos_database_keeps_native_routes(options, tmp_path, monkeypatch):
@@ -93,6 +111,60 @@ def test_explicit_agentos_database_keeps_native_routes(options, tmp_path, monkey
         monkeypatch.setattr(registry, "ENTRIES", (replace(definition, factory=factory),))
         paths = create_app(options()).openapi()["paths"]
         assert "/traces" in paths and "/metrics" in paths
+        assert {"/sessions", "/memories", "/eval-runs", "/memory_topics"} <= paths.keys()
+        assert "get" in paths["/agents/{agent_id}/runs"]
+        assert "/knowledge/content" not in paths
+
+
+def test_knowledge_routes_follow_the_configured_store(options, tmp_path, monkeypatch):
+    definition = probe_spec()
+    with closing(SqliteDb(db_file=str(tmp_path / "contents.db"))) as db:
+
+        def factory(model, *, streaming=False):
+            agent = definition.factory(model, streaming=streaming)
+            agent.knowledge = Knowledge(contents_db=db)
+            return agent
+
+        monkeypatch.setattr(registry, "ENTRIES", (replace(definition, factory=factory),))
+        paths = create_app(options()).openapi()["paths"]
+        assert {"/knowledge/content", "/knowledge/config"} <= paths.keys()
+        assert "/sessions" not in paths
+
+
+async def test_token_as_request_id_is_replaced_in_logs_and_spans(
+    options, monkeypatch, service_logs, caplog
+):
+    key = "synthetic-token-as-request-id"
+    settings = options(AGENT_API_KEY=key)
+    headers = {"X-Correlation-ID": key}
+    async with client_for(settings, monkeypatch) as client:
+        denied = await client.get("/api/v1/catalog", headers=headers)
+        assert denied.status_code == 401
+        response = await client.post(
+            "/api/probe", json={"text": "ok"}, headers={**headers, "Authorization": f"Bearer {key}"}
+        )
+        assert response.status_code == 200
+    request_id = response.headers["x-correlation-id"]
+    denied_id = denied.headers["x-correlation-id"]
+    assert len({key, request_id, denied_id}) == 3
+    assert key not in caplog.text
+    assert service_logs("auth.denied")[0]["correlation_id"] == denied_id
+    for event in ("run.started", "run.finished", "http.request.completed"):
+        assert service_logs(event)[0]["correlation_id"] == request_id
+    assert trace_report.report(settings.trace_file, correlation_id=request_id)
+    assert not trace_report.report(settings.trace_file, correlation_id=key)
+
+
+async def test_rejected_bearer_is_not_echoed_as_correlation_id(options, monkeypatch, caplog):
+    invalid = "invalid-synthetic-credential"
+    async with client_for(options(AGENT_API_KEY="configured"), monkeypatch) as client:
+        response = await client.get(
+            "/api/v1/catalog",
+            headers={"Authorization": f"bearer  {invalid}", "X-Correlation-ID": invalid},
+        )
+    assert response.status_code == 401
+    assert response.headers["x-correlation-id"] != invalid
+    assert invalid not in caplog.text
 
 
 async def test_sqlite_trace_matches_run_without_raw_payloads(options, monkeypatch, service_logs):

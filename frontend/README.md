@@ -52,7 +52,7 @@ npm run dev
 
 在 `src/features/<id>/` 下用 `import labels from './labels.json'` 读取文案，用 `import iconUrl from './contract.svg'` 引用图片。Vite 会处理实际引用的资源，文件可能内联或改名。需要保留固定路径时，按需创建 `frontend/public/`。例如 `public/guide/brand.svg` 部署后可由 `/home/guide/brand.svg` 访问。
 
-独立服务和 Docker 支持这两个目录中的 `.json`、`.svg`、`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.avif`、`.ico`、`.woff`、`.woff2`、`.ttf`、`.otf`。仅放可公开内容，尤其不要把本机配置放到 `public/`，本地 Vite 会直接提供该目录的文件。使用 `secrets` 作 Agent ID 时，其业务包根目录只交付 `.ts`、`.tsx`、`.css` 源码。其他资源放到普通资源目录，遵循[资源交付范围](../README.md#资源交付范围)。
+独立服务和 Docker 支持这两个目录中的 `.json`、`.svg`、`.png`、`.jpg`、`.jpeg`、`.gif`、`.webp`、`.avif`、`.ico`、`.woff`、`.woff2`、`.ttf`、`.otf`。仅放可公开内容，尤其不要把本机配置放到 `public/`，本地 Vite 会直接提供该目录的文件。入口命名遵循[共享规则](../README.md#agent-id)，避开 `secret`、`secrets` 和 `credentials`。普通资源遵循[资源交付范围](../README.md#资源交付范围)。
 
 ## 定向检查
 

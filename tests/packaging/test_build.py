@@ -87,25 +87,29 @@ esac
 """
 
 
-@unittest.skipUnless(BASH, "需要 Bash，Windows 可使用 Git Bash")
-class BuildTest(unittest.TestCase):
-    def test_container_uses_nginx_upstream_with_local_env(self):
-        # 只替换进程和容器工作目录，保留入口脚本的环境设置与退出处理。
-        command = """
+def run_entrypoint(environment: dict[str, str]) -> subprocess.CompletedProcess:
+    # 只替换进程和容器工作目录，保留入口脚本的环境设置与退出处理。
+    command = """
 cd() { [[ "$1" == /app ]]; }
 python() { echo "$AGENT_HOST:$AGENT_PORT"; return 23; }
 nginx() { exec sleep 15; }
 source deploy/entrypoint.sh
 """
-        result = subprocess.run(
-            [BASH, "-c", command],
-            cwd=ROOT,
-            env={**os.environ, "AGENT_HOST": "0.0.0.0", "AGENT_PORT": "7778"},
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=10,
-        )
+    return subprocess.run(
+        [BASH, "-c", command],
+        cwd=ROOT,
+        env={**os.environ, **environment},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+
+
+@unittest.skipUnless(BASH, "需要 Bash，Windows 可使用 Git Bash")
+class BuildTest(unittest.TestCase):
+    def test_container_uses_nginx_upstream_with_local_env(self):
+        result = run_entrypoint({"AGENT_HOST": "0.0.0.0", "AGENT_PORT": "7778"})
         self.assertEqual(result.returncode, 23, result.stderr)
         listener = result.stdout.strip()
         self.assertEqual(listener, "127.0.0.1:7777")

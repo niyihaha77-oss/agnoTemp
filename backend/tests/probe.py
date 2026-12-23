@@ -27,13 +27,13 @@ class ProbeModel(LocalModel):
         return ProbeResult(value=text)
 
 
-def probe_spec(agent_id: str = "probe") -> AgentSpec:
+def probe_spec(agent_id: str = "probe", *, schema: type[BaseModel] = ProbeResult) -> AgentSpec:
     def factory(model, *, streaming=False):
         return build_structured_agent(
             model,
             agent_id=agent_id,
             name="协议探针",
-            output_schema=ProbeResult,
+            output_schema=schema,
             streaming=streaming,
             instructions="仅返回约定的结构。",
         )

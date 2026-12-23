@@ -14,7 +14,7 @@
 
 ## 契约与交互
 
-- 将网络响应视为 `unknown`。先用 Zod 严格校验，再交给类型化结果组件。接口枚举、字段类型及空值规则与后端保持一致。避免 `any`、非必要类型断言或关闭编译检查。
+- 将网络响应视为 `unknown`。先用 Zod 严格校验，再交给类型化结果组件。字段名使用后端的序列化别名，核对枚举、类型、空值和默认值。通用页面同样需要 `previewCases`，用[当前项目联调](../tests/README.md#本地复现-github-actions)比对真实清单。避免 `any`、非必要类型断言或关闭编译检查。
 - 使用 `fetch` 与 `AbortController`。按 UTF-8 字节流和 SSE 空行解码，按顺序拼接 `delta`。缺少开始或完成事件、解析失败、`RUN_ERROR`、已取消请求均不得展示为成功。保留步骤名，禁止展示或复制未经校验的片段。
 - 令牌仅存在页面内存并放入 `Authorization`。禁止写入前端环境变量、地址、日志、浏览器持久存储或示例。用户正文与模型结果以文本展示，不使用 `dangerouslySetInnerHTML`。
 - 请求 ID 同时用于 `X-Correlation-ID` 和 AG-UI 的 `runId`。修改发起逻辑时覆盖内网 HTTP 缺少 `randomUUID` 的情形。结果契约要求保留连续空格时，用浏览器核对可见文本与 JSON。

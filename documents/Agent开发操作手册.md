@@ -11,6 +11,7 @@
 | 实现首个 Agent | [明确契约](#明确契约) · [后端开发](#后端开发) · [前端开发](#前端开发) |
 | 联调与部署 | [平台验收](#平台验收) · [调试与定位](#调试与定位) · [容器部署](#容器部署) · [生产配置与离线交付](#生产配置与离线交付) |
 | 创建独立服务 | [独立服务初始化](#独立服务初始化) · [新业务 Agent 开发检查清单](#新业务-agent-开发检查清单) |
+| 自动验证手册示例 | [手册完整演练](../tests/README.md#手册完整演练)，在临时副本完成构建、联调、评测、追踪与部署 |
 
 ## 先确认架构
 
@@ -73,6 +74,8 @@ Windows PowerShell 使用 `curl.exe`。默认健康响应包含 `status=ok`、`p
 ## 明确契约
 
 示例 ID 为 `first_line`。输入为多行文本，输出为首个非空行。去除该行两端空白，保留内部空格。练习使用本地确定性规则，便于离线验证。使用云模型时需要单独评估实际输出。
+
+自选 ID 先查[共享保留字](../README.md#agent-id)。`secret`、`secrets`、`credentials` 与敏感文件名冲突。输出字段以 Pydantic 的序列化名称为准，例如使用 `serialization_alias="displayName"` 时，前端 Zod、接口样例和评测都应读取 `displayName`。同时核对空值和默认值。
 
 | 条件 | 预期 |
 | --- | --- |
@@ -315,6 +318,8 @@ cd ..
 成功后 `frontend/dist/` 包含入口页面、CSS、JavaScript 和依赖分块。构建失败时停止后续交付，防止把上一次构建的页面当成本次结果。
 
 ## 平台验收
+
+已安装前端依赖时，可在仓库根执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project`。命令使用独立端口验证当前交付源码的真实入口、接口样例和页面样例，通用页面也要登记。下面的步骤另行验证开发代理和原生接口。
 
 按[验证空项目](#验证空项目)的终端一、二命令重新启动两个服务。确保浏览器访问 [Vite](http://127.0.0.1:5173/home/)。后端不会自动重新加载新增的 Python 包。
 
@@ -696,6 +701,8 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | 现象 | 排查步骤 |
 | --- | --- |
 | 页面显示未接入 | 查看 `GET /api/v1/catalog` 和 `backend/app/registry.py` 中的 `ENTRIES`，确认端口。注册后重启后端并刷新入口。只有自定义展示组件变化才需要更新前端 |
+| 启动时出现 `PORT_IN_USE` 或 `LISTEN_FAILED` | 检查本机端口和监听地址，换端口后同步 `API_PROXY_TARGET`。容器只需调整 `AGENT_HTTP_PORT`。启动后再用 `/api/health` 确认 |
+| 运行表单可用，会话、追踪或知识接口返回 404 | 默认未配置 AgentOS 数据库和知识内容存储。核对开发环境的 `/openapi.json`。本机追踪使用[只读命令](#跟踪一次调用)查询 |
 | 无法连接或 404 | 先请求后端 `/api/health`，再请求 Vite 同路径。检查代理目标和自定义前缀。静态页面部署在 `/home/` |
 | 健康正常，点击运行却没有 POST | 先检查页面提示。普通 HTTP 内网可用 `crypto.getRandomValues` 生成请求 ID。若浏览器缺少可用的随机数接口，请改用 HTTPS 或更换浏览器 |
 | 本机生效，容器中的模型或鉴权状态不变 | 确认 `SPRING_PROFILES_ACTIVE`、目标环境的 `.env` 和附加挂载。按[配置对照表](../README.md#启动方式与配置来源)重新创建容器，检查 `/api/health`，避免打印完整的容器配置 |
@@ -703,6 +710,7 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 | 供应商返回 401 或 `invalid_api_key` | 核对私有配置中的密钥、地域和[计费方案对应的基础地址](https://help.aliyun.com/zh/model-studio/base-url)。本例使用百炼北京按量付费接口。轮换后保存文件并重启服务，避免打印密钥或重复重试 |
 | 返回 422 | 检查请求协议、字段名、空白和长度。`/docs` 中的 JSON、原生表单与 AG-UI 是三个独立入口 |
 | 返回 502、`RunError` 或 `RUN_ERROR` | 丢弃本次未完成的输出。按响应头 `X-Correlation-ID` 检索 `correlation_id`，查看 `run.finished` 的 `outcome` 和 `error_code`。即使 HTTP 为 200，流仍可能失败。按[错误码与排查步骤](日志与可观测性规范.md)用合成输入复现 |
+| AG-UI 到末尾才显示结果 | 带默认字段、字符串规范化或不同输入输出 Schema 时，先验证完整对象再发送。普通流式输出可先预览，收到 `RUN_FINISHED` 后再使用，详见[输出校验](../backend/README.md#输出校验与失败处理) |
 | 返回 504 或流中途超时 | `RUN_TIMEOUT` 表示请求总预算耗尽，核对 `budget_ms` 与重试次数。`MODEL_TIMEOUT` 表示模型调用超时，检查供应商和单次请求时限 |
 | 请求慢或工具失败 | 先查 `run.finished` 的 `duration_ms`、`ttft_ms`、`model_calls`、`tool_errors` 和 `step_errors`。需要定位具体调用时，按下方步骤开启本机追踪后复现 |
 | 页面报告响应字段错误 | 对比后端 Pydantic 和前端 Zod，检查空白、未知字段与类型。用接口用例复现，再验证受影响文件 |
@@ -934,7 +942,7 @@ export SPRING_PROFILES_ACTIVE=dev
 export AGENT_HTTP_PORT=18778
 ```
 
-先运行 `docker compose -p status-check ps -a` 确认该项目名下没有已有容器。逐条执行，核对 `port` 输出为 `127.0.0.1:18778` 后再验收。Compose 会固定容器内后端端口为 7777。
+先运行 `docker compose -p status-check ps -a` 确认该项目名下没有已有容器。逐条执行，核对 `port` 输出为 `127.0.0.1:18778` 后再验收。容器入口统一固定后端监听 `127.0.0.1:7777`，Compose 只映射 Nginx 的对外端口。
 
 ```sh
 uv run --python 3.13 python scripts/check_env.py --require-docker

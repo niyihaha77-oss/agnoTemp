@@ -6,10 +6,10 @@ import httpx
 import pytest
 from agno.agent import Agent
 from agno.models.response import ModelResponse
-from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunErrorEvent
+from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunContentEvent, RunErrorEvent
 from agno.utils.log import agent_logger
 from probe import ProbeModel, ProbeResult, probe_spec
-from pydantic import model_serializer
+from pydantic import ConfigDict, model_serializer, model_validator
 
 from app import registry
 from app.application import create_app
@@ -201,6 +201,70 @@ async def test_agui_stream_has_deltas_and_typed_final_content(registered_client)
     assert json.loads("".join(deltas)) == {"value": "0123456789 流式片段"}
 
 
+@pytest.mark.parametrize(
+    ("delta", "final"),
+    [
+        ('["wrapped"]', '["wrapped"]'),
+        ('{"value":"wrong"}', '{"value":"correct"}'),
+        ("", '{"value":"missing"}'),
+    ],
+)
+async def test_agui_checks_delivered_object(settings, monkeypatch, service_logs, delta, final):
+    class Wrapped(ProbeResult):
+        @model_validator(mode="before")
+        @classmethod
+        def wrap(cls, value):
+            return {"value": value[0]} if isinstance(value, list) else value
+
+    async def stream(*args, **kwargs):
+        if delta:
+            yield RunContentEvent(content=delta)
+        yield RunCompletedEvent(content=final)
+
+    monkeypatch.setattr(Agent, "arun", stream)
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=Wrapped),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        events = await run_stream(client)
+    assert events[-1]["type"] == "RUN_ERROR"
+    assert not any(e["type"] == "RUN_FINISHED" for e in events)
+    [summary] = service_logs("run.finished")
+    assert (summary["outcome"], summary["error_code"]) == ("error", "OUTPUT_VALIDATION_FAILED")
+
+
+async def test_agui_preserves_omitted_defaults(settings, monkeypatch):
+    class WithDefault(ProbeResult):
+        note: str | None = None
+
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=WithDefault),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        events = await run_stream(client)
+    assert events[-1]["type"] == "RUN_FINISHED"
+    assert json.loads("".join(e.get("delta", "") for e in events))["note"] is None
+
+
+async def test_agui_normalizes_the_delivered_text(settings, monkeypatch, service_logs):
+    class Stripped(ProbeResult):
+        model_config = ConfigDict(str_strip_whitespace=True)
+
+    async def stream(*args, **kwargs):
+        for part in ('{"value":"  A', '  B  "}'):
+            yield ModelResponse(role="assistant", content=part)
+
+    monkeypatch.setattr(ProbeModel, "ainvoke_stream", stream)
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=Stripped),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        events = await run_stream(client)
+    assert events[-1]["type"] == "RUN_FINISHED"
+    assert json.loads("".join(e.get("delta", "") for e in events)) == {"value": "A  B"}
+    assert service_logs("run.finished")[0]["outcome"] == "success"
+
+
 async def test_agui_invalid_output_ends_in_error(registered_client, monkeypatch, service_logs):
     async def invalid(*args, **kwargs):
         yield ModelResponse(role="assistant", content='{"missing":"结构不完整"}')
@@ -283,6 +347,23 @@ async def test_runtime_checks_the_serialized_object(settings, monkeypatch, servi
     assert [row["error_code"] for row in service_logs("run.finished")] == [
         "OUTPUT_VALIDATION_FAILED"
     ] * 3
+
+
+async def test_non_json_numbers_do_not_log_success(settings, monkeypatch, service_logs):
+    class NotFinite(ProbeResult):
+        model_config = ConfigDict(ser_json_inf_nan="constants")
+
+        @model_serializer
+        def non_json(self):
+            return {"value": float("inf")}
+
+    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=NotFinite),))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    ) as client:
+        assert (await client.post("/api/probe", json={"text": "合成输入"})).status_code == 502
+    [summary] = service_logs("run.finished")
+    assert (summary["outcome"], summary["error_code"]) == ("error", "OUTPUT_VALIDATION_FAILED")
 
 
 async def native_stream(client, **options):

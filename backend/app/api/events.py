@@ -25,7 +25,9 @@ async def _events(workflow: ValidatedWorkflow, request: TextRequest):
             case WorkflowRunEvent.step_completed:
                 yield _encode("STEP_FINISHED", stepName=event.step_name)
             case WorkflowRunEvent.workflow_completed:
-                yield _encode("TEXT_MESSAGE_CONTENT", delta=event.content.model_dump_json())
+                yield _encode(
+                    "TEXT_MESSAGE_CONTENT", delta=json.dumps(event.content, ensure_ascii=False)
+                )
                 yield _encode("RUN_FINISHED")
                 return
     yield _encode("RUN_ERROR", message=RunError.message)

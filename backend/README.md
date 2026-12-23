@@ -53,6 +53,10 @@ uv run --locked python -m app.main
 
 注册时检查组件的输出校验、普通与流式实例的 ID 和契约、路由冲突。公开入口的 Pydantic 序列化 Schema 和实际输出都须为 JSON 对象。递归对象可用，根节点为列表或标量时会被拒绝。使用自定义序列化器时也要核对最终 JSON。客户端需检查完成事件和实际内容。
 
+所有 HTTP 入口按 `model_dump(mode="json", by_alias=True)` 返回公开字段，保留默认值和显式空值。前端契约、页面预期和评测数据使用序列化后的字段名。Python 内部组合调用仍可访问 Pydantic 模型属性。
+
+AG-UI 校验实际文本分片拼出的对象和上游完成事件。两者不一致、缺少文本、根节点为数组或数值无法表示为标准 JSON 时，流以错误结束。普通输出可逐片显示。带默认字段、字符串规范化或不同输入输出 Schema 的模型，在校验通过后一次发送完整对象。其余直传分片如被自定义校验器改写，同样以错误结束。需要改变公开字段时请显式声明序列化契约。
+
 | 入口 | 成功条件 | 模型异常或输出不合规 |
 | --- | --- | --- |
 | 平台 JSON | 返回符合模型的对象 | HTTP 502，`detail.code` 为 `<id>_failed` |
@@ -69,6 +73,8 @@ Azure 适配器保留严格对象结构，将长度、数值范围、正则等�
 OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，使用 Bearer 鉴权和 `response_format.type=json_object`。Agno 在系统消息中添加输出字段说明。普通响应和流式最终结果均由 Pydantic 校验。配置与调试见[接入步骤](../documents/Agent开发操作手册.md#接入-openai-兼容接口)。
 
 ## 运行日志
+
+通过 `python -m app.main` 启动时，`service.listening` 表示监听地址已绑定，`service.ready` 表示应用初始化完成。端口冲突会记录 `PORT_IN_USE` 并退出。外部 ASGI 启动器自行管理监听，联调或部署时仍应通过 `/api/health` 检查可用性。
 
 用响应头 `X-Correlation-ID` 查找相同 `correlation_id` 的 JSON 事件。出现 5xx 时先找 `http.request.failed`。若已进入执行器，再看 `run.finished` 的执行结果、错误码、耗时和用量。组合调用只记录一次顶层运行。正常探针默认使用 DEBUG 级别，可设置 `AGENT_LOG_HEALTH_CHECKS=true` 切到 INFO。
 

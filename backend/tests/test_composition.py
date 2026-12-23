@@ -14,6 +14,7 @@ from agno.team import Team
 from agno.team.mode import TeamMode
 from agno.workflow import Step, StepInput, StepOutput
 from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
+from pydantic import Field
 
 from app import registry
 from app.application import create_app
@@ -21,14 +22,14 @@ from app.teams import TeamSpec, build_structured_team
 from app.workflows import ValidatedWorkflow, WorkflowSpec
 
 
-def make_group(settings, *, streaming=False):
+def make_group(settings, *, streaming=False, schema=ProbeResult):
     members = [Agent(id="internal", model=ProbeModel(), telemetry=False)]
     return build_structured_team(
         ProbeModel(),
         team_id="group",
         name="协作探针",
         members=members,
-        output_schema=ProbeResult,
+        output_schema=schema,
         streaming=streaming,
     )
 
@@ -174,6 +175,53 @@ def workflow(*steps):
         )
 
     return WorkflowSpec(make, ProbeRequest, "验证工作流")
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"), [("agents", "probe"), ("teams", "group"), ("workflows", "pipe")]
+)
+async def test_public_protocols_share_serialization_aliases(
+    settings, monkeypatch, service_logs, kind, key
+):
+    class Named(ProbeResult):
+        value: str = Field(serialization_alias="displayName")
+        note: str | None = None
+
+    def team(settings, *, streaming=False):
+        return make_group(settings, streaming=streaming, schema=Named)
+
+    def complete(step_input: StepInput) -> StepOutput:
+        return StepOutput(content=Named(value=str(step_input.input)))
+
+    def flow(settings):
+        return ValidatedWorkflow(
+            id="pipe",
+            name="流程",
+            output_schema=Named,
+            steps=[Step(name="finish", executor=complete)],
+        )
+
+    entry = {
+        "agents": probe_spec(schema=Named),
+        "teams": replace(GROUP, factory=team),
+        "workflows": WorkflowSpec(flow, ProbeRequest, "流程"),
+    }[kind]
+    expected = {"displayName": "合成输入", "note": None}
+    body = {"text": "合成输入"}
+    async with connect(settings, monkeypatch, entry) as client:
+        [item] = (await client.get("/api/v1/catalog")).json()
+        assert (await client.post(item["json_path"], json=body)).json() == expected
+        data = body if kind == "workflows" else agui("合成输入")
+        stream = events(await client.post(item["stream_path"], json=data))
+        assert stream[-1]["type"] == "RUN_FINISHED"
+        assert json.loads("".join(e.get("delta", "") for e in stream)) == expected
+        url = f"/{kind}/{key}/runs"
+        form = {"message": "合成输入", "stream": "false"}
+        assert (await client.post(url, data=form)).json()["content"] == expected
+        chunks = events(await client.post(url, data={**form, "stream": "true"}))
+        assert chunks[-1]["content"] == expected
+        assert all(e["content"] == expected for e in chunks if e["event"].endswith("RunContent"))
+    assert [row["outcome"] for row in service_logs("run.finished")] == ["success"] * 4
 
 
 async def test_workflow_native_json_and_steps(settings, monkeypatch, service_logs, caplog):

@@ -39,7 +39,15 @@ class RequestMiddleware:
         headers = Headers(scope=scope)
         path = scope["path"]
         received = headers.get("x-correlation-id", "")
-        request_id = received if CORRELATION_ID.fullmatch(received) else uuid4().hex
+        # 在鉴权和建立日志、追踪上下文之前替换误用的令牌，拒绝响应也遵循相同规则。
+        scheme, _, credential = headers.get("authorization", "").strip().partition(" ")
+        request_id = received
+        if (
+            not CORRELATION_ID.fullmatch(received)
+            or (self.key and compare_digest(received, self.key.get_secret_value()))
+            or (scheme.lower() == "bearer" and credential.strip() == received)
+        ):
+            request_id = uuid4().hex
         token = request_context.set(
             RequestContext(
                 request_id,

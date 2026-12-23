@@ -21,22 +21,25 @@ from .models import check_model_access
 from .registry import build_registry
 
 
-def _hide_unavailable_routes(app: FastAPI) -> None:
-    # Agno 2.5.5 即使没有可查询的数据库也会挂载这些接口，请求会返回 500。
-    # 本机追踪库只供离线查询。仅移除这些原生接口，避免按路径误删其他方法。
-    unavailable = {
-        "/metrics": "GET",
-        "/metrics/refresh": "POST",
-        "/traces": "GET",
-        "/traces/{trace_id}": "GET",
-        "/trace_session_stats": "GET",
-    }
-    app.router.routes[:] = [
-        route
-        for route in app.routes
-        if route.path not in unavailable
-        or unavailable[route.path] not in (getattr(route, "methods", None) or ())
-    ]
+def _hide_unavailable_routes(app: FastAPI, agent_os: AgentOS) -> None:
+    # Agno 2.5.5 无条件装配存储路由。按框架模块筛选，保留平台自定义路径和执行接口。
+    disabled = set()
+    if not agent_os.dbs:
+        disabled.update({"session", "memory", "evals", "database", "metrics", "traces"})
+    if not agent_os.knowledge_instances:
+        disabled.add("knowledge")
+
+    def available(route) -> bool:
+        module = getattr(getattr(route, "endpoint", None), "__module__", "")
+        if not module.startswith("agno.os.routers."):
+            return True
+        group = module.removeprefix("agno.os.routers.").split(".", 1)[0]
+        if not agent_os.dbs and group in {"agents", "teams", "workflows"}:
+            # GET 查询持久化的运行历史，同路径 POST 仍可执行。
+            return not ("GET" in route.methods and "/runs" in route.path)
+        return group not in disabled
+
+    app.router.routes[:] = [route for route in app.routes if available(route)]
 
 
 def create_app(settings: Settings) -> FastAPI:
@@ -103,8 +106,7 @@ def create_app(settings: Settings) -> FastAPI:
             tracing=False,
         )
         app = os.get_app()
-        if not os.dbs:
-            _hide_unavailable_routes(app)
+        _hide_unavailable_routes(app, os)
     else:
         # Agno 2.5.5 要求至少提供一个运行组件或数据库。空项目只开放平台接口。
         app = base

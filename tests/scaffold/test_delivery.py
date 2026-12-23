@@ -1,0 +1,218 @@
+"""按用例启动隔离的 local 服务。完整手册部署需显式选择。"""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.error import URLError
+from uuid import uuid4
+
+from scripts.check_boundaries import ROOT, authorize, scan
+from tests.integration.smoke import local_service
+from tests.scaffold.test_handbook import HandbookFiles
+from tests.scaffold.test_template import copy_template
+
+PYTHON = [sys.executable, "-X", "utf8", "-m"]
+
+
+def local_env(**options) -> dict[str, str]:
+    prefixes = ("AGENT_", "MODEL_", "AZURE_", "OPENAI_", "COMPOSE_", "OTEL_")
+    private = {
+        "APP_ENV",
+        "_AGNO_APP_ENV_SET",
+        "DASHSCOPE_API_KEY",
+        "PYTHONPATH",
+        "API_PROXY_TARGET",
+    }
+    inherited = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith(prefixes) and key not in private
+    }
+    return dict(
+        inherited,
+        SPRING_PROFILES_ACTIVE="dev",
+        AGNO_TELEMETRY="false",
+        MODEL_PROVIDER="local",
+        **options,
+    )
+
+
+def events(log: Path, name: str):
+    for line in log.read_text(encoding="utf-8").splitlines():
+        if line.startswith("{"):
+            row = json.loads(line)
+            if row.get("event") == name:
+                yield row
+
+
+def free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+@contextmanager
+def running(command, cwd: Path, port: int, log: Path, **options):
+    with (
+        log.open("wb") as output,
+        subprocess.Popen(
+            command, cwd=cwd, env=local_env(**options), stdout=output, stderr=subprocess.STDOUT
+        ) as process,
+    ):
+        try:
+            deadline = time.monotonic() + 90
+            while process.poll() is None and time.monotonic() < deadline:
+                try:
+                    local_service(port)
+                except (URLError, TimeoutError, ConnectionError):
+                    time.sleep(0.25)
+                    continue
+                break
+            else:
+                raise RuntimeError(f"{cwd.name} 在端口 {port} 启动失败，退出码 {process.poll()}")
+            yield
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=12)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                    raise
+
+
+class DeliveryTest(HandbookFiles):
+    @contextmanager
+    def backend(self, root: Path, *, tracing=False):
+        self.assertTrue(authorize(scan(root), "启动本机联调副本"))
+        port = free_port()
+        log = root / "backend/logs/service.log"
+        log.parent.mkdir(exist_ok=True)
+        with running(
+            [*PYTHON, "app.main"],
+            root / "backend",
+            port,
+            log,
+            AGENT_HOST="127.0.0.1",
+            AGENT_PORT=str(port),
+            AGENT_LOG_LEVEL="INFO",
+            AGENT_TRACE_ENABLED=str(tracing).lower(),
+            AGENT_TRACE_SAMPLE_RATE="1",
+        ):
+            self.assertEqual([row["port"] for row in events(log, "service.listening")], [port])
+            self.assertEqual([row["port"] for row in events(log, "service.ready")], [port])
+            yield port, log
+
+    def verify(self, root: Path, port: int, *args: str):
+        subprocess.run(
+            [*PYTHON, "tests", *args, "--port", str(port)],
+            cwd=root,
+            env=local_env(),
+            timeout=300,
+            check=True,
+        )
+
+    def test_current_project(self):
+        # 只复制交付源码，使用当前工作区已安装的前端依赖及真实验收清单。
+        root = copy_template(self.enterContext(tempfile.TemporaryDirectory()))
+        with self.backend(root) as (port, _):
+            self.verify(ROOT, port, "platform")
+
+    def check_trace(self, root: Path, port: int, log: Path):
+        request, entries = local_service(port)
+        dataset = root / "tests/evals/first_line.jsonl"
+        case = json.loads(dataset.read_text(encoding="utf-8").splitlines()[0])
+        with request(entries["first_line"]["json_path"], case["input"]) as response:
+            correlation = response.headers["X-Correlation-ID"]
+            self.assertTrue(correlation)
+            self.assertEqual(json.load(response), case["expected"])
+        matched = [
+            row for row in events(log, "run.finished") if row["correlation_id"] == correlation
+        ]
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0]["outcome"], "success")
+        # SQLite Span 批量落库，命令行首次读取时可能仍在等待刷新。
+        command = [
+            *PYTHON,
+            "app.core.trace_report",
+            "--profile",
+            "dev",
+            "--correlation-id",
+            correlation,
+        ]
+        deadline = time.monotonic() + 10
+        while True:
+            spans = json.loads(
+                subprocess.check_output(
+                    command,
+                    cwd=root / "backend",
+                    env=local_env(),
+                    timeout=60,
+                )
+            )
+            if spans or time.monotonic() >= deadline:
+                break
+            time.sleep(0.25)
+        self.assertTrue(
+            any(
+                span.get("correlation_id") == correlation
+                and span["trace_id"] == matched[0]["trace_id"]
+                and span.get("entry_id") == "first_line"
+                and span.get("outcome") == "success"
+                for span in spans
+            ),
+            "无法通过关联 ID 将成功日志与追踪对应",
+        )
+        print("通过 · 响应头、运行日志和本机追踪一致", flush=True)
+
+    def check_deployment(self, root: Path):
+        port = free_port()
+        env = local_env(AGENT_HTTP_PORT=str(port))
+        project = "agno-rehearsal-" + uuid4().hex[:12]
+
+        def compose(*args, timeout=120, capture=False):
+            return subprocess.run(
+                ["docker", "compose", "-p", project, *args],
+                cwd=root,
+                env=env,
+                timeout=timeout,
+                check=True,
+                text=True,
+                stdout=subprocess.PIPE if capture else None,
+            ).stdout
+
+        compose("config", "--quiet")
+        try:
+            compose("up", "--build", "--wait", "--wait-timeout", "100", timeout=900)
+            self.verify(root, port, "platform", "--check-page")
+            compose("stop")
+            status = json.loads(compose("ps", "-a", "--format", "json", "agent", capture=True))
+            if isinstance(status, list):
+                [status] = status
+            self.assertEqual((status["State"], status["ExitCode"]), ("exited", 0))
+            print("通过 · 容器正常退出", flush=True)
+        finally:
+            compose("down", "--rmi", "local")
+
+    def test_handbook_deployment(self):
+        root = self.build_handbook()
+        with self.backend(root, tracing=True) as (port, log):
+            proxy = free_port()
+            with running(
+                ["node", "node_modules/vite/bin/vite.js", "--port", str(proxy), "--strictPort"],
+                root / "frontend",
+                proxy,
+                root / "backend/logs/vite.log",
+                API_PROXY_TARGET=f"http://127.0.0.1:{port}",
+            ):
+                self.verify(root, proxy, "platform")
+                self.verify(root, port, "eval", "first_line")
+                self.check_trace(root, proxy, log)
+        self.check_deployment(root)

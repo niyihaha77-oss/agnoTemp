@@ -1,4 +1,4 @@
-# "secrets" can be an Agent ID. Keep only the feature's source files here.
+# Keep only source files in the internal secrets/ feature directory.
 /frontend/src/**/secrets/**
 !/frontend/src/features/secrets/*.ts
 !/frontend/src/features/secrets/*.tsx

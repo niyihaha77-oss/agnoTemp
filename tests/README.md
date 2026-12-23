@@ -20,7 +20,7 @@
 
 ## 离线评测
 
-在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。每行包含唯一的 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run --python 3.13 python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。用例 ID 与耗时可用于对照改动，命令不记录正文。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
+在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。入口 ID 遵循[共享命名规则](../README.md#agent-id)。每行包含唯一的用例 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run --python 3.13 python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。命令只报告用例 ID、结果和耗时。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
 
 ## 在根目录运行
 
@@ -48,17 +48,31 @@ uv run --python 3.13 python -m tests check tests.scaffold.test_environment
 python -X utf8 scripts/check_boundaries.py --no-dialog
 python -X utf8 -m tests check tests.governance.test_boundaries
 python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme
-python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env
-uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
-uv run --directory backend --locked pytest -q tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation
+uv run --directory backend --locked pytest -q tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
+uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
 npm --prefix frontend ci --no-audit --no-fund
 npm --prefix frontend test -- tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts
+uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
 uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
 ```
 
 若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run --python 3.13`。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
 
-后端和前端分别检查当前项目的公开入口与验收样例。`npm ci` 会重新安装前端依赖。手册回归在临时源码副本中重建示例，先验证后端接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。已有业务扩展保留在原项目中。首次运行需下载依赖。测试使用 `local` 模型，不复制本机私有配置，不执行手册中的 shell 代码。
+`npm ci` 会重新安装前端依赖。`test_current_project` 用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
+
+`tests.scaffold.test_handbook` 在临时副本中从手册提取示例，先验证接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。首次运行需下载依赖。手册中的 shell 代码不会被执行。
+
+### 手册完整演练
+
+在干净脚手架中按[本机平台验收](#本机平台验收)准备浏览器，启动 Docker，确认开发环境预检通过。从仓库根执行下列命令。它包含手册的构建和示例测试，无需为同一次演练重复构建。
+
+```sh
+uv run --python 3.13 python scripts/check_env.py --require-docker
+uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_handbook_deployment
+```
+
+完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，再构建独立 Compose 项目，操作部署页面并核对容器退出码为 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
 
 ### 本机平台验收
 

@@ -23,7 +23,8 @@ def _handler(entry: Entry):
     async def run(request: request_model):
         component = entry.component.deep_copy()
         result = await component.arun(input=request.to_agent_input(), user_id=request.biz_id)
-        return result.content
+        # 公开字段已在执行器中按输出别名序列化，避免把序列化别名再次当作输入校验。
+        return JSONResponse(result.content)
 
     return run
 

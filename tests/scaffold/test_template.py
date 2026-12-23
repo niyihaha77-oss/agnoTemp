@@ -26,6 +26,7 @@ RESOURCES = (
     "frontend/src/features/custom.feature.tsx",
     "frontend/src/features/dist/index.tsx",
     "frontend/src/features/secrets/index.tsx",
+    "frontend/src/features/secret_review.feature.tsx",
     "frontend/src/features/secrets/contract.ts",
     "frontend/src/features/contract_review/labels.json",
     "frontend/src/features/contract_review/contract.svg",
@@ -41,6 +42,7 @@ RESOURCES = (
 )
 
 TEST_DATA = (
+    "tests/evals/secret_review.jsonl",
     "backend/tests/data/catalog.json",
     "backend/tests/fixtures/rules.yaml",
     "frontend/tests/browser.json",
@@ -99,6 +101,9 @@ LOCAL_ONLY = (
     "frontend/src/features/review/.vscode/settings.json",
     "frontend/src/features/review/labels.local.json",
     "frontend/src/features/review/credentials.json",
+    "frontend/src/features/secret.feature.tsx",
+    "frontend/src/features/credentials.feature.tsx",
+    "tests/evals/secrets.jsonl",
     "frontend/src/features/secrets/private.json",
     "frontend/src/features/secrets/client.env.ts",
     "frontend/src/features/review/secrets/values.json",
