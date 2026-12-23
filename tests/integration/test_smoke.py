@@ -23,6 +23,16 @@ def response(data, content_type="text/event-stream"):
 
 
 class EmptyCatalogTest(unittest.TestCase):
+    def test_missing_stream_header_means_no_capabilities(self):
+        with patch("tests.integration.smoke.build_opener") as client:
+            client.return_value.open.side_effect = [
+                response({"status": "ok", "provider": "local", "auth_required": False}),
+                response([]),
+            ]
+            _, entries, features = local_service(7777)
+        self.assertEqual(entries, {})
+        self.assertEqual(features, set())
+
     def test_empty_platform_checks_health_and_catalog_without_invoking_a_model(self):
         paths = []
 

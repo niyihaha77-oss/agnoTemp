@@ -60,9 +60,8 @@ def local_service(port: int, *, run_timeout: int = 10):
     if health.get("provider") != "local" or health.get("auth_required") is not False:
         raise RuntimeError("此检查只适用于未设置访问令牌的 local 服务，已跳过模型调用")
     with request("/api/v1/catalog") as response:
-        features = {
-            value.strip() for value in response.headers.get("X-Stream-Features", "").split(",")
-        }
+        declared = response.headers.get("X-Stream-Features", "").split(",")
+        features = {value.strip() for value in declared if value.strip()}
         registered = json.load(response)
     if not isinstance(registered, list):
         raise RuntimeError("服务未返回有效的 Agent 列表")
