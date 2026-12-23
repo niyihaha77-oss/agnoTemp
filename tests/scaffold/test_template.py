@@ -55,12 +55,11 @@ RESOURCES = (
     ),
 )
 
-DESIGN_ZIP = "skills/agno-frontend-design.zip"
 DEVELOPMENT_SKILLS = (
-    "skills/authoring/SKILL.md",
-    "skills/authoring/agents/openai.yaml",
-    "skills/authoring/references/layout.md",
-    "skills/authoring/assets/icon.svg",
+    ".agents/skills/authoring/SKILL.md",
+    ".agents/skills/authoring/agents/openai.yaml",
+    ".agents/skills/authoring/references/layout.md",
+    ".agents/skills/authoring/assets/icon.svg",
 )
 
 TEST_DATA = (
@@ -76,13 +75,14 @@ TEST_DATA = (
 )
 
 LOCAL_ONLY = (
-    "skills/authoring.zip",
-    "skills/authoring/draft.md",
-    "skills/authoring/agents/private.yaml",
-    "skills/authoring/scripts/helper.py",
-    "skills/authoring/references/.notes.md",
-    "skills/authoring/references/private.local.md",
-    "skills/authoring/references/credentials.md",
+    ".agents/config.toml",
+    ".agents/skills/authoring.zip",
+    ".agents/skills/authoring/draft.md",
+    ".agents/skills/authoring/agents/private.yaml",
+    ".agents/skills/authoring/scripts/helper.py",
+    ".agents/skills/authoring/references/.notes.md",
+    ".agents/skills/authoring/references/private.local.md",
+    ".agents/skills/authoring/references/credentials.md",
     "documents/archive/notes.md",
     "documents/archive/drafts/outline.txt",
     ".codex/config.toml",
@@ -337,7 +337,6 @@ class TemplateTest(unittest.TestCase):
                 *RESOURCES,
                 *TEST_DATA,
                 *DEVELOPMENT_SKILLS,
-                DESIGN_ZIP,
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
                 "backend/tests/.coveragerc",
@@ -434,7 +433,7 @@ class TemplateTest(unittest.TestCase):
                     path.write_bytes(b"{}\r\n{}\n")
                 else:
                     path.write_bytes(b"first\nsecond\n")
-            shutil.copyfile(ROOT / DESIGN_ZIP, root / DESIGN_ZIP)
+            (root / ".agents/skills/authoring.zip").write_bytes(b"local")
             git("add", "--", ".")
             git("diff", "--cached", "--check")
             tree = git("write-tree").decode().strip()
@@ -442,7 +441,8 @@ class TemplateTest(unittest.TestCase):
                 self.assertNotIn(private.relative_to(root).as_posix(), archive.namelist())
                 self.assertNotIn(excluded.relative_to(root).as_posix(), archive.namelist())
                 self.assertIn(b'api_key: ""', archive.read(example.relative_to(root).as_posix()))
-                for name in (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS, DESIGN_ZIP):
+                self.assertNotIn(".agents/skills/authoring.zip", archive.namelist())
+                for name in (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS):
                     with self.subTest(path=name):
                         self.assertEqual(archive.read(name), (root / name).read_bytes())
 
@@ -467,7 +467,7 @@ class TemplateTest(unittest.TestCase):
             context.mkdir()
             shutil.copy(ROOT / ".dockerignore", context)
             runtime = (*RESOURCES, "backend/pyproject.toml")
-            for name in (*runtime, *TEST_DATA, *DEVELOPMENT_SKILLS, DESIGN_ZIP, *LOCAL_ONLY):
+            for name in (*runtime, *TEST_DATA, *DEVELOPMENT_SKILLS, *LOCAL_ONLY):
                 path = context / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}")
@@ -512,17 +512,16 @@ class TemplateTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}" if name in delivered else b"local")
             service = create_service("data-check", root)
-            self.assertEqual((service / DESIGN_ZIP).read_bytes(), (ROOT / DESIGN_ZIP).read_bytes())
-            design = (service / DESIGN_ZIP).with_suffix("")
-            with zipfile.ZipFile(service / DESIGN_ZIP) as bundle:
-                files = {
-                    path.relative_to(design.parent).as_posix(): path
-                    for path in design.rglob("*")
-                    if path.is_file()
-                }
-                self.assertCountEqual(bundle.namelist(), files)
-                for name, path in files.items():
-                    self.assertEqual(bundle.read(name), path.read_bytes(), name)
+            self.assertFalse(list((service / ".agents/skills").rglob("*.zip")))
+            for skill in ("agno-architecture", "agno-entry-development", "agno-frontend-design"):
+                folder = Path(".agents/skills") / skill
+                instructions = (service / folder / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn(f"name: {skill}", instructions.split("---", 2)[1].splitlines())
+                for file in ("SKILL.md", "agents/openai.yaml"):
+                    name = folder / file
+                    self.assertEqual(
+                        (service / name).read_bytes(), (ROOT / name).read_bytes(), name
+                    )
             self.assertFalse((service / "documents/archive").exists())
             for name in private:
                 self.assertFalse((service / name).exists(), name)

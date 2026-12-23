@@ -128,7 +128,7 @@ agnoTemp/
 ├── tests/              联调、离线评测、打包、脚手架与边界检查
 ├── deploy/             Nginx、容器入口及可选的模型配置和追踪库挂载
 ├── scripts/            环境预检、服务生成、边界检查与镜像归档
-├── skills/             开发助手技能与前端技能 ZIP
+├── .agents/skills/     Codex 项目技能
 ├── documents/          选型指南、开发手册、日志规范与 Docker 打包准则
 ├── .codex/             Codex 写入前检查
 ├── .githooks/          Git 提交前检查
@@ -145,15 +145,15 @@ agnoTemp/
 
 ### 开发助手技能
 
-在项目对话中可直接指定文件，例如「请按 `skills/agno-architecture/SKILL.md` 分析这份 PRD，等我确认后再开发」。支持 [AGENTS.md](AGENTS.md#按任务读取开发技能) 的助手也可根据任务读取对应技能。
+在 Codex 中打开克隆后的项目，开启新会话，直接提交 PRD。Codex 从 [`.agents/skills/`](.agents/skills/) 发现项目技能，按 [AGENTS.md](AGENTS.md#按任务读取开发技能) 先分析选型并等待确认。确认后按开发范围选择技能，无需安装到个人目录。
 
 | 任务 | 技能 |
 | --- | --- |
-| 从需求选择执行方式，明确验收和回退 | [agno-architecture](skills/agno-architecture/SKILL.md) |
-| 接入 Agent、Team 或 Workflow，联调接口和页面 | [agno-entry-development](skills/agno-entry-development/SKILL.md) |
-| 选择 React 与 Ant Design 6 组件，统一界面风格 | [agno-frontend-design](skills/agno-frontend-design/SKILL.md) · [下载 ZIP](skills/agno-frontend-design.zip) |
+| 从需求选择执行方式，明确验收和回退 | [agno-architecture](.agents/skills/agno-architecture/SKILL.md) |
+| 接入 Agent、Team 或 Workflow，联调接口和页面 | [agno-entry-development](.agents/skills/agno-entry-development/SKILL.md) |
+| 选择 React 与 Ant Design 6 组件，统一界面风格 | [agno-frontend-design](.agents/skills/agno-frontend-design/SKILL.md) |
 
-项目已包含展开的技能文件，无需解压。根目录 `skills/` 供开发助手读取。需要让运行中的 Agent 使用指引时，按手册[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
+在 Codex 输入 `$` 可查看技能或显式指定 `$agno-architecture`。自动选择和确认流程由模型遵循项目指引，详见[手册](documents/Agent开发操作手册.md#先确认架构)。服务端另行[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
 
 ### 测试隔离和越界确认
 
@@ -253,7 +253,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 位置 | 用途 | Docker 交付方式 |
 | --- | --- | --- |
 | `backend/app/agents/<id>/prompt.md`、`backend/app/teams/<id>/prompt.md` | 项目指令 | 与业务包同路径复制到镜像 |
-| `skills/` | 开发技能的 `SKILL.md`、`agents/openai.yaml`、`references/*.md`、`assets/*.svg` 和前端技能 ZIP | 不进入构建上下文和运行镜像 |
+| `.agents/skills/` | 开发技能的 `SKILL.md`、`agents/openai.yaml`、`references/*.md` 和 `assets/*.svg` | 不进入构建上下文和运行镜像 |
 | `backend/app/skills/<技能名>/SKILL.md` | Agno 运行时技能 | 仅交付技能说明 |
 | [backend/app/resources/](backend/README.md) | 非敏感 JSON、YAML 规则和字典 | 保留在 `/app/app/resources/` |
 | [openai.example.yml](backend/app/config/openai.example.yml) | 只随源码提供空密钥样例 | 私有模型配置通过[可选编排](deploy/compose.openai.yaml)只读挂载，镜像内不含配置文件 |

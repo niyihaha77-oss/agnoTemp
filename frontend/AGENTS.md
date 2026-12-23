@@ -4,7 +4,7 @@
 
 ## 技术边界
 
-涉及组件选型、页面设计或 Agent 结果呈现时，按[前端选型与视觉规范](../skills/agno-frontend-design/SKILL.md)查阅相关参考资料。以当前依赖、类型和主题为准，按需引入新组件。
+涉及组件选型、页面设计或 Agent 结果呈现时，按[前端选型与视觉规范](../.agents/skills/agno-frontend-design/SKILL.md)查阅相关参考资料。以当前依赖、类型和主题为准，按需引入新组件。
 
 - 先按[需求确认流程](../AGENTS.md#先分析需求再确认方案)选择需要的页面能力。服务端 `GET /api/v1/catalog` 决定可运行入口。空清单显示接入指引、健康状态和刷新按钮，不渲染运行表单或注册演示数据。
 - Agent、Team、Workflow 共用通用调试台。定制展示按 [ID 规范](../README.md#agent-id)选择 `src/features/<id>.feature.tsx` 或 `src/features/<id>/index.tsx`。用 `Map` 按 ID 保存草稿，避免与原型属性重名。

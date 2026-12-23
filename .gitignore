@@ -1,18 +1,20 @@
 # Share development instructions and supporting files only.
-/skills/**
-!/skills/*/
-!/skills/*/SKILL.md
-!/skills/*/agents/
-!/skills/*/agents/openai.yaml
-!/skills/*/references/
-!/skills/*/references/*.md
-!/skills/*/assets/
-!/skills/*/assets/*.svg
-/skills/**/.*
-/skills/**/credentials.*
-/skills/**/secret.*
-/skills/**/secrets.*
-/skills/**/secrets/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/**
+!/.agents/skills/*/
+!/.agents/skills/*/SKILL.md
+!/.agents/skills/*/agents/
+!/.agents/skills/*/agents/openai.yaml
+!/.agents/skills/*/references/
+!/.agents/skills/*/references/*.md
+!/.agents/skills/*/assets/
+!/.agents/skills/*/assets/*.svg
+/.agents/skills/**/.*
+/.agents/skills/**/credentials.*
+/.agents/skills/**/secret.*
+/.agents/skills/**/secrets.*
+/.agents/skills/**/secrets/
 
 # Local configuration and credentials
 *.[eE][nN][vV]*
@@ -88,7 +90,6 @@ coverage.xml
 *.tar
 *.tar.*
 *.zip
-!/skills/agno-frontend-design.zip
 *.db
 *.db-*
 *.sqlite*

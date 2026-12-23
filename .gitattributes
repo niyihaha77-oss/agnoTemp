@@ -35,7 +35,6 @@ requirements.txt text eol=lf
 **/tests/**/*.txt -text whitespace=cr-at-eol
 
 # Keep binary assets intact on checkout and in git archive.
-skills/agno-frontend-design.zip binary
 *.png binary
 *.jpg binary
 *.jpeg binary

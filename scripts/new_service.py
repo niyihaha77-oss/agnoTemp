@@ -70,7 +70,6 @@ FILES = (
     "documents/需求分析与架构选型指南.md",
     "documents/日志与可观测性规范.md",
     "documents/Docker打包准则.md",
-    "skills/agno-frontend-design.zip",
     "scripts/new_service.py",
     "scripts/check_env.py",
     "scripts/check_boundaries.py",
@@ -107,7 +106,7 @@ TREES = {
     "backend/app/resources": (set(), {".py", ".json", ".yaml", ".yml"}),
     "frontend/src": (UI_CODE, UI_ASSETS),
     "frontend/public": (set(), UI_ASSETS),
-    "skills": ({".md"}, {".yaml", ".svg"}),
+    ".agents/skills": ({".md"}, {".yaml", ".svg"}),
     "backend/tests": ({".py"}, TEST_DATA),
     "frontend/tests": ({".ts", ".tsx"}, TEST_DATA),
     "tests": ({".py"}, TEST_DATA),
@@ -153,7 +152,7 @@ def sources(root: Path) -> list[Path]:
                 continue
             for name in filenames:
                 path = folder / name
-                if directory == "skills" and not any(
+                if directory == ".agents/skills" and not any(
                     path.relative_to(base).full_match(pattern, case_sensitive=True)
                     for pattern in DEVELOPMENT_SKILL_FILES
                 ):
