@@ -317,6 +317,13 @@ class WorkbenchPage(HTMLParser):
             self.has_root = True
         elif tag in ("script", "link"):
             path = attributes.get("src" if tag == "script" else "href")
+            # 预加载可以引用分块，但不能代替入口脚本或样式表。
+            if path == "/home/index.js" and (tag != "script" or attributes.get("type") != "module"):
+                return
+            if path == "/home/index.css" and (
+                tag != "link" or attributes.get("rel") != "stylesheet"
+            ):
+                return
             if path and re.fullmatch(r"/home/(?:assets/)?[\w.-]+\.(?:js|css)", path):
                 self.assets.add(path)
 

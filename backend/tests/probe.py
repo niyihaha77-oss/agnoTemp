@@ -1,16 +1,23 @@
 """只在测试进程中注册的协议探针。"""
 
+import json
 from dataclasses import dataclass
 
+import httpx
+from agno.agent import Agent
 from agno.metrics import MessageMetrics
 from agno.models.response import ModelResponse
 from agno.team.mode import TeamMode
+from agno.workflow import StepInput, StepOutput
 from pydantic import BaseModel, ConfigDict, Field
 
+from app import registry
 from app.agents.factory import AgentSpec, build_structured_agent
+from app.application import create_app
 from app.core.contracts import TextRequest
 from app.models import LocalModel
 from app.teams import TeamSpec, build_structured_team
+from app.workflows import ValidatedWorkflow, WorkflowSpec
 
 
 class ProbeRequest(TextRequest):
@@ -43,6 +50,59 @@ def probe_spec(agent_id: str = "probe", *, schema: type[BaseModel] = ProbeResult
         )
 
     return AgentSpec(factory, ProbeModel, ProbeRequest, "验证调用协议")
+
+
+def make_group(settings, *, streaming=False, schema=ProbeResult):
+    members = [Agent(id="internal", model=ProbeModel(), telemetry=False)]
+    return build_structured_team(
+        ProbeModel(),
+        team_id="group",
+        name="协作探针",
+        members=members,
+        output_schema=schema,
+        streaming=streaming,
+    )
+
+
+GROUP = TeamSpec(make_group, ProbeRequest, "验证团队")
+
+
+def finish(step_input: StepInput) -> StepOutput:
+    return StepOutput(content=ProbeResult(value=str(step_input.input)))
+
+
+def workflow(*steps):
+    def make(settings):
+        return ValidatedWorkflow(
+            id="pipe", name="流程探针", output_schema=ProbeResult, steps=list(steps)
+        )
+
+    return WorkflowSpec(make, ProbeRequest, "验证工作流")
+
+
+def connect(settings, monkeypatch, *entries):
+    monkeypatch.setattr(registry, "ENTRIES", entries)
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
+    )
+
+
+def events(response):
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    return [json.loads(row[5:]) for row in response.text.splitlines() if row.startswith("data:")]
+
+
+def agui(text):
+    return {
+        "threadId": "thread",
+        "runId": "run",
+        "messages": [{"id": "m", "role": "user", "content": text}],
+        "state": {},
+        "tools": [],
+        "context": [],
+        "forwardedProps": {},
+    }
 
 
 def tool_team(lookup, calls: list[str]) -> TeamSpec:

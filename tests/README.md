@@ -57,13 +57,15 @@ uv run python -m tests check tests.scaffold.test_environment
 
 [Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查测试边界、源码包和独立服务中的三个开发技能，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[手册示例](../documents/Agent开发操作手册.md)。技能检查核对文件与元数据，不调用模型。[自动选择和确认流程](../documents/Agent开发操作手册.md#先确认架构)需在 Codex 会话中验证。
 
-GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。`REQUIRED` 列出各组需要保留的关键检查。pytest 可用所属文件覆盖具名用例，unittest 可用所属类或模块覆盖。治理检查会核对各组的覆盖范围。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
+GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。[工作流测试](governance/test_boundaries.py)独立核对关键用例，防止调整分组时漏掉必要检查。pytest 可按文件选取，unittest 也可按类或模块选取。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
 
 | 组名 | 核对内容 |
 | --- | --- |
 | `governance`、`archive`、`standalone` | 测试隔离与工作流、源码包、独立服务和开发技能 |
-| `platform` | Docker 依赖与锁文件、Nginx 上游、环境、协议、迁移和离线评测 |
-| `registry`、`protocols`、`runtime` | 后端注册、输出与流式协议、组合执行和可观测性 |
+| `platform` | 环境与锁文件、Nginx、协议、迁移、离线评测、构建失败保护与 Docker 归档校验 |
+| `registry` | 注册、路由、输入映射与实际清单 |
+| `protocols` | 空项目、鉴权、结构化输出、AG-UI 与原生流终态 |
+| `runtime` | 配置、OpenAI 兼容和 Azure 模拟传输、组合执行、工具、运行控制与可观测性 |
 | `workbench` | 前端组件、请求契约、流式事件和代理 |
 | `current`、`handbook` | 当前入口联调、手册示例测试和构建 |
 
@@ -110,7 +112,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，记录入口清单与 multipart 基线，再构建独立 Compose 项目，对比两端契约并核对入口和分块缓存策略、网关与应用日志的关联、413 拒绝记录、部署页面及容器退出码 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
 
-部署阶段失败时，先看失败步骤和原始异常。自动演练会在清理临时项目之前查询容器状态和退出码，从最近 80 行日志中提取已知错误码。诊断命令失败时保留原始失败，清理失败时另行提示项目名。需要保留现场时，按[手动部署步骤](../documents/Agent开发操作手册.md#容器部署)复现。
+部署阶段失败时，先看失败步骤和原始异常。清理前会查询容器状态和退出码，并从最近 80 行日志中倒序提取 `service.start_failed` 或 `run.finished` 对应的首个已知[内部错误码](../documents/日志与可观测性规范.md)。只输出错误码，不回显日志原文。诊断命令失败时保留原始失败，清理失败时另行提示项目名。需要保留现场时，按[手动部署步骤](../documents/Agent开发操作手册.md#容器部署)复现。
 
 ### 自建仓库的工作流
 
@@ -133,7 +135,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `platform` 运行前先在 `frontend/` 执行 `pnpm install --frozen-lockfile`。部署验收还会在执行命令的机器上依次尝试 Playwright 管理的 Chromium、已安装的 Chrome 和 Edge。没有可用浏览器时，在 `frontend/` 执行 `pnpm exec playwright-core install chromium`，再回到根目录。离线环境提前准备浏览器。启动失败会返回非零退出码。
 
-`smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
+`smoke --check-page` 检查 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口与分块。`/home/index.js` 须由 `script type="module"` 引入，`/home/index.css` 须由 `link rel="stylesheet"` 引入。只有预加载链接会验收失败。页面标题、描述和 Agent 名称可独立调整。
 
 `platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后逐条运行每个入口的[页面样例](../frontend/tests/previewCases.ts)，分别核对流式和 JSON 请求的结果。
 
@@ -142,6 +144,8 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 `platform --check-page` 串行执行组件联调和浏览器用例。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。每次运行还会核对请求头、响应头和诊断查询命令中的关联 ID。该检查不访问追踪库。目标设备上的布局和键盘体验仍需人工确认。
 
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。`text` 是原始输入，定制组件第一条对应调试台默认示例。浏览器先直接提交默认值，再清空并点击「填入示例」执行流式调用。两次都核对换行统一为 LF 的草稿和去除两端 Unicode 空白后的请求正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
+
+Workflow 的 `steps` 按固定的完成顺序列出步骤名，覆盖完整运行。完成顺序不固定时省略此字段。浏览器复用此次 POST 的步骤流，对照最近 64 组事件中每个步骤的开始或完成状态、编号和名称，核对项不包含心跳。
 
 | 展示方式 | `expected` | `visible` 和可选的 `absent` |
 | --- | --- | --- |

@@ -1,8 +1,7 @@
 """对照原生表单声明和 Agno 实际收到的文件，使用离线入口。"""
 
 import pytest
-from probe import probe_spec
-from test_composition import GROUP, connect
+from probe import GROUP, connect, probe_spec
 
 from app.harness.outputs import StructuredRun
 

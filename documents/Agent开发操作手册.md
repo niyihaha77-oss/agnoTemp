@@ -704,17 +704,17 @@ SAMPLES["clean"] = Sample("ab\ncd", {"text": "ab cd"}, steps=("normalize", "fini
 SAMPLES["checked"] = Sample("ab\ncd", {"chars": 5, "lines": 2}, steps=("count", "verify"))
 ```
 
-在 `frontend/tests/previewCases.ts` 的 `previewCases` 声明之后加入下列页面预期。这里直接使用通用 JSON 展示，无需新建 React 组件。
+在 `frontend/tests/previewCases.ts` 的 `previewCases` 声明之后加入下列页面预期。这里直接使用通用 JSON 展示，无需新建 React 组件。固定流程的 `steps` 与接口样例一样，按完成顺序填写步骤名。动态分支或并行完成顺序不固定时可省略，浏览器仍逐项核对本次步骤流和页面中的事件类型、编号及名称。
 
 ```ts example=composition file=frontend/tests/previewCases.ts
 previewCases.set('counts', [
   { text: 'ab\ncd', expected: { chars: 5, lines: 2 }, visible: ['"chars": 5', '"lines": 2'] },
 ])
 previewCases.set('clean', [
-  { text: 'ab\ncd', expected: { text: 'ab cd' }, visible: ['ab cd'] },
+  { text: 'ab\ncd', expected: { text: 'ab cd' }, visible: ['ab cd'], steps: ['normalize', 'finish'] },
 ])
 previewCases.set('checked', [
-  { text: 'ab\ncd', expected: { chars: 5, lines: 2 }, visible: ['"chars": 5', '"lines": 2'] },
+  { text: 'ab\ncd', expected: { chars: 5, lines: 2 }, visible: ['"chars": 5', '"lines": 2'], steps: ['count', 'verify'] },
 ])
 ```
 

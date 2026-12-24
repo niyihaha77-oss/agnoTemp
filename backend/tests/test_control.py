@@ -4,19 +4,27 @@ import asyncio
 from dataclasses import replace
 from uuid import uuid4
 
-import httpx
 import pytest
 from agno.db.base import SessionType
 from agno.db.in_memory import InMemoryDb
 from agno.run.cancel import aget_active_runs
 from agno.workflow import Step, StepInput, StepOutput
-from probe import ProbeModel, ProbeResult, probe_spec, tool_team
+from probe import (
+    GROUP,
+    ProbeModel,
+    ProbeResult,
+    agui,
+    connect,
+    events,
+    finish,
+    probe_spec,
+    tool_team,
+    workflow,
+)
 from pydantic import SecretStr
-from test_composition import GROUP, agui, events, finish, workflow
 
 from app import registry
 from app.agents.runner import ValidatedStreamAgent
-from app.application import create_app
 from app.core.observability import request_context
 from app.workflows import ValidatedWorkflow
 
@@ -27,13 +35,6 @@ def headers():
         "X-Run-ID": uuid4().hex,
         "X-Run-Key": uuid4().hex + uuid4().hex,
     }
-
-
-def client(settings, monkeypatch, *entries):
-    monkeypatch.setattr(registry, "ENTRIES", entries)
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    )
 
 
 @pytest.mark.parametrize(
@@ -75,7 +76,7 @@ async def test_cancel_only_the_owned_run(
     cancel = f"/{kind}s/{entry}/runs/{run_id}/cancel"
     flow = workflow(Step(name="wait", executor=wait_step))
     async with (
-        client(settings, monkeypatch, probe_spec(), GROUP, flow) as api,
+        connect(settings, monkeypatch, probe_spec(), GROUP, flow) as api,
         asyncio.timeout(8),
     ):
         catalog = await api.get("/api/v1/catalog")
@@ -144,7 +145,7 @@ async def test_cancelling_a_team_only_drains_its_own_workers(settings, monkeypat
             stopped.append(run_id)
         return "ok"
 
-    async with client(settings, monkeypatch, tool_team(lookup, [])) as api, asyncio.timeout(8):
+    async with connect(settings, monkeypatch, tool_team(lookup, [])) as api, asyncio.timeout(8):
         tasks = [
             asyncio.create_task(
                 api.post(
@@ -194,7 +195,7 @@ async def test_cancel_during_final_delivery_does_not_affect_a_later_run(
             yield event
 
     monkeypatch.setattr(ValidatedStreamAgent, "arun", deliver)
-    async with client(settings, monkeypatch, probe_spec(schema=Normalized)) as api:
+    async with connect(settings, monkeypatch, probe_spec(schema=Normalized)) as api:
         result = await api.post(
             "/api/probe/agui", headers=h, json={**agui("合成"), "runId": run_id}
         )
@@ -209,7 +210,7 @@ async def test_cancel_during_final_delivery_does_not_affect_a_later_run(
 async def test_control_headers_and_stream_identity(settings, monkeypatch, service_logs):
     h = headers()
     body = {**agui("合成"), "runId": h["X-Run-ID"]}
-    async with client(settings, monkeypatch, probe_spec(), workflow(finish)) as api:
+    async with connect(settings, monkeypatch, probe_spec(), workflow(finish)) as api:
         for invalid in [{"X-Run-Key": "bad"}, {"X-Run-ID": "bad"}, {"X-Run-ID": uuid4().hex}]:
             response = await api.post("/api/probe/agui", json=body, headers={**h, **invalid})
             assert response.status_code == 422
@@ -243,17 +244,17 @@ async def test_control_headers_and_stream_identity(settings, monkeypatch, servic
 
 
 async def test_catalog_declares_only_available_stream_features(settings, monkeypatch):
-    async with client(settings, monkeypatch) as api:
+    async with connect(settings, monkeypatch) as api:
         reply = await api.get("/api/v1/catalog")
         assert reply.json() == []
         for header in ("X-Run-Control", "X-Stream-Features", "X-Run-Timeout-Seconds"):
             assert header not in reply.headers
-    async with client(settings, monkeypatch, probe_spec()) as api:
+    async with connect(settings, monkeypatch, probe_spec()) as api:
         reply = await api.get("/api/v1/catalog")
         assert reply.headers["X-Stream-Features"] == "keepalive"
         assert reply.headers["X-Run-Timeout-Seconds"] == "off"
     limited = settings.model_copy(update={"run_timeout_seconds": 1.5})
-    async with client(limited, monkeypatch, GROUP, workflow(finish)) as api:
+    async with connect(limited, monkeypatch, GROUP, workflow(finish)) as api:
         reply = await api.get("/api/v1/catalog")
         assert reply.headers["X-Stream-Features"] == "keepalive, step-id"
         assert reply.headers["X-Run-Timeout-Seconds"] == "1.5"
@@ -287,7 +288,7 @@ async def test_idle_heartbeat_does_not_extend_deadline(settings, monkeypatch, en
     body = {**agui("合成"), "runId": h["X-Run-ID"]}
     if entry == "pipe":
         path, body = "/api/pipe/events", {"text": "合成"}
-    async with client(settings, monkeypatch, probe_spec(), GROUP, flow) as api, asyncio.timeout(5):
+    async with connect(settings, monkeypatch, probe_spec(), GROUP, flow) as api, asyncio.timeout(5):
         response = await api.post(path, headers=h, json=body)
         frames = events(response)
         assert response.headers["Cache-Control"] == "no-store"
@@ -304,7 +305,7 @@ async def test_idle_heartbeat_does_not_extend_deadline(settings, monkeypatch, en
 
 async def test_cancel_still_requires_service_auth(settings, monkeypatch):
     settings = settings.model_copy(update={"api_key": SecretStr("service-token")})
-    async with client(settings, monkeypatch, probe_spec()) as api:
+    async with connect(settings, monkeypatch, probe_spec()) as api:
         h = headers()
         cancel = f"/agents/probe/runs/{h['X-Run-ID']}/cancel"
         denied = await api.post(cancel, headers=h)
@@ -325,7 +326,7 @@ async def test_upload_does_not_reserve_an_agno_cancellation(settings, monkeypatc
         await release.wait()
         yield b"stream=false"
 
-    async with client(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
+    async with connect(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
         task = asyncio.create_task(
             api.post(
                 path,
@@ -359,7 +360,7 @@ async def test_native_form_has_the_same_ownership_guard(settings, monkeypatch, s
     h = headers()
     path = "/agents/probe/runs"
     cancel = f"{path}/{h['X-Run-ID']}/cancel"
-    async with client(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
+    async with connect(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
         task = asyncio.create_task(
             api.post(path, headers=h, data={"message": "合成", "stream": "false"})
         )
@@ -385,7 +386,7 @@ async def test_native_background_never_starts_an_untracked_run(
 ):
     control = headers()
     form = {"message": "合成输入", "stream": "false"}
-    async with client(settings, monkeypatch, probe_spec(), GROUP, workflow(finish)) as api:
+    async with connect(settings, monkeypatch, probe_spec(), GROUP, workflow(finish)) as api:
         path = f"/{route}/runs"
         rejected = await api.post(path, headers=control, data={**form, "background": "true"})
         assert rejected.status_code == 400
@@ -412,7 +413,7 @@ async def test_session_storage_does_not_enable_background(
 
     stored = replace(spec, factory=factory)
     before = await aget_active_runs()
-    async with client(settings, monkeypatch, stored) as api:
+    async with connect(settings, monkeypatch, stored) as api:
         [entry] = registry.build_registry(settings)
         path = f"/{entry.kind}s/{entry.component.id}/runs"
         form = {"message": "合成输入", "stream": "false"}
@@ -446,7 +447,7 @@ async def test_workflow_only_uses_explicit_session_storage(settings, monkeypatch
         )
 
     assert factory(settings).deep_copy().db is db
-    async with client(settings, monkeypatch, replace(template, factory=factory)) as api:
+    async with connect(settings, monkeypatch, replace(template, factory=factory)) as api:
         body = {"text": "private-session-input"}
         normal = await api.post("/api/pipe", json=body)
         stream = await api.post("/api/pipe/events", json=body)
@@ -465,7 +466,7 @@ async def test_workflow_only_uses_explicit_session_storage(settings, monkeypatch
 async def test_agui_does_not_restart_a_background_or_resumed_run(
     settings, monkeypatch, service_logs, caplog, entry
 ):
-    async with client(settings, monkeypatch, probe_spec(), GROUP) as api:
+    async with connect(settings, monkeypatch, probe_spec(), GROUP) as api:
         path = f"/api/{entry}/agui"
         body = agui("合成输入")
         decision = {"interruptId": "paused", "status": "resolved", "payload": "private-decision"}
@@ -502,7 +503,7 @@ async def test_two_runs_and_repeated_cancellation(settings, monkeypatch, service
         return await invoke(model, **kwargs)
 
     monkeypatch.setattr(ProbeModel, "ainvoke", hold)
-    async with client(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
+    async with connect(settings, monkeypatch, probe_spec()) as api, asyncio.timeout(8):
         tasks = [
             asyncio.create_task(api.post("/api/probe", headers=h, json={"text": "合成"}))
             for h in (a, b)

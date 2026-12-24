@@ -1,15 +1,13 @@
 """验证通过真实 HTTP 装配的运行时控制，不使用外部模型。"""
 
 import asyncio
-import json
 import time
 
 import httpx
 import pytest
 from agno.run.cancel import aget_active_runs
 from agno.workflow import Parallel, Step, StepInput, StepOutput
-from probe import ProbeModel, ProbeResult, probe_spec, tool_team
-from test_composition import agui, connect, events, workflow
+from probe import ProbeModel, ProbeResult, agui, connect, events, probe_spec, tool_team, workflow
 
 from app import registry
 from app.application import create_app
@@ -45,14 +43,9 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
 
     monkeypatch.setattr(ProbeModel, "ainvoke", stalled)
     monkeypatch.setattr(ProbeModel, "ainvoke_stream", stalled_stream)
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
     settings = load_settings(config_root, {"AGENT_RUN_TIMEOUT_SECONDS": "0.15"})
     assert settings.run_timeout_seconds == 0.15
-    app = create_app(settings)
-    async with (
-        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
-        asyncio.timeout(5),
-    ):
+    async with connect(settings, monkeypatch, probe_spec()) as client, asyncio.timeout(5):
         if protocol == "json":
             response = await client.post("/api/probe", json={"text": "合成输入"})
             assert response.status_code == 504
@@ -60,32 +53,18 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
             assert response.headers["X-Error-Code"] == "RUN_TIMEOUT"
         else:
             if protocol == "agui":
-                response = await client.post(
-                    "/api/probe/agui",
-                    json={
-                        "threadId": "thread",
-                        "runId": "run",
-                        "messages": [{"id": "m", "role": "user", "content": "合成输入"}],
-                        "state": {},
-                        "tools": [],
-                        "context": [],
-                        "forwardedProps": {},
-                    },
-                )
+                response = await client.post("/api/probe/agui", json=agui("合成输入"))
             else:
                 response = await client.post(
                     "/agents/probe/runs", data={"message": "合成输入", "stream": "true"}
                 )
-            assert response.status_code == 200
-            events = [
-                json.loads(row[5:]) for row in response.text.splitlines() if row.startswith("data:")
-            ]
+            frames = events(response)
             if protocol == "agui":
-                assert events[-1]["type"] == "RUN_ERROR"
-                assert events[-1]["code"] == "RUN_TIMEOUT"
+                assert frames[-1]["type"] == "RUN_ERROR"
+                assert frames[-1]["code"] == "RUN_TIMEOUT"
                 assert "RUN_FINISHED" not in response.text
             else:
-                assert events[-1]["event"] == "RunError"
+                assert frames[-1]["event"] == "RunError"
                 assert "RunCompleted" not in response.text
         assert response.headers["x-correlation-id"]
         assert cancelled.is_set()
@@ -202,14 +181,7 @@ async def test_client_cancellation_is_not_a_deadline_or_server_error(
         await asyncio.Event().wait()
 
     monkeypatch.setattr(ProbeModel, "ainvoke", stalled)
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
-    async with (
-        httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=create_app(settings)),
-            base_url="http://test",
-        ) as client,
-        asyncio.timeout(5),
-    ):
+    async with connect(settings, monkeypatch, probe_spec()) as client, asyncio.timeout(5):
         task = asyncio.create_task(client.post("/api/probe", json={"text": "合成输入"}))
         await entered.wait()
         task.cancel()

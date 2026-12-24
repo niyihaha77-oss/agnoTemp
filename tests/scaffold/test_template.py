@@ -186,10 +186,13 @@ class TemplateTest(unittest.TestCase):
     def test_service_setup_survives_edited_heading_and_folding(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = copy_template(tmp)
-            path = root / "README.md"
-            source = path.read_text(encoding="utf-8").replace("### 获取源码", "### 获取项目")
-            source = source.replace("<details>", "团队建库说明").replace("</details>", "")
-            path.write_text(source, encoding="utf-8")
+            (root / "README.md").write_text(
+                "# 示例服务\n\n### 获取项目\n\n"
+                "<!-- service-source:start -->\n"
+                "git clone https://github.com/zhouyuanxinand/agnoTemp.git\n"
+                "<!-- service-source:end -->\n\n团队建库说明\n",
+                encoding="utf-8",
+            )
             for slug in ("alpha", "beta"):
                 root = create_service(slug, root)
                 result = (root / "README.md").read_text(encoding="utf-8")

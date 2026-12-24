@@ -9,7 +9,8 @@ from agno.agent import Agent
 from agno.models.response import ModelResponse
 from agno.run.agent import RunCancelledEvent, RunCompletedEvent, RunContentEvent, RunErrorEvent
 from agno.utils.log import agent_logger
-from probe import ProbeModel, ProbeResult, probe_spec
+from probe import ProbeModel, ProbeResult, agui, connect, probe_spec
+from probe import events as read_events
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -27,11 +28,7 @@ from app.core.config import load_settings
 
 @pytest.fixture
 async def registered_client(settings, monkeypatch):
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
-    app = create_app(settings)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec()) as client:
         yield client
 
 
@@ -68,13 +65,10 @@ async def test_empty_registry_serves_health_and_catalog(settings, monkeypatch):
 
 
 async def test_empty_registry_protects_catalog(config_root, monkeypatch):
-    monkeypatch.setattr(registry, "ENTRIES", ())
     settings = load_settings(
         config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
     )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch) as client:
         assert (await client.get("/api/health")).json()["auth_required"]
         assert (await client.get("/agents")).status_code == 401
         auth = {"Authorization": "Bearer test-only"}
@@ -155,21 +149,18 @@ async def test_http_validation_and_generic_failure(registered_client, monkeypatc
 async def test_bearer_covers_custom_and_native_routes(
     config_root, monkeypatch, service_logs, caplog
 ):
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(),))
     cfg = load_settings(
         config_root, {"SPRING_PROFILES_ACTIVE": "test", "AGENT_API_KEY": "test-only"}
     )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(cfg)), base_url="http://test"
-    ) as registered_client:
-        for path in (
-            "/agents",
-            "/agents/probe/runs",
-            "/api/probe",
-            "/api/probe/agui",
-            "/openapi.json",
+    async with connect(cfg, monkeypatch, probe_spec()) as registered_client:
+        for method, path in (
+            ("GET", "/agents"),
+            ("GET", "/openapi.json"),
+            ("POST", "/agents/probe/runs"),
+            ("POST", "/api/probe"),
+            ("POST", "/api/probe/agui"),
         ):
-            response = await registered_client.post(path)
+            response = await registered_client.request(method, path)
             assert response.status_code == 401
             assert "test-only" not in response.text
         denied = service_logs("auth.denied")
@@ -178,6 +169,8 @@ async def test_bearer_covers_custom_and_native_routes(
         assert (await registered_client.get("/api/health")).json()["auth_required"]
         headers = {"Authorization": "Bearer test-only"}
         assert (await registered_client.get("/agents", headers=headers)).status_code == 200
+        schema = await registered_client.get("/openapi.json", headers=headers)
+        assert schema.status_code == 200 and "/api/probe" in schema.json()["paths"]
         reply = await registered_client.post("/api/probe", json={"text": "校验"}, headers=headers)
         assert reply.status_code == 200
         assert reply.json() == {"value": "校验"}
@@ -185,19 +178,9 @@ async def test_bearer_covers_custom_and_native_routes(
 
 
 async def run_stream(registered_client):
-    request = {
-        "threadId": "thread-demo",
-        "runId": "run-demo",
-        "messages": [{"id": "m1", "role": "user", "content": "0123456789 流式片段"}],
-        "state": {},
-        "tools": [],
-        "context": [],
-        "forwardedProps": {},
-    }
+    request = {**agui("0123456789 流式片段"), "threadId": "thread-demo", "runId": "run-demo"}
     response = await registered_client.post("/api/probe/agui", json=request)
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    return [json.loads(line[5:]) for line in response.text.splitlines() if line.startswith("data:")]
+    return read_events(response)
 
 
 async def test_agui_stream_has_deltas_and_typed_final_content(registered_client):
@@ -232,10 +215,7 @@ async def test_agui_checks_delivered_object(settings, monkeypatch, service_logs,
         yield RunCompletedEvent(content=final)
 
     monkeypatch.setattr(Agent, "arun", stream)
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=Wrapped),))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec(schema=Wrapped)) as client:
         events = await run_stream(client)
     assert events[-1]["type"] == "RUN_ERROR"
     assert not any(e["type"] == "RUN_FINISHED" for e in events)
@@ -247,10 +227,7 @@ async def test_agui_preserves_omitted_defaults(settings, monkeypatch):
     class WithDefault(ProbeResult):
         note: str | None = None
 
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=WithDefault),))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec(schema=WithDefault)) as client:
         events = await run_stream(client)
     assert events[-1]["type"] == "RUN_FINISHED"
     assert json.loads("".join(e.get("delta", "") for e in events))["note"] is None
@@ -304,10 +281,7 @@ async def test_agui_delivers_the_normalized_object(
         return ModelResponse(role="assistant", content=raw)
 
     monkeypatch.setattr(ProbeModel, "invoke", invoke)
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=schema),))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec(schema=schema)) as client:
         reply = await client.post("/api/probe", json={"text": "合成输入"})
         assert reply.status_code == 200 and reply.json() == expected
         events = await run_stream(client)
@@ -328,11 +302,8 @@ async def test_local_aliases_across_protocols(settings, monkeypatch, by_name):
         return Named(displayName="ok", count=2)
 
     monkeypatch.setattr(ProbeModel, "render", render)
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=Named),))
     expected = {"displayName": "ok", "totalCount": 2}
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec(schema=Named)) as client:
         reply = await client.post("/api/probe", json={"text": "合成输入"})
         assert reply.status_code == 200 and reply.json() == expected
         native = await client.post(
@@ -354,10 +325,7 @@ async def test_agui_normalizes_the_delivered_text(settings, monkeypatch, service
             yield ModelResponse(role="assistant", content=part)
 
     monkeypatch.setattr(ProbeModel, "ainvoke_stream", stream)
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=Stripped),))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec(schema=Stripped)) as client:
         events = await run_stream(client)
     assert events[-1]["type"] == "RUN_FINISHED"
     assert json.loads("".join(e.get("delta", "") for e in events)) == {"value": "A  B"}
@@ -441,10 +409,7 @@ async def test_runtime_checks_the_serialized_object(settings, monkeypatch, servi
         component.output_schema = InvalidSerializer
         return component
 
-    monkeypatch.setattr(registry, "ENTRIES", (replace(entry, factory=build),))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, replace(entry, factory=build)) as client:
         reply = await client.post("/api/probe", json={"text": "合成输入"})
         assert reply.status_code == 502
         native = await client.post(
@@ -466,10 +431,7 @@ async def test_non_json_numbers_do_not_log_success(settings, monkeypatch, servic
         def non_json(self):
             return {"value": float("inf")}
 
-    monkeypatch.setattr(registry, "ENTRIES", (probe_spec(schema=NotFinite),))
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    async with connect(settings, monkeypatch, probe_spec(schema=NotFinite)) as client:
         assert (await client.post("/api/probe", json={"text": "合成输入"})).status_code == 502
     [summary] = service_logs("run.finished")
     assert (summary["outcome"], summary["error_code"]) == ("error", "OUTPUT_VALIDATION_FAILED")
@@ -477,9 +439,7 @@ async def test_non_json_numbers_do_not_log_success(settings, monkeypatch, servic
 
 async def native_stream(client, **options):
     reply = await client.post("/agents/probe/runs", data={"message": "输入", **options})
-    assert reply.status_code == 200
-    assert reply.headers["content-type"].startswith("text/event-stream")
-    return [json.loads(line[5:]) for line in reply.text.splitlines() if line.startswith("data:")]
+    return read_events(reply)
 
 
 @pytest.mark.parametrize("stream_events", ["true", "false"])

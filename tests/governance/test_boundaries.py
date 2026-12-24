@@ -14,7 +14,7 @@ from unittest.mock import patch
 from scripts import check_boundaries as policy
 from scripts import codex_boundary as hook
 from tests.__main__ import main
-from tests.ci import GROUPS, PYTEST, REQUIRED, WORKBENCH
+from tests.ci import GROUPS, PYTEST, WORKBENCH
 
 
 def event(command, tool="apply_patch"):
@@ -289,7 +289,46 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(steps in guide, f"请同步 tests/README.md 中的 CI 复现步骤\n{steps}")
 
     def assert_required_coverage(self):
-        for group, targets in REQUIRED.items():
+        # 独立于执行清单。收缩某个 CI 分组时，关键行为不能跟着消失。
+        required = {
+            "governance": ("tests.governance.test_boundaries",),
+            "archive": (
+                "tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme",
+            ),
+            "standalone": (
+                "tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite",
+            ),
+            "platform": (
+                "tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock",
+                "tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env",
+                "tests.packaging.test_build.BuildTest.test_build_failure_skips_save",
+                "tests.packaging.test_build.BuildTest.test_save_failure_preserves_archive",
+                "tests.packaging.test_docker_archive.DockerArchiveTest.test_exact_legacy_layout_and_ordered_layers",
+                "tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry",
+                "tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http",
+            ),
+            "current": ("tests.scaffold.test_delivery.DeliveryTest.test_current_project",),
+            "handbook": ("tests.scaffold.test_handbook",),
+            "registry": (
+                "tests/test_registry.py::test_one_definition_registers_json_native_and_stream",
+                "tests/test_registry.py::test_project_catalog_matches_acceptance_ids",
+            ),
+            "protocols": (
+                "tests/test_http.py::test_empty_registry_serves_health_and_catalog",
+                "tests/test_http.py::test_bearer_covers_custom_and_native_routes",
+                "tests/test_http.py::test_native_stream_must_end_cleanly",
+                "tests/test_http.py::test_agui_checks_delivered_object",
+                "tests/test_http.py::test_agui_delivers_the_normalized_object",
+                "tests/test_http.py::test_local_aliases_across_protocols",
+            ),
+            "runtime": (
+                "tests/test_config.py::test_compatible_credentials_never_come_from_shared_yaml",
+                "tests/test_openai.py::test_compatible_chat_sdk",
+                "tests/test_azure.py::test_production_checks_azure_on_startup",
+            ),
+            "workbench": ("tests/agents.test.ts",),
+        }
+        for group, targets in required.items():
             for target in targets:
                 # pytest 可选文件，unittest 可选测试类或模块。前端按文件精确匹配。
                 selected = GROUPS[group]

@@ -1,4 +1,5 @@
 import { expect } from 'vitest'
+import type { StreamEvent } from '../src/api/protocol'
 
 // 首条覆盖调试台的默认示例。通用页面填写完整 JSON，定制组件可指定关键字段。
 export interface ExpectedPreview {
@@ -11,6 +12,7 @@ export interface PreviewCase extends ExpectedPreview {
   text: string
   fields?: Record<string, unknown>
   stream?: ExpectedPreview
+  steps?: string[]
 }
 
 export const previewCases = new Map<string, [PreviewCase, ...PreviewCase[]]>()
@@ -40,4 +42,16 @@ export function expectGenericPreview(text: string, view: ExpectedPreview, label:
   for (const fragment of view.visible) expect(text, label).toContain(fragment)
   for (const fragment of view.absent ?? []) expect(text, label).not.toContain(fragment)
   expect(JSON.parse(text), label).toStrictEqual(view.expected)
+}
+
+// 固定流程按完整的完成顺序验收。动态流程也要逐行核对本次运行实际可见的步骤。
+export function expectWorkflowSteps(
+  events: StreamEvent[], rows: string[][], steps: string[] | undefined, label: string,
+) {
+  if (steps) {
+    const finished = events.filter(e => e.type === 'STEP_FINISHED').map(e => e.stepName)
+    expect(finished, label).toEqual(steps)
+  }
+  const visible = events.slice(-64).filter(e => e.stepName)
+  expect(rows, label).toEqual(visible.map(e => [e.type, e.stepId + ' · ' + e.stepName]))
 }

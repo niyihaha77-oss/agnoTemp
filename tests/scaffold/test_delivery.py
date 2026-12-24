@@ -12,7 +12,7 @@ import unittest
 from contextlib import closing, contextmanager, redirect_stderr, suppress
 from http.client import HTTPConnection
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
@@ -23,13 +23,20 @@ from tests.scaffold.test_template import copy_template
 
 PYTHON = [sys.executable, "-X", "utf8", "-m"]
 MIGRATION_BASELINE = ["handbook", "--get", "/api/v1/catalog", "--uploads"]
-DIAGNOSTIC_CODES = (
-    "INITIALIZATION_FAILED APP_IMPORT_FAILED ENTRY_SETUP_FAILED ENTRY_ID_INVALID "
-    "ENTRY_DUPLICATE_ID ENTRY_ROUTE_CONFLICT ENTRY_INPUT_MAPPING_MISSING "
-    "ENTRY_OUTPUT_INVALID ENTRY_PROMPT_INVALID ENTRY_WORKFLOW_UNSUPPORTED "
-    "PORT_IN_USE LISTEN_FAILED MODEL_PROBE_FAILED RUN_TIMEOUT RUN_FAILED "
-    "OUTPUT_INVALID MODEL_UNAVAILABLE"
-).split()
+# 运行日志保留内部错误码，HTTP 和流式接口会另外映射成公开错误码。
+DIAGNOSTIC_CODES = {
+    "service.start_failed": (
+        "INITIALIZATION_FAILED APP_IMPORT_FAILED ENTRY_SETUP_FAILED ENTRY_ID_INVALID "
+        "ENTRY_DUPLICATE_ID ENTRY_ROUTE_CONFLICT ENTRY_INPUT_MAPPING_MISSING "
+        "ENTRY_OUTPUT_INVALID ENTRY_PROMPT_INVALID ENTRY_WORKFLOW_UNSUPPORTED "
+        "PORT_IN_USE LISTEN_FAILED MODEL_PROBE_FAILED"
+    ).split(),
+    "run.finished": (
+        "RUN_TIMEOUT RUN_CANCELLED RUN_FAILED INTERNAL_ERROR OUTPUT_VALIDATION_FAILED "
+        "WORKFLOW_STEP_FAILED STREAM_INCOMPLETE MODEL_AUTH_FAILED MODEL_RATE_LIMITED "
+        "MODEL_TIMEOUT MODEL_UNAVAILABLE"
+    ).split(),
+}
 
 
 def local_env(**options) -> dict[str, str]:
@@ -136,15 +143,26 @@ def report_deployment_failure(compose, stage):
             with suppress(json.JSONDecodeError, RecursionError):
                 row = json.loads(line)
                 match row:
-                    case {"event": "service.start_failed" | "run.finished", "error_code": code} if (
-                        code in DIAGNOSTIC_CODES
-                    ):
+                    case {
+                        "event": str() as event,
+                        "error_code": code,
+                    } if code in DIAGNOSTIC_CODES.get(event, ()):
                         details.append(code)
                         break
     print(" · ".join(details), file=sys.stderr, flush=True)
 
 
 class DeploymentFailureTest(unittest.TestCase):
+    def test_latest_run_failure_uses_internal_log_code(self):
+        for code in ("OUTPUT_VALIDATION_FAILED", "WORKFLOW_STEP_FAILED", "STREAM_INCOMPLETE"):
+            with self.subTest(code=code), redirect_stderr(io.StringIO()) as errors:
+                logs = "\n".join(
+                    json.dumps({"event": "run.finished", "error_code": value, "text": "private"})
+                    for value in ("RUN_TIMEOUT", code, "OUTPUT_INVALID", "PRIVATE_VALUE")
+                )
+                report_deployment_failure(Mock(side_effect=["{}", logs]), "接口验收")
+                self.assertEqual(errors.getvalue().strip(), f"部署演练失败 · 接口验收 · {code}")
+
     def test_startup_failure_reports_safe_status_before_cleanup(self):
         failure = subprocess.CalledProcessError(1, ["docker", "compose", "up"])
         logs = (

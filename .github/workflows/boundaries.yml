@@ -49,13 +49,13 @@ jobs:
         with:
           node-version-file: frontend/.nvmrc
           package-manager-cache: false
-      - name: Check Docker dependencies, the Nginx upstream and offline evaluations
+      - name: Check offline platform behavior, build failures and Docker archives
         run: python -X utf8 -m tests ci platform
-      - name: Verify the empty starter and actual public entries
+      - name: Verify entry registration, routes and the public catalog
         run: python -X utf8 -m tests ci registry
-      - name: Verify entry IDs, serialized results and delivered AG-UI content
+      - name: Verify empty startup, authentication, HTTP and streaming contracts
         run: python -X utf8 -m tests ci protocols
-      - name: Verify contracts, composition, tools, execution limits and observability
+      - name: Verify configuration, offline provider adapters, execution and observability
         run: python -X utf8 -m tests ci runtime
       - name: Enable pnpm through corepack
         run: corepack enable pnpm

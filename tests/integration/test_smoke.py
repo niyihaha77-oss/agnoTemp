@@ -429,6 +429,11 @@ class ShortOutputTest(unittest.TestCase):
             html.replace('id="root"', 'id="other"'),
             html.replace('src="/home/index.js"', 'src="/home/other.js"'),
             html.replace('href="/home/index.css"', 'href="/home/other.css"'),
+            html.replace(
+                '<script type="module" src="/home/index.js"></script>',
+                '<link rel="modulepreload" href="/home/index.js">',
+            ),
+            html.replace('rel="stylesheet"', 'rel="preload" as="style"'),
         ):
             with (
                 self.subTest(entry=invalid),

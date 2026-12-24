@@ -18,8 +18,7 @@ from agno.models.response import ModelResponse
 from agno.workflow import Step, StepInput, StepOutput
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.trace import NonRecordingSpan, SpanContext, get_tracer_provider, use_span
-from probe import ProbeModel, probe_spec, tool_team
-from test_composition import agui, events, finish, workflow
+from probe import ProbeModel, agui, events, finish, probe_spec, tool_team, workflow
 
 from app import registry
 from app.application import create_app

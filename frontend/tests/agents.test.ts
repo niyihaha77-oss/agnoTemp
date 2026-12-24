@@ -1,10 +1,12 @@
 import { expect, it } from 'vitest'
+import type { StreamEvent } from '../src/api/protocol'
 import { resolveCatalog } from '../src/features/catalog'
 import { probe } from './probe'
 import { agents, discoverAgents } from '../src/features/agents'
 import { checkEntryProxies, proxyMatcher } from './liveService'
 import {
-  casesFor, expectCustomPreview, expectGenericPreview, previewCases, previewInput, type ExpectedPreview,
+  casesFor, expectCustomPreview, expectGenericPreview, expectWorkflowSteps,
+  previewCases, previewInput, type ExpectedPreview,
 } from './previewCases'
 
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
@@ -147,6 +149,26 @@ it('通用预览逐项核对完整 JSON，禁止内容出现在字段值内也�
   const nested = { ...view.expected, details: ['前缀禁止显示后缀'] }
   const text = JSON.stringify(nested, null, 2)
   expect(() => expectGenericPreview(text, { ...view, expected: nested }, '禁止片段')).toThrow(/禁止片段/)
+})
+
+it('部署页面逐项显示同名并行步骤，长流程只核对最近 64 组事件', () => {
+  const events: StreamEvent[] = [
+    { type: 'STEP_STARTED', stepId: 's1', stepName: '检查' },
+    { type: 'STEP_STARTED', stepId: 's2', stepName: '检查' },
+    { type: 'STEP_FINISHED', stepId: 's2', stepName: '检查' },
+    { type: 'STEP_FINISHED', stepId: 's1', stepName: '检查' },
+  ]
+  const rows = [
+    ['STEP_STARTED', 's1 · 检查'], ['STEP_STARTED', 's2 · 检查'],
+    ['STEP_FINISHED', 's2 · 检查'], ['STEP_FINISHED', 's1 · 检查'],
+  ]
+  const steps = ['检查', '检查']
+  expectWorkflowSteps(events, rows, steps, '并行')
+  expect(() => expectWorkflowSteps([], [], steps, '漏发')).toThrow(/漏发/)
+  expect(() => expectWorkflowSteps(events, [], undefined, '漏显')).toThrow(/漏显/)
+  const repeated = rows.map(([type]) => [type!, 's1 · 检查'])
+  expect(() => expectWorkflowSteps(events, repeated, steps, '重复编号')).toThrow(/重复编号/)
+  expectWorkflowSteps([...events, ...Array(62).fill({ type: 'OTHER' })], rows.slice(2), steps, '截断')
 })
 
 it('通用页面按服务端清单检查 JSON 和流式代理', () => {

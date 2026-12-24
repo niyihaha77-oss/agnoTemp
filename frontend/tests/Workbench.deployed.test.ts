@@ -2,10 +2,13 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { chromium, type Page } from 'playwright-core'
 import { expect, it } from 'vitest'
+import type { StreamEvent } from '../src/api/protocol'
+import { readEventStream } from '../src/api/stream'
 import { kindNames, type Entry } from '../src/features/catalog'
 import { localService, runWait } from './liveService'
 import {
-  casesFor, expectCustomPreview, expectGenericPreview, previewCases, previewInput, type PreviewCase,
+  casesFor, expectCustomPreview, expectGenericPreview, expectWorkflowSteps,
+  previewCases, previewInput, type PreviewCase,
 } from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
@@ -136,8 +139,13 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
       await output.getByRole('tab', { name: '事件流' }).click()
       await output.getByText('RUN_FINISHED', { exact: true }).waitFor()
       if (agent.protocol === 'events') {
-        const steps = await output.locator('.event-log li span').allTextContents()
-        for (const step of steps) expect(step, label).toMatch(/^s[1-9]\d* · .+/)
+        // 复用浏览器本次 POST 的响应，只采集已校验的事件元数据，不重发任务。
+        const events: StreamEvent[] = []
+        await readEventStream(new Response(await response.text()).body!, event => events.push(event),
+          { protocol: 'events', runId, requireStepIds: true })
+        const rows = await output.locator('.event-log li span:visible').evaluateAll(spans =>
+          spans.map(span => [span.parentElement?.querySelector('code')?.textContent ?? '', span.textContent ?? '']))
+        expectWorkflowSteps(events, rows, sample.steps, label)
       }
     }
     const toggle = output.getByRole('button', { name: '运行诊断' })

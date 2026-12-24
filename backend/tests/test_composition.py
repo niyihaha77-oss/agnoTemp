@@ -5,7 +5,6 @@ import json
 import logging
 from dataclasses import replace
 
-import httpx
 import pytest
 from agno.agent import Agent
 from agno.metrics import MessageMetrics
@@ -31,55 +30,26 @@ from agno.workflow import (
     Workflow,
     pause,
 )
-from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
+from probe import (
+    GROUP,
+    ProbeModel,
+    ProbeRequest,
+    ProbeResult,
+    agui,
+    connect,
+    events,
+    finish,
+    make_group,
+    probe_spec,
+    workflow,
+)
 from pydantic import Field
 
 from app import registry
 from app.agents.factory import build_structured_agent
 from app.application import create_app
 from app.core.config import StartupError
-from app.teams import TeamSpec, build_structured_team
 from app.workflows import ValidatedWorkflow, WorkflowSpec
-
-
-def make_group(settings, *, streaming=False, schema=ProbeResult):
-    members = [Agent(id="internal", model=ProbeModel(), telemetry=False)]
-    return build_structured_team(
-        ProbeModel(),
-        team_id="group",
-        name="协作探针",
-        members=members,
-        output_schema=schema,
-        streaming=streaming,
-    )
-
-
-GROUP = TeamSpec(make_group, ProbeRequest, "验证团队")
-
-
-def connect(settings, monkeypatch, *entries):
-    monkeypatch.setattr(registry, "ENTRIES", entries)
-    return httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=create_app(settings)), base_url="http://test"
-    )
-
-
-def events(response):
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    return [json.loads(row[5:]) for row in response.text.splitlines() if row.startswith("data:")]
-
-
-def agui(text):
-    return {
-        "threadId": "thread",
-        "runId": "run",
-        "messages": [{"id": "m", "role": "user", "content": text}],
-        "state": {},
-        "tools": [],
-        "context": [],
-        "forwardedProps": {},
-    }
 
 
 @pytest.mark.parametrize(
@@ -182,19 +152,6 @@ def test_combined_registry_rejects_ambiguous_names_and_routes(settings, monkeypa
         monkeypatch.setattr(registry, "ENTRIES", (GROUP, entry))
         with pytest.raises(ValueError, match="重复"):
             create_app(settings)
-
-
-def finish(step_input: StepInput) -> StepOutput:
-    return StepOutput(content=ProbeResult(value=str(step_input.input)))
-
-
-def workflow(*steps):
-    def make(settings):
-        return ValidatedWorkflow(
-            id="pipe", name="流程探针", output_schema=ProbeResult, steps=list(steps)
-        )
-
-    return WorkflowSpec(make, ProbeRequest, "验证工作流")
 
 
 @pytest.mark.parametrize("kind,key", [("agent", "probe"), ("team", "group"), ("workflow", "pipe")])
