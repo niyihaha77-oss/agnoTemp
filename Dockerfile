@@ -1,6 +1,7 @@
 FROM python:3.13-slim AS checked
 WORKDIR /check
 COPY scripts/check_boundaries.py ./scripts/check_boundaries.py
+COPY backend/pyproject.toml ./backend/pyproject.toml
 COPY backend/app ./backend/app
 COPY frontend/ ./frontend/
 RUN python scripts/check_boundaries.py --no-dialog --action docker
@@ -32,7 +33,7 @@ WORKDIR /app
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt && pip check
 
-COPY backend/pyproject.toml .
+COPY --from=checked /check/backend/pyproject.toml .
 COPY --from=checked /check/backend/app ./app
 COPY --from=ui /ui/dist/ /app/static/home/
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf

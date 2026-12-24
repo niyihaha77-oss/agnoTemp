@@ -108,7 +108,7 @@ pnpm run build
 
 `pnpm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `pnpm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
 
-输入框保留原始草稿，计数和发送统一去除首尾 Unicode 空白。正文按 Unicode 码点计数，允许 1 至 6000 个，内部空白计入长度。输出需要保留空格或换行时，在对应的结果文本上设置 `white-space: pre-wrap`，用[浏览器验收样例](tests/previewCases.ts)同时检查预览和 JSON。
+在[页面验收样例](tests/previewCases.ts)中用 `text` 登记原始输入。文本框把 CRLF 和 CR 统一为 LF，保留草稿的首尾空白。计数和发送时去除首尾 Unicode 空白，正文允许 1 至 6000 个 Unicode 码点，内部空白计入长度。Vite 联调和部署验收逐条核对预览和 JSON。定制预览按完整行匹配，区分一个和两个空格。需要保留空格或换行时，在结果文本上设置 `white-space: pre-wrap` 并用浏览器验收。
 
 真实联调需指定正在运行的本机端口，并让服务使用免令牌的 local 模型。
 

@@ -11,9 +11,19 @@ from urllib.error import HTTPError, URLError
 
 from scripts.check_boundaries import ROOT, authorize, scan
 
+from .ci import GROUPS, PYTEST
 from .evals.evaluation import evaluate
 from .integration.migration import verify_migration
 from .integration.smoke import check
+
+
+def pnpm_test(files: list[str] | tuple[str, ...], *, env=None) -> int:
+    pnpm = shutil.which("pnpm.cmd" if sys.platform == "win32" else "pnpm")
+    if pnpm is None:
+        raise SystemExit("需要 pnpm，请先在 frontend/ 完成 pnpm install")
+    return subprocess.run(
+        [pnpm, "test", *files], cwd=ROOT / "frontend", env=env, check=False
+    ).returncode
 
 
 def main() -> int:
@@ -21,6 +31,8 @@ def main() -> int:
     commands = parser.add_subparsers(dest="action", required=True)
     selected = commands.add_parser("check", help="运行具名的根目录测试模块或用例")
     selected.add_argument("names", metavar="tests.包.模块", nargs="+")
+    ci = commands.add_parser("ci", help="复现指定的 CI 检查组")
+    ci.add_argument("group", choices=GROUPS)
     evaluation = commands.add_parser("eval", help="评测指定入口的离线用例")
     evaluation.add_argument("entry_id", help="注册表中的入口 ID")
     evaluation.add_argument("--port", type=int, default=7777, help="本机端口")
@@ -57,7 +69,16 @@ def main() -> int:
     args = parser.parse_args()
     if not authorize(scan(), "执行平台测试"):
         return 2
-    if args.action == "check":
+    if args.action == "ci":
+        args.names = GROUPS[args.group]
+        if not args.names:
+            parser.error("CI 检查组不能为空")
+        if args.group in PYTEST:
+            command = ["uv", "run", "--directory", "backend", "--locked", "pytest", "-q"]
+            return subprocess.run([*command, *args.names], cwd=ROOT, check=False).returncode
+        if args.group == "workbench":
+            return pnpm_test(args.names)
+    if args.action in {"check", "ci"}:
         if not all(name.startswith("tests.") and ".test_" in name for name in args.names):
             parser.error("请指定 tests.<包>.test_<模块> 或更具体的测试类与用例")
         suite = unittest.defaultTestLoader.loadTestsFromNames(args.names)
@@ -110,26 +131,21 @@ def main() -> int:
     if args.action == "smoke":
         return 0
 
-    pnpm = shutil.which("pnpm.cmd" if sys.platform == "win32" else "pnpm")
-    if pnpm is None:
-        parser.error("平台联调需要 pnpm，请先在 frontend/ 完成 pnpm install")
     files = ["tests/Workbench.live.test.tsx"]
     if args.check_page:
         files.append("tests/Workbench.deployed.test.ts")
     for file in files:
         if not (ROOT / "frontend" / file).is_file():
             raise SystemExit(f"缺少联调用例 frontend/{file}，请检查开发包是否完整")
-    return subprocess.run(
-        [pnpm, "test", "--no-file-parallelism", *files],
-        cwd=ROOT / "frontend",
+    return pnpm_test(
+        ["--no-file-parallelism", *files],
         env={
             **os.environ,
             "AGENT_TEST_PORT": str(args.port),
             "AGENT_TEST_RUN_TIMEOUT": str(args.run_timeout or ""),
             "AGENT_TEST_SCREENSHOTS": "1" if args.screenshots else "",
         },
-        check=False,
-    ).returncode
+    )
 
 
 if __name__ == "__main__":

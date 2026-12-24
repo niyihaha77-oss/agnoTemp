@@ -3,7 +3,9 @@ import { resolveCatalog } from '../src/features/catalog'
 import { probe } from './probe'
 import { agents, discoverAgents } from '../src/features/agents'
 import { checkEntryProxies, proxyMatcher } from './liveService'
-import { casesFor, expectGenericPreview, previewCases, type ExpectedPreview } from './previewCases'
+import {
+  casesFor, expectCustomPreview, expectGenericPreview, previewCases, previewInput, type ExpectedPreview,
+} from './previewCases'
 
 it('新增业务包按 ID 获得 JSON 和流式地址', () => {
   const feature = probe('probe')
@@ -79,7 +81,7 @@ it('每个定制组件都有独立的页面预期，第一条使用默认示例'
   }
   for (const [id, cases] of previewCases) {
     for (const sample of cases) {
-      expect(sample.text.trim(), id).not.toBe('')
+      expect(previewInput(sample.text).submitted, id).not.toBe('')
       const views = sample.stream ? [sample, sample.stream] : [sample]
       for (const { expected, visible, absent = [] } of views) {
         expect(Object.keys(expected).length, id).toBeGreaterThan(0)
@@ -116,6 +118,24 @@ const flow = {
   id: 'flow', name: '执行', description: '流程', kind: 'workflow', protocol: 'events',
   json_path: '/api/flow', stream_path: '/api/flow/events',
 }
+
+it('页面样例区分原始输入、文本框草稿和两种请求的正文', () => {
+  expect(previewInput('\u3000\r\n  A  B\r\nC\rD\u3000')).toEqual({
+    draft: '\u3000\n  A  B\nC\nD\u3000', submitted: 'A  B\nC\nD',
+  })
+  expect(previewInput('\u3000\r\n \t').submitted).toBe('')
+  expect(previewInput('甲\n乙')).toEqual({ draft: '甲\n乙', submitted: '甲\n乙' })
+})
+
+it('定制预览按完整行检查必显、禁显和连续空格', () => {
+  const view: ExpectedPreview = {
+    expected: { value: 'A  B' }, visible: ['A  B'], absent: ['A B'],
+  }
+  expectCustomPreview('前文\n  A  B  \n后文', view, '保留空格')
+  expect(() => expectCustomPreview('A B', view, '折叠空格')).toThrow(/折叠空格/)
+  expect(() => expectCustomPreview('前缀A  B', view, '仅匹配片段')).toThrow(/仅匹配片段/)
+  expect(() => expectCustomPreview('A  B\nA B', view, '含禁显行')).toThrow(/含禁显行/)
+})
 
 it('通用预览逐项核对完整 JSON，禁止内容出现在字段值内也会失败', () => {
   const view: ExpectedPreview = {

@@ -28,17 +28,35 @@ def declaration(module: ast.Module, name: str) -> ast.Assign | ast.AnnAssign:
 
 class HandbookFiles(unittest.TestCase):
     @staticmethod
-    def blocks(chapter: str):
+    def blocks(guide: str, example: str) -> list[tuple[str, str]]:
+        # 只读围栏上的示例名与目标路径，标题、正文和代码块前的空行可自由编辑。
         return re.findall(
-            r"^(?:新建|修改|在) `([^`\n]+)`[^\n]*\n\n```(?:python|ts|tsx|markdown|jsonl)\n(.*?)^```$",
-            chapter,
+            rf"^```\w+[ \t]+example={example}[ \t]+file=([\w./-]+)[ \t]*\n(.*?)^```[ \t]*$",
+            guide,
             re.M | re.S,
         )
+
+    def before_registry_check(self, guide: str, test: str) -> str:
+        required = {"--locked", "pytest", "-q", test, "tests/test_registry.py"}
+        for block in re.finditer(r"^```(?:sh|bash)[ \t]*\n(.*?)^```[ \t]*$", guide, re.M | re.S):
+            for line in block[1].splitlines():
+                args = line.split()
+                if args[:2] == ["uv", "run"] and required.issubset(args):
+                    return guide[: block.start()]
+        self.fail(f"请在注册后复验 {test} 和注册清单")
 
     def handbook_copy(self, project: Path = ROOT) -> Path:
         """只在临时副本重建练习。业务分支可修改同名实现、用例和登记数据。"""
         guide = (project / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
-        omit = set(re.findall(r"新建 `((?:backend|frontend|tests/evals)/[\w./-]+)`", guide))
+        omit = {
+            path
+            for example in ("agent", "composition", "eval")
+            for path, _ in self.blocks(guide, example)
+        } - {
+            "backend/app/registry.py",
+            "frontend/tests/previewCases.ts",
+            "tests/integration/smoke.py",
+        }
         # 仅排除与练习同名的两种组件入口。其他页面仍会被现有源码和测试引用。
         omit |= {
             path.removesuffix("/index.tsx") + ".feature.tsx"
@@ -96,11 +114,14 @@ class HandbookFiles(unittest.TestCase):
 
     def prepare_example(self, root: Path, *, backend_only=False, extended=False) -> tuple[str, str]:
         guide = (root / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
-        chapter = guide.partition("## 后端开发\n")[2].partition("## 平台验收\n")[0]
-        blocks = self.blocks(chapter)
-        agent_id = re.search(r"示例 ID 为 `([a-z][a-z0-9_]*)`", guide)
-        self.assertIsNotNone(agent_id, "请在手册中声明示例 ID")
-        name = agent_id[1]
+        blocks = self.blocks(guide, "agent")
+        names = [
+            match[1]
+            for path, _ in blocks
+            if (match := re.fullmatch(r"backend/app/agents/([a-z][a-z0-9_]*)/agent.py", path))
+        ]
+        self.assertEqual(len(names), 1, "手册应标记唯一的 Agent 实现")
+        name = names[0]
         first, *rest = name.split("_")
         feature = first + "".join(word.title() for word in rest)
         backend_test = f"tests/entries/test_{name}.py"
@@ -122,10 +143,8 @@ class HandbookFiles(unittest.TestCase):
                 samples,
             ],
         )
-        checkpoint = f"uv run --locked pytest -q {backend_test} tests/test_registry.py"
-        backend, command, _ = chapter.partition(checkpoint)
-        self.assertTrue(command, "后端注册后需复验接口与注册清单")
-        before = dict(self.blocks(backend))
+        backend = self.before_registry_check(guide, backend_test)
+        before = dict(self.blocks(backend, "agent"))
         self.assertIn(samples, before.keys(), "运行注册表测试前应先添加平台验收样例")
         self.assertIn(registry, before)
         if backend_only:
@@ -133,10 +152,11 @@ class HandbookFiles(unittest.TestCase):
             return backend_test, frontend_test
         files = dict(blocks)
         if extended:
-            chapter = guide.partition("## 扩展 JSON 请求字段\n")[2].partition("## ")[0]
-            tests, implementation = re.findall(r"^```python\n(.*?)^```$", chapter, re.M | re.S)
-            files[f"backend/{backend_test}"] += "\n\n" + tests
             agent = f"backend/app/agents/{name}/agent.py"
+            changes = self.blocks(guide, "extension")
+            self.assertCountEqual([path for path, _ in changes], [f"backend/{backend_test}", agent])
+            extension = dict(changes)
+            files[f"backend/{backend_test}"] += "\n\n" + extension[f"backend/{backend_test}"]
             base, declaration, _ = files[agent].partition(f"{name.upper()} = AgentSpec(")
             self.assertTrue(declaration)
             files[agent] = (
@@ -144,26 +164,19 @@ class HandbookFiles(unittest.TestCase):
                     "from dataclasses import dataclass\n",
                     "from dataclasses import dataclass\nfrom typing import Literal\n",
                 )
-                + implementation
+                + extension[agent]
             )
         self.apply_blocks(root, files)
-        dataset = guide.partition("## 离线评测示例\n")[2].partition("## ")[0]
-        match = re.findall(r"^```jsonl\n(.*?)^```$", dataset, re.M | re.S)
-        self.assertEqual(len(match), 1)
-        self.write_files(root, {f"tests/evals/{name}.jsonl": match[0]})
+        dataset = self.blocks(guide, "eval")
+        self.assertEqual([path for path, _ in dataset], [f"tests/evals/{name}.jsonl"])
+        self.write_files(root, dict(dataset))
         return backend_test, frontend_test
 
     def prepare_composition(self, root: Path) -> None:
         guide = (root / "documents/Agent开发操作手册.md").read_text(encoding="utf-8")
-        chapter = guide.partition("## 直接开发 Team 或 Workflow\n")[2].partition(
-            "## 按需接入工具与技能\n"
-        )[0]
-        self.assertIn(
-            "pytest -q tests/entries/test_combinations.py tests/test_registry.py",
-            chapter,
-            "注册 Team 或 Workflow 后需复验注册表",
-        )
-        blocks = self.blocks(chapter)
+        before = self.before_registry_check(guide, "tests/entries/test_combinations.py")
+        blocks = self.blocks(guide, "composition")
+        self.assertEqual(self.blocks(before, "composition"), blocks, "登记组合入口后再复验注册表")
         self.assertCountEqual(
             [path for path, _ in blocks],
             [
@@ -280,6 +293,23 @@ class HandbookFiles(unittest.TestCase):
 
 
 class HandbookTest(HandbookFiles):
+    def test_examples_are_independent_of_prose_and_spacing(self):
+        project = self.handbook_copy()
+        manual = project / "documents/Agent开发操作手册.md"
+        guide = manual.read_text(encoding="utf-8")
+        # 只保留代码块，换掉所有说明和标题，命令参数间允许有额外空格。
+        fences = re.findall(r"^```[^\n]+\n.*?^```$", guide, re.M | re.S)
+        rewritten = "\n\n创建文件。\n\n\n".join(fences).replace("pytest -q", "pytest  -q")
+        manual.write_text(rewritten, encoding="utf-8")
+        root = self.handbook_copy(project)
+        self.prepare_example(root, extended=True)
+        self.prepare_composition(root)
+        self.assertTrue((root / "tests/evals/first_line.jsonl").is_file())
+        self.assertIn(
+            "LineRequest",
+            (root / "backend/app/agents/first_line/agent.py").read_text(encoding="utf-8"),
+        )
+
     @staticmethod
     def replace_declaration(path: Path, name: str, replacement: str) -> str:
         source = path.read_text(encoding="utf-8")

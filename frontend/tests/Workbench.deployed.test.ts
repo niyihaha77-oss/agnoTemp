@@ -4,7 +4,9 @@ import { chromium, type Page } from 'playwright-core'
 import { expect, it } from 'vitest'
 import { kindNames, type Entry } from '../src/features/catalog'
 import { localService, runWait } from './liveService'
-import { casesFor, expectGenericPreview, previewCases, type PreviewCase } from './previewCases'
+import {
+  casesFor, expectCustomPreview, expectGenericPreview, previewCases, previewInput, type PreviewCase,
+} from './previewCases'
 
 const port = process.env.AGENT_TEST_PORT
 const caseCount = Array.from(previewCases.values()).reduce((total, samples) => total + samples.length, 0)
@@ -64,7 +66,10 @@ async function capture(page: Page, folder: string) {
 
 async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase) {
   const input = page.getByLabel(agent.inputLabel, { exact: true })
-  await input.fill('  ' + sample.text + '\n')
+  const raw = '  ' + sample.text + '\n'
+  const { draft, submitted } = previewInput(raw)
+  await input.fill(raw)
+  expect(await input.inputValue()).toBe(draft)
   const output = page.getByRole('region', { name: '运行结果' })
   let httpResult: unknown
   for (const mode of ['json', 'stream'] as const) {
@@ -97,9 +102,9 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
       expect(body.runId, label).toBe(runId)
       expect(body.threadId, label).not.toBe(runId)
     }
-    expect(jsonBody ? body.text : body.messages[0].content, label).toBe(sample.text)
+    expect(jsonBody ? body.text : body.messages[0].content, label).toBe(submitted)
     if (jsonBody) {
-      expect(body, label).toEqual({ ...sample.fields, text: sample.text })
+      expect(body, label).toEqual({ ...sample.fields, text: submitted })
       if (sample.fields) expect(body, label).toMatchObject(sample.fields)
     }
     if (mode === 'json') {
@@ -113,11 +118,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     const alternate = mode === 'stream' ? sample.stream : undefined
     const view = alternate ?? sample
     if (agent.example) {
-      const text = (await preview.innerText()).trim()
-      expect(text, label).not.toBe('')
-      const lines = text.split(/\r?\n/).map((line) => line.trim())
-      for (const line of view.visible) expect(lines, label).toContain(line)
-      for (const line of view.absent ?? []) expect(lines, label).not.toContain(line)
+      expectCustomPreview(await preview.innerText(), view, label)
     } else {
       expectGenericPreview(await preview.locator('pre').innerText(), view, label)
     }
@@ -200,7 +201,7 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
       expect(await option.textContent()).toBe(agent.name)
       await option.click()
       const input = page.getByLabel(agent.inputLabel, { exact: true })
-      expect(await input.inputValue()).toBe(agent.example)
+      expect(await input.inputValue()).toBe(previewInput(agent.example).draft)
       if (agent.example) expect(cases[0].text, agent.id).toBe(agent.example)
       for (const sample of cases) await runCase(page, base, agent, sample)
     }

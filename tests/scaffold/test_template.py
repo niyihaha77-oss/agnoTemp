@@ -585,6 +585,7 @@ class TemplateTest(unittest.TestCase):
                 ".githooks/pre-commit",
                 ".github/workflows/boundaries.yml",
                 "tests/__main__.py",
+                "tests/ci.py",
                 "tests/integration/smoke.py",
                 "tests/integration/test_smoke.py",
                 "tests/integration/migration.py",

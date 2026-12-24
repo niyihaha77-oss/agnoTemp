@@ -57,35 +57,47 @@ uv run python -m tests check tests.scaffold.test_environment
 
 [Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查测试边界、源码包和独立服务中的三个开发技能，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[手册示例](../documents/Agent开发操作手册.md)。技能检查核对文件与元数据，不调用模型。[自动选择和确认流程](../documents/Agent开发操作手册.md#先确认架构)需在 Codex 会话中验证。
 
-工作流使用 Ubuntu、Python 3.13、uv、Node.js 22 和 pnpm。准备好 Git 和这些工具后（pnpm 可用 `corepack enable pnpm` 启用），从项目根目录执行以下命令。
+GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
+
+| 组名 | 核对内容 |
+| --- | --- |
+| `governance`、`archive`、`standalone` | 测试隔离与工作流、源码包、独立服务和开发技能 |
+| `platform` | Docker 依赖与锁文件、Nginx 上游、环境、协议、迁移和离线评测 |
+| `registry`、`protocols`、`runtime` | 后端注册、输出与流式协议、组合执行和可观测性 |
+| `workbench` | 前端组件、请求契约、流式事件和代理 |
+| `current`、`handbook` | 当前入口联调、手册示例测试和构建 |
+
+工作流使用 Ubuntu、Git、Python 3.13、uv、Node.js 22 和 pnpm。从项目根目录用 Bash 执行。Windows 可用 Git Bash。若本机 Python 版本不同，在以 `python -X utf8` 开头的命令前加 `uv run`，由根目录 `.python-version` 选择 3.13。
 
 ```sh
 python -X utf8 scripts/check_boundaries.py --no-dialog
-python -X utf8 -m tests check tests.governance.test_boundaries
-python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme tests.scaffold.test_template.TemplateTest.test_git_ignores_local_files_but_keeps_team_hooks tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes
-python -X utf8 -m tests check tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite
-python -X utf8 -m tests check tests.scaffold.test_environment.EnvironmentTest.test_runtime_requirements_match_uv_lock tests.packaging.test_build.BuildTest.test_container_uses_nginx_upstream_with_local_env tests.evals.test_evaluation tests.scaffold.test_environment.EnvironmentTest.test_preflight_identifies_worktree_instructions_and_registry tests.scaffold.test_environment.EnvironmentTest.test_hooks_hint_checks_the_resolved_pre_commit_file tests.integration.test_smoke.SmokeTest.test_unicode_catalog_paths_are_encoded_once_for_http tests.integration.test_smoke.SmokeTest.test_requires_matching_run_thread_and_message_even_without_response_header tests.integration.test_smoke.SmokeTest.test_slow_run_budget_applies_to_posts_only tests.integration.test_smoke.WorkflowSmokeTest tests.integration.test_smoke.PlatformTest tests.integration.test_migration tests.scaffold.test_environment.EnvironmentTest.test_nested_service_keeps_the_parent_hook_configuration
-uv run --directory backend --locked pytest -q tests/test_http.py::test_empty_registry_serves_health_and_catalog tests/test_registry.py::test_one_definition_registers_json_native_and_stream tests/test_registry.py::test_project_catalog_matches_acceptance_ids
-uv run --directory backend --locked pytest -q tests/test_agent.py tests/test_http.py::test_runtime_checks_the_serialized_object tests/test_http.py::test_agui_stream_has_deltas_and_typed_final_content tests/test_http.py::test_agui_checks_delivered_object tests/test_http.py::test_agui_preserves_omitted_defaults tests/test_http.py::test_agui_normalizes_the_delivered_text tests/test_http.py::test_non_json_numbers_do_not_log_success tests/test_http.py::test_agui_delivers_the_normalized_object tests/test_http.py::test_local_aliases_across_protocols
-uv run --directory backend --locked pytest -q tests/test_registry.py::test_registration_resolves_recursive_output_schemas tests/test_registry.py::test_unusable_routes_are_rejected tests/test_composition.py tests/test_harness.py tests/test_control.py tests/test_multipart.py tests/test_capabilities.py tests/test_observability.py tests/test_tracing.py
+python -X utf8 -m tests ci governance
+python -X utf8 -m tests ci archive
+python -X utf8 -m tests ci standalone
+python -X utf8 -m tests ci platform
+python -X utf8 -m tests ci registry
+python -X utf8 -m tests ci protocols
+python -X utf8 -m tests ci runtime
 corepack enable pnpm
 (cd frontend && pnpm install --frozen-lockfile)
-(cd frontend && pnpm test tests/Workbench.test.tsx tests/stream.test.ts tests/agents.test.ts tests/contracts.test.ts tests/proxy.test.ts)
+python -X utf8 -m tests ci workbench
 if [ -d backend/tests/entries ]; then uv run --directory backend --locked pytest -q tests/entries; fi
 if [ -d frontend/tests/entries ]; then (cd frontend && pnpm test tests/entries/); fi
-uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project
-uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook
+uv run --project backend --locked python -X utf8 -m tests ci current
+uv run --project backend --locked python -X utf8 -m tests ci handbook
 ```
 
-若本机的 `python` 版本与 3.13 不同，可在前四条命令前加 `uv run`，根目录 `.python-version` 会使其选用 3.13。第四条用 uv 对比 Docker 运行依赖与锁文件，并用 Bash 验证容器内部监听和 Nginx 上游一致。无需启动 Docker，Windows 可用 Git Bash。本地 `git hook run pre-commit` 仅检查暂存区。
+以上分组无需启动 Docker。`ci platform` 检查平台测试工具，`platform --port <端口>` 连接真实服务。`git hook run pre-commit` 仅检查暂存区。
 
-使用 Bash 在仓库根执行上述命令。前端步骤在子目录运行，Corepack 才能读取 `frontend/package.json` 中固定的 pnpm 版本。`test_current_project` 用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
+前端步骤在子目录运行，Corepack 会读取 `frontend/package.json` 中固定的 pnpm 版本。`ci current` 运行 `test_current_project`，用当前交付源码启动隔离的免令牌 `local` 服务，复用工作区前端依赖执行 `platform`。原生清单、公开清单、`SAMPLES` 和 `previewCases` 的 ID 必须一致，包括使用通用 JSON 展示的入口。零业务时验证空清单和调试台引导页。
 
 新增入口的接口测试放在 `backend/tests/entries/test_*.py`，前端契约和组件测试放在 `frontend/tests/entries/*.test.ts(x)`。GitHub 和 Forgejo 在目录存在时分别运行这两组用例。已有项目要把入口测试纳入这一步，需移入对应目录并调整相对导入。只在有测试时创建目录。
 
 慢任务可给 `test_current_project` 设置环境变量 `AGENT_TEST_RUN_TIMEOUT=45`，CI 在仓库变量中设置同名秒数。它只向本次 `platform` 传递 `--run-timeout 45`，不改服务配置。省略或留空时沿用快检时限。单次等待可设为 1 至 3600 秒，联调子进程仍限 300 秒，CI 作业仍限 15 分钟。耗时超过这些限制时，单独运行[本机平台验收](#本机平台验收)。
 
-`tests.scaffold.test_handbook` 在临时副本中从手册提取示例，先验证接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。首次运行需下载依赖。手册中的 shell 代码不会被执行。
+`ci handbook` 在临时副本中从手册提取示例，先验证接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。首次运行需下载依赖。手册中的 shell 代码只检查复验步骤，不会执行。
+
+维护手册时保留代码块起始行的 `example` 和 `file` 标记，例如 `python example=agent file=backend/app/registry.py`。`agent`、`extension`、`composition`、`eval` 分别标记单入口、请求扩展、组合示例和评测数据。目标路径须符合[演练用例](scaffold/test_handbook.py)的文件清单。标题和说明可自由调整。
 
 ### 手册完整演练
 
@@ -100,7 +112,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 ### 自建仓库的工作流
 
-[自建仓库工作流](../.forgejo/workflows/ci.yml)在 Gitea 或 Forgejo 上执行同一组检查。通过 uv 调用 Python，优先使用运行器已有的 pnpm。运行器负责检出源码，需预装 Git 2.36+、uv 0.11+、Bash 和带 Corepack 的 Node.js 22。uv 按根目录的 `.python-version` 选择 Python 3.13。请按运行器标签设置 `runs-on`，Gitea 项目将工作流放在 `.gitea/workflows/`。变更检查项时同步两份工作流及上面的复现命令。
+[自建仓库工作流](../.forgejo/workflows/ci.yml)在 Gitea 或 Forgejo 上执行同一组检查。通过 uv 调用 Python，优先使用运行器已有的 pnpm。运行器负责检出源码，需预装 Git 2.36+、uv 0.11+、Bash 和带 Corepack 的 Node.js 22。uv 按根目录的 `.python-version` 选择 Python 3.13。请按运行器标签设置 `runs-on`，Gitea 项目将工作流放在 `.gitea/workflows/`。调整组内用例只改 [ci.py](ci.py)。新增分组或调整执行顺序时，同步两份工作流和本地复现步骤。
 
 ### 本机平台验收
 
@@ -121,18 +133,18 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `smoke --check-page` 按入口的 `application-name` 元数据（`Agno Agent Workbench`）、React 挂载节点 `#root`、入口脚本、样式和分块检查构建产物。页面标题、描述和 Agent 名称可独立调整。部署旧页面或其他应用时，请从当前提交重建并确认端口。
 
-`platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后使用每个入口的首条[页面样例](../frontend/tests/previewCases.ts)分别运行流式和 JSON 请求。
+`platform` 核对前后端注册清单。空项目验证接入指引和连接状态，不调用模型。注册后逐条运行每个入口的[页面样例](../frontend/tests/previewCases.ts)，分别核对流式和 JSON 请求的结果。
 
 `smoke` 和 `platform` 校验首尾运行 ID。AG-UI 还须回传本次线程 ID，消息按 `messageId` 开始、传递分片并结束。清单声明 `step-id` 时，每个 Workflow 步骤都必须有标识。所有步骤结束后只能发送一条最终结果。收到 `RUN_ERROR`、跨运行事件、重复或缺失边界时验收失败。
 
 `platform --check-page` 串行执行组件联调和浏览器用例。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。每次运行还会核对请求头、响应头和诊断查询命令中的关联 ID。该检查不访问追踪库。目标设备上的布局和键盘体验仍需人工确认。
 
-在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。定制组件第一条 `text` 对应调试台默认示例，通用页面从样例填入正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
+在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。`text` 是原始输入，定制组件第一条对应调试台默认示例。文本框把 CRLF 和 CR 转为 LF。浏览器验收会分别核对草稿和去除两端 Unicode 空白后的请求正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
 
 | 展示方式 | `expected` | `visible` 和可选的 `absent` |
 | --- | --- | --- |
 | 通用 JSON | 独立填写完整对象，额外字段、缺失字段或数值类型变化均失败 | 按预览中的 JSON 文本片段匹配，包含嵌套字段值，排除旁边的步骤列表 |
-| 定制组件 | 可指定需核对的关键字段 | 填写应出现和禁止出现的完整文本行 |
+| 定制组件 | 可指定需核对的关键字段 | 按完整行匹配，忽略行首尾空白，保留行内连续空格 |
 
 浏览器对每条样例执行 HTTP 和流式两种调用，分别核对预览和 JSON。默认两种调用的结果须一致。带参数的 HTTP JSON 和只传正文的 AG-UI 若有差异，用 `stream` 单独声明流式结果的完整 `expected`、`visible` 和可选 `absent`。涉及判断时覆盖正反例，详见[开发手册](../documents/Agent开发操作手册.md#登记页面验收预期)。
 
@@ -160,7 +172,7 @@ uv run python -m tests migration --port 18777 --compare release1 --get /api/v1/c
 ## 越界确认
 
 1. **写入前**，团队成员和 Harness 先确认目的目录。移动或复制时同时确认来源和目标。应用外部补丁前需人工审阅全部路径和内容，无法完整识别时按越界处理。遇到测试要写入正式文件、从测试目录移出、正式代码导入测试或混用测试配置时，立即暂停。通过交互弹窗列出路径、拟执行动作、原因和建议位置。只有用户明确同意才可执行所列动作。不得自动选择、缓存同意或另换工具绕过。
-2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `pnpm run dev`、`pnpm test`、`pnpm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查进入镜像的源码。通过外部编辑器改动后，可在根目录运行 `uv run python scripts/check_boundaries.py`。
+2. **执行前**，`python -m tests` 和 `scripts/new_service.py` 检查项目，后端 pytest、前端 `pnpm run dev`、`pnpm test`、`pnpm run build` 各自检查对应工程。`bash build_.sh dist` 检查工作区，Docker 构建阶段独立检查前后端源码和 `backend/pyproject.toml`，运行镜像只复制检查通过的后端源码和项目配置。通过外部编辑器改动后，可在根目录运行 `uv run python scripts/check_boundaries.py`。
 3. **提交前**，Git 钩子读取暂存区的文件，检查 Git 识别出的重命名和复制的来源与目标。部分暂存时检查将要提交的那份内容。每次授权只针对当前动作，后续提交或构建仍会重新判断。
 
 交互检查通过 Windows 原生对话框或其他桌面系统的 Tk 窗口确认。默认选“否”。拒绝、关闭、超过 90 秒、无法显示窗口都停止操作。CI、Docker 构建阶段和 `--no-dialog` 模式遇到越界直接失败。将测试移回对应目录，再重新运行原命令。

@@ -170,7 +170,9 @@ agnoTemp/
 
 测试代码、夹具、模拟和测试专用配置仅放在 `tests/`、`backend/tests/` 或 `frontend/tests/`。业务代码禁止导入测试模块。新增入口的专属测试按需放入 `backend/tests/entries/` 和 `frontend/tests/entries/`，CI 按目录执行。
 
-本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。首次克隆后可[启用本地钩子](tests/README.md#新克隆启用保护)，服务在[多项目仓库](tests/README.md#多项目仓库)时沿用父仓库的提交流程，也可按[工作流命令](tests/README.md#本地复现-github-actions)复现远端检查。
+本地检查发现越界时会暂停操作，只有在弹窗中明确同意后才能继续。授权仅限本次操作。CI 和 Docker 构建阶段遇到越界直接失败。Docker 构建检查前后端源码和 `backend/pyproject.toml`，运行镜像从检查阶段复制后端源码及项目配置。
+
+首次克隆后可[启用本地钩子](tests/README.md#新克隆启用保护)，服务在[多项目仓库](tests/README.md#多项目仓库)时沿用父仓库的提交流程。GitHub 和 Forgejo 共用[定向用例清单](tests/ci.py)。本机可按[分组说明](tests/README.md#本地复现-github-actions)复现单项检查。
 
 ## 3. 环境与配置
 

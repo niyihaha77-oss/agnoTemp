@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 from scripts import check_boundaries as policy
 from scripts import codex_boundary as hook
+from tests.__main__ import main
+from tests.ci import GROUPS, PYTEST, WORKBENCH
 
 
 def event(command, tool="apply_patch"):
@@ -30,6 +32,15 @@ PROPOSAL = (
 
 
 class SourceTest(unittest.TestCase):
+    def test_docker_checks_the_project_config_used_at_runtime(self):
+        dockerfile = (policy.ROOT / "Dockerfile").read_text(encoding="utf-8")
+        before, check, after = dockerfile.partition("RUN python scripts/check_boundaries.py")
+        self.assertTrue(check)
+        self.assertIn("COPY backend/pyproject.toml ./backend/pyproject.toml", before)
+        runtime = after.partition(" AS runtime")[2]
+        self.assertIn("COPY --from=checked /check/backend/pyproject.toml .", runtime)
+        self.assertNotIn("COPY backend/pyproject.toml", runtime)
+
     def test_backend_test_settings_are_isolated_but_dev_dependencies_are_allowed(self):
         project = "backend/pyproject.toml"
         dev = '[dependency-groups]\ndev = ["pytest", "pytest-cov"]'
@@ -267,11 +278,12 @@ class WorkflowTest(unittest.TestCase):
         guide = (policy.ROOT / "tests/README.md").read_text(encoding="utf-8")
         commands = self.commands(".github/workflows/boundaries.yml")
         self.assertTrue(any("scripts/check_boundaries.py" in command for command in commands))
-        self.assertTrue(any("tests.governance.test_boundaries" in command for command in commands))
         self.assertIn("(cd frontend && pnpm install --frozen-lockfile)", commands)
-        self.assertTrue(
-            any(command.startswith("(cd frontend && pnpm test tests/") for command in commands)
-        )
+        groups = [line.split()[-1] for line in commands if "-m tests ci " in line]
+        self.assertCountEqual(groups, GROUPS.keys())
+        selectors = [item for group in groups for item in GROUPS[group]]
+        self.assertIn("tests.governance.test_boundaries", selectors)
+        self.assertTrue(all(path.startswith("tests/") for path in WORKBENCH))
         for target in (
             "test_empty_registry_serves_health_and_catalog",
             "test_one_definition_registers_json_native_and_stream",
@@ -291,9 +303,31 @@ class WorkflowTest(unittest.TestCase):
             "test_standalone_copy_omits_local_data_and_rejects_overwrite",
             "tests.scaffold.test_handbook",
         ):
-            self.assertTrue(any(target in command for command in commands), target)
+            self.assertTrue(any(target in item for item in commands + selectors), target)
         steps = "\n".join(commands)
         self.assertTrue(steps in guide, f"请同步 tests/README.md 中的 CI 复现步骤\n{steps}")
+
+    def test_ci_forwards_selected_tests_and_failure_status(self):
+        for group in (*PYTEST, "workbench"):
+            with (
+                self.subTest(group=group),
+                patch("sys.argv", ["tests", "ci", group]),
+                patch("tests.__main__.shutil.which", return_value="pnpm"),
+                patch("tests.__main__.subprocess.run") as run,
+            ):
+                run.return_value.returncode = 7
+                self.assertEqual(main(), 7)
+                self.assertTrue(GROUPS[group])
+                if group == "workbench":
+                    command = ["pnpm", "test", *WORKBENCH]
+                    directory = policy.ROOT / "frontend"
+                else:
+                    command = ["uv", "run", "--directory", "backend", "--locked", "pytest", "-q"]
+                    command.extend(PYTEST[group])
+                    directory = policy.ROOT
+                run.assert_called_once()
+                self.assertEqual(run.call_args.args[0], command)
+                self.assertEqual(run.call_args.kwargs["cwd"], directory)
 
 
 class ConfirmationTest(unittest.TestCase):
