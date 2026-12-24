@@ -2,7 +2,9 @@
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
+from statistics import median
 from time import perf_counter
 
 from tests.integration.smoke import local_service, same_json
@@ -44,21 +46,53 @@ def _cases(root: Path, entry_id: str) -> list[dict]:
     return rows
 
 
-def evaluate(port: int, entry_id: str, root: Path = Path(__file__).parent) -> None:
+def evaluate(
+    port: int,
+    entry_id: str,
+    root: Path = Path(__file__).parent,
+    *,
+    verify_delivery: Callable[[Callable, str, dict], bool | None] | None = None,
+) -> None:
+    """逐条比对 JSON。项目测试可再用本机请求、用例 ID 和结果核验最终交付。"""
     cases = _cases(root, entry_id)
     request, entries, _ = local_service(port)
     if entry_id not in entries:
         raise RuntimeError(f"未注册入口 {entry_id}")
     path = entries[entry_id]["json_path"]
-    failed = []
+    not_passed = []
+    unverified = 0
+    passed_ms = []
+    batch_start = perf_counter()
     for case in cases:
         started = perf_counter()
         with request(path, case["input"]) as response:
             result = json.load(response)
-        elapsed = (perf_counter() - started) * 1000
-        ok = same_json(result, case["expected"])
-        if not ok:
-            failed.append(case["id"])
-        print(f"{case['id']} · {'通过' if ok else '失败'} · {elapsed:.1f} ms")
-    if failed:
-        raise RuntimeError("评测失败 · " + ", ".join(failed))
+        stage = "JSON"
+        accepted = same_json(result, case["expected"])
+        if accepted and verify_delivery is not None:
+            stage = "交付"
+            try:
+                accepted = verify_delivery(request, case["id"], result)
+            except Exception as exc:
+                # 使用方的异常可能包含文件内容或私有地址。结果未知时停止，不重发任务。
+                raise RuntimeError(f"{case['id']} · 交付检查异常 · {type(exc).__name__}") from None
+        finished = perf_counter()
+        elapsed = (finished - started) * 1000
+        if accepted is True:
+            passed_ms.append(elapsed)
+            status = "通过"
+        else:
+            not_passed.append(case["id"])
+            status = "失败" if accepted is False else "未验证"
+            if accepted is not False:
+                unverified += 1
+        print(f"{case['id']} · {stage}{status} · {elapsed:.1f} ms")
+    scope = "仅 JSON" if verify_delivery is None else "JSON 与交付"
+    total_ms = (finished - batch_start) * 1000
+    latency = f"{median(passed_ms):.1f} ms" if passed_ms else "无"
+    print(
+        f"{scope} · 通过 {len(passed_ms)}/{len(cases)} · 失败 {len(not_passed) - unverified}"
+        f" · 未验证 {unverified} · 批次 {total_ms:.1f} ms · 通过用例中位数 {latency}"
+    )
+    if not_passed:
+        raise RuntimeError("评测失败 · " + ", ".join(not_passed))

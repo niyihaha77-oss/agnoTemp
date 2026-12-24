@@ -44,6 +44,7 @@ For slower local runs, append `--run-timeout 45` to `smoke` or `platform`. This 
 | --- | --- |
 | Get started and run both projects | [Setup](README.md#获取源码) · [Backend](backend/README.md) · [Frontend](frontend/README.md) |
 | Add the first Agent | [Development, debugging and deployment](documents/Agent开发操作手册.md) |
+| Check final outcomes and compare versions | [Delivery checks](tests/README.md#最终交付验收) · [End-to-end benchmarks](tests/README.md#端到端-benchmark) |
 | Match a workbench request ID to server logs and optional local Agno traces | [Run diagnostics, timing and trace queries](documents/日志与可观测性规范.md#调试台运行诊断) |
 | Run targeted tests and enable hooks | [Test guide](tests/README.md) · [Team conventions](AGENTS.md) |
 | Export `dist/agno-starter.tar` | [Docker packaging](documents/Docker打包准则.md) |

@@ -5,7 +5,7 @@
 | 目标 | 位置 | 适合放入的内容 |
 | --- | --- | --- |
 | 平台验收 | [integration/](integration/) | 注册清单与样例一一对应、HTTP 与流式结果一致、部署页面和静态资源 |
-| 质量评测 | [evals/](evals/) | 单个入口的独立 JSONL 样例、严格结果比对与耗时 |
+| 质量评测 | [evals/](evals/) | 单入口 JSONL 比对、按需核验最终交付、汇总通过数与耗时 |
 | 镜像交付 | [packaging/](packaging/) | 构建中止、保留旧包、legacy 目录、逐层校验、损坏归档 |
 | 开发环境与服务模板 | [scaffold/](scaffold/) | 手册示例、工具版本与失败提示、Git 忽略规则、团队钩子保留、本机资料排除、名称替换与拒绝覆盖 |
 | 协作机制 | [governance/](governance/) | 写入前的模拟补丁、暂存区、拒绝、超时和单次授权 |
@@ -20,7 +20,23 @@
 
 ## 离线评测
 
-在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。入口 ID 遵循[共享命名规则](../README.md#agent-id)。每行包含唯一的用例 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。命令只报告用例 ID、结果和耗时。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
+在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的合成用例。入口 ID 遵循[共享命名规则](../README.md#agent-id)。每行包含唯一的非敏感用例 `id`、对象型 `input` 和 `expected`。从仓库根执行 `uv run python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，严格比较 JSON 对象，区分布尔值和数值。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
+
+命令行汇总标为“仅 JSON”。每条从发出 POST 前计到读完并核对响应，批次从首条开始计到最后一条核验结束，排除健康检查和清单查询。报告通过数、总数、失败数、未验证数、批次耗时及通过用例的耗时中位数。没有通过项时中位数显示“无”。发生请求异常时中止，不自动重发，不把中断批次当成完整结果。
+
+## 最终交付验收
+
+先确认谁用什么方式接收成果，为每个必验项选取独立证据。运行成功只证明入口完成了约定的执行。涉及外部结果时，以使用方能观察到的最终状态判定。[Anthropic 的 Agent 评测方法](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents)
+
+| 交付对象 | 验证终点 | 应能发现的失败 |
+| --- | --- | --- |
+| 结构化结果或页面 | 独立预期与实际 JSON、可见内容相符 | 格式正确，关键值错误或预览仍是上次结果 |
+| 下载或导入 | 用指定客户端打开或导入最终下载件，核对必要内容 | 两版字节一致，使用方仍拒绝读取 |
+| 工具写入或跨步骤任务 | 独立读取目标状态，核对归属、值与次数 | 返回成功但未写入、重复执行或只完成中间步骤 |
+
+JSON 就是最终成果时直接使用 `eval`。有额外必验项且响应可精确比对时，在项目的 `tests/integration/` 用例中调用 [evaluate](evals/evaluation.py) 并传入 `verify_delivery`。先比对 JSON，通过后才调用 `verify_delivery(request, case_id, result)`，计时包含这一步。用例 ID 对应独立预期，`request` 复用本机连接规则。只读取测试指定的固定路径，不跟随模型提供的地址。用例数据不加载代码。
+
+检查返回 `True` 表示验证通过，`False` 表示失败，缺少客户端或待人工复核时返回 `None`。后两项都阻止本次验收通过。检查抛出异常则停止批次，只报告用例 ID 和异常类型。需要动态任务 ID、异步等待或外部系统时，直接在项目集成测试中核对实际终态，保留原有鉴权与超时。按[手册步骤](../documents/Agent开发操作手册.md#交付验收与基准对比)运行[下载用例](integration/test_migration.py)，可复现两个版本都交付了无效文件的情况。
 
 涉及工具写入时，在 `backend/tests/entries/` 用内存夹具或隔离存储独立核对前置条件、实际写入值和次数，拒绝时应无写入。只约束必要顺序，允许独立查询交换次序。禁止用模型回复或日志计数代替状态断言。
 
@@ -34,6 +50,22 @@
 | Team 委派与 Workflow 并行步骤在超时后退出 | `tests/test_harness.py::test_deadline_stops_delegated_and_parallel_workers` |
 | 主动取消只影响所属运行 | `tests/test_control.py::test_cancelling_a_team_only_drains_its_own_workers` |
 | 同名工具的调用方、组件限额、日志与本机追踪的用量及脱敏 | `tests/test_tracing.py::test_delegated_tool_metrics_and_owner` |
+
+## 端到端 Benchmark
+
+复杂任务、迁移或有性能指标时使用。先冻结输入、验收规则、预算和计时终点。新旧版本复用同一批用例，按用例 ID 配对，隔离每次运行的状态。保留成功样例和能复现已知问题的反例。[火山引擎 AgentKit 评测](https://docs.volcengine.com/docs/agentkit/whatisareview?lang=zh)
+
+| 记录项 | 比较口径 |
+| --- | --- |
+| 条件 | 两端提交、用例版本、环境、模型及参数、权限、并发数、轮数、冷启动或预热。标明唯一计划改变的变量及无法控制的差异 |
+| 质量 | 先报必验项通过数和总数，列出错误、遗漏、待人工复核、未验证和不适用项。缺少必要证据不能宣称交付通过 |
+| 时间 | 分清首响应、首 Token、完整 JSON、可见预览和最终交付。按约定终点记录逐条耗时与中位数，比较两端均通过的配对样本，同时披露失败、超时和中断 |
+| 成本 | 真实推理另行授权。按供应商 usage 记录调用与重试、输入、输出及缓存用量，子项不重复累加。缺失标未知，离线结果不折算云费用 |
+| 负载 | 有并发要求时，记录执行槽、排队和整批起止时间。有效吞吐量为通过约定终点的任务数除以批次实际时长，包含失败消耗的时间 |
+
+命令只自动报告各自覆盖的指标。记录范围时区分请求成功和任务交付，批次计时采用首个请求开始至最后一个结束的口径。[EvalScope 指标说明](https://evalscope.readthedocs.io/zh-cn/latest/user_guides/stress_test/quick_start.html)
+
+小样本保留逐条读数，不推断生产容量。按用例 ID 定位异常样本，有[请求关联 ID](../documents/日志与可观测性规范.md#调试台运行诊断)时联查脱敏记录。区分入口错误、交付失败和验证环境问题，再把最小合成反例留在对应测试目录。[Sahil 在 X 上的失败分析实践](https://x.com/sahkho/status/2131060530592829854)
 
 ## 在根目录运行
 
@@ -143,6 +175,8 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `platform --check-page` 串行执行组件联调和浏览器用例。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。每次运行还会核对请求头、响应头和诊断查询命令中的关联 ID。该检查不访问追踪库。目标设备上的布局和键盘体验仍需人工确认。
 
+已注册入口的浏览器用例按入口 ID、协议和样例序号报告“提交至预览核验”耗时。计时包含 Playwright 点击、等待和可见内容检查，不含后续切换标签、诊断检查或下载后使用。复用同一请求，空项目没有运行读数。
+
 在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。`text` 是原始输入，定制组件第一条对应调试台默认示例。浏览器先直接提交默认值，再清空并点击「填入示例」执行流式调用。两次都核对换行统一为 LF 的草稿和去除两端 Unicode 空白后的请求正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
 
 Workflow 的 `steps` 按固定的完成顺序列出步骤名，覆盖完整运行。完成顺序不固定时省略此字段。浏览器复用此次 POST 的步骤流，对照最近 64 组事件中每个步骤的开始或完成状态、编号和名称，核对项不包含心跳。
@@ -172,6 +206,7 @@ uv run python -m tests migration --port 18777 --compare release1 --get /api/v1/c
 ```
 
 - `--get` 可重复，使用不含查询参数、片段和凭据的原始路径，顺序保持一致。检查 HTTP 200、非空内容、MIME 类型、长度和 SHA-256。`dist/release1.migration.json` 只保存路径摘要和比对元数据，不覆盖已有基线。
+- 迁移一致性与[最终交付验收](#最终交付验收)分别记录。即使摘要相同，也要按约定检查原版和新版交付物能否正常使用。
 - `--uploads` 可单独使用。它比较 `/openapi.json` 的 POST、PUT、PATCH 中 multipart 路径、请求体必填标记和表单结构，解析 FastAPI 的顶层组件引用。没有表单时返回失败。它不会发送文件，实际上传须另跑[后端用例](../backend/tests/test_multipart.py)及项目的旧客户端。
 - 失败时先按序号核对路径、数据卷和下载字节。契约摘要变化时比对两个版本的 OpenAPI，确认兼容性再更新基线。迁移命令本身的回归可运行 `uv run python -m tests check tests.integration.test_migration`。
 

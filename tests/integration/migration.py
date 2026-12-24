@@ -98,4 +98,4 @@ def verify_migration(port: int, name: str, paths: list[str], uploads: bool, *, r
     for key, value in current.items():
         if value != baseline[key]:
             raise RuntimeError(f"{key} 与迁移前不一致，请核对卷、下载内容或上传契约")
-    print(f"通过 · {len(current)} 项与迁移前一致")
+    print(f"通过 · {len(current)} 项与迁移前一致 · 交付物可用性需单独验证")

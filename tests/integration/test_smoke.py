@@ -531,6 +531,7 @@ class PlatformTest(unittest.TestCase):
                 self.assertIn("--no-file-parallelism", command)
                 self.assertIn("tests/Workbench.live.test.tsx", command)
                 self.assertEqual("tests/Workbench.deployed.test.ts" in command, bool(flags))
+                self.assertEqual("--silent=false" in command, bool(flags))
                 self.assertEqual(run.call_args.kwargs["env"]["AGENT_TEST_PORT"], "8177")
                 self.assertEqual(
                     run.call_args.kwargs["env"]["AGENT_TEST_SCREENSHOTS"],

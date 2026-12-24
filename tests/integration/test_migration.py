@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.__main__ import main
+from tests.evals.evaluation import evaluate
 
 
 def contract(file_type):
@@ -40,6 +41,13 @@ class MigrationTest(unittest.TestCase):
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
+
+            def do_POST(self):
+                if self.path != "/api/probe":
+                    self.send_error(405)
+                    return
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.do_GET()
 
             def do_GET(self):
                 visits.append(self.path)
@@ -95,6 +103,32 @@ class MigrationTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "不完整"):
             self.cli("--record", "--get", "/partial")
         self.assertFalse((self.root / "dist").exists())
+
+    def test_identical_downloads_can_still_fail_at_the_consumer(self):
+        path = "/jobs/private/file"
+        self.data["/api/v1/catalog"] = [
+            {"id": "probe", "kind": "agent", "json_path": "/api/probe", "protocol": "agui"}
+        ]
+        self.data["/api/probe"] = {"ready": True}
+        case = {"id": "read", "input": {"text": "private"}, "expected": {"ready": True}}
+        (self.root / "probe.jsonl").write_text(json.dumps(case), encoding="utf-8")
+
+        def verify(request, case_id, result):
+            with request(path) as download:
+                try:
+                    return json.load(download) == {"value": "expected"}
+                except json.JSONDecodeError:
+                    return False
+
+        self.cli("--record", "--get", path)
+        self.cli("--compare", "--get", path)
+        with self.assertRaisesRegex(RuntimeError, "评测失败.*read"):
+            evaluate(int(self.port), "probe", self.root, verify_delivery=verify)
+        self.assertIn("交付失败", self.output.getvalue())
+        self.data[path] = b'{"value":"expected"}'
+        evaluate(int(self.port), "probe", self.root, verify_delivery=verify)
+        self.assertIn("交付通过", self.output.getvalue())
+        self.assertNotIn("private", self.output.getvalue())
 
     def test_missing_or_changed_upload_contract_fails(self):
         self.cli("--record", "--uploads")

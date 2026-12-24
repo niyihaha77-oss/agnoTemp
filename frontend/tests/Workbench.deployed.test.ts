@@ -67,9 +67,9 @@ async function capture(page: Page, folder: string) {
   })
 }
 
-async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase) {
+async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase, index: number) {
   const input = page.getByLabel(agent.inputLabel, { exact: true })
-  const preset = agent.example && sample === casesFor(agent.id)[0]
+  const preset = agent.example && index === 0
   const raw = preset ? sample.text : '  ' + sample.text + '\n'
   const { draft, submitted } = previewInput(raw)
   if (!preset) await input.fill(raw)
@@ -92,12 +92,13 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
       if (!await fields.isVisible()) await page.getByText('附加参数').click()
       await fields.fill(sample.fields ? JSON.stringify(sample.fields) : '')
     }
+    const started = performance.now()
     const [response] = await Promise.all([
       page.waitForResponse((reply) => reply.request().method() === 'POST'
         && reply.url() === new URL(agent.endpoints[mode], base).href, runWait),
       page.getByRole('button', { name: '运行 ' + kindNames[agent.kind] }).click(),
     ])
-    const label = `${agent.id} · ${mode} · ${sample.text}`
+    const label = `${agent.id} · ${mode} · 样例 ${index + 1}`
     expect(response.status(), label).toBe(200)
     const requestId = response.request().headers()['x-correlation-id']
     expect(requestId, label).toMatch(/^[a-zA-Z0-9._-]{1,64}$/)
@@ -123,6 +124,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     await output.locator('.run-meta').getByText('已完成', { exact: true }).waitFor(runWait)
     await output.getByRole('tab', { name: '结果预览', selected: true }).waitFor()
     const preview = output.locator('.output-body')
+    await preview.waitFor()
     const alternate = mode === 'stream' ? sample.stream : undefined
     const view = alternate ?? sample
     if (agent.example) {
@@ -130,6 +132,8 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     } else {
       expectGenericPreview(await preview.locator('pre').innerText(), view, label)
     }
+    // 计时到可见预览核对完成。翻页和诊断验证不计入，整条用例通过后再输出。
+    const previewMs = performance.now() - started
     await output.getByRole('tab', { name: 'JSON', exact: true }).click()
     const expected = agent.example ? alternate?.expected ?? httpResult : view.expected
     expect(JSON.parse(await output.locator('pre').innerText()), label).toEqual(expected)
@@ -159,6 +163,7 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     expect(await info.getByRole('button', { name: '复制诊断' }).count(), label).toBe(1)
     expect(await info.innerText(), label).not.toContain(response.request().headers()['x-run-key']!)
     await toggle.click()
+    console.info(`${label} · 提交至预览核验 ${previewMs.toFixed(1)} ms`)
   }
 }
 
@@ -216,7 +221,7 @@ it.runIf(port)('从部署页面逐个运行入口并核对 HTTP 和流式结果'
       const input = page.getByLabel(agent.inputLabel, { exact: true })
       expect(await input.inputValue()).toBe(previewInput(agent.example).draft)
       if (agent.example) expect(cases[0].text, agent.id).toBe(agent.example)
-      for (const sample of cases) await runCase(page, base, agent, sample)
+      for (const [index, sample] of cases.entries()) await runCase(page, base, agent, sample, index)
     }
     expect(errors).toEqual([])
   } finally {

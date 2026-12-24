@@ -33,7 +33,7 @@ def main() -> int:
     selected.add_argument("names", metavar="tests.包.模块", nargs="+")
     ci = commands.add_parser("ci", help="复现指定的 CI 检查组")
     ci.add_argument("group", choices=GROUPS)
-    evaluation = commands.add_parser("eval", help="评测指定入口的离线用例")
+    evaluation = commands.add_parser("eval", help="离线比对指定入口的 JSON，汇总通过数和耗时")
     evaluation.add_argument("entry_id", help="注册表中的入口 ID")
     evaluation.add_argument("--port", type=int, default=7777, help="本机端口")
     migration = commands.add_parser("migration", help="只读核对迁移前后的历史资源和上传契约")
@@ -131,14 +131,17 @@ def main() -> int:
     if args.action == "smoke":
         return 0
 
+    flags = ["--no-file-parallelism"]
     files = ["tests/Workbench.live.test.tsx"]
     if args.check_page:
+        # Vitest 在开发助手中默认隐藏通过用例的输出，部署验收需保留预览耗时。
+        flags.append("--silent=false")
         files.append("tests/Workbench.deployed.test.ts")
     for file in files:
         if not (ROOT / "frontend" / file).is_file():
             raise SystemExit(f"缺少联调用例 frontend/{file}，请检查开发包是否完整")
     return pnpm_test(
-        ["--no-file-parallelism", *files],
+        [*flags, *files],
         env={
             **os.environ,
             "AGENT_TEST_PORT": str(args.port),
