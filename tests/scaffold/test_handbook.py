@@ -157,15 +157,19 @@ class HandbookFiles(unittest.TestCase):
             self.assertCountEqual([path for path, _ in changes], [f"backend/{backend_test}", agent])
             extension = dict(changes)
             files[f"backend/{backend_test}"] += "\n\n" + extension[f"backend/{backend_test}"]
-            base, declaration, _ = files[agent].partition(f"{name.upper()} = AgentSpec(")
-            self.assertTrue(declaration)
-            files[agent] = (
-                base.replace(
-                    "from dataclasses import dataclass\n",
-                    "from dataclasses import dataclass\nfrom typing import Literal\n",
-                )
-                + extension[agent]
-            )
+            module = ast.parse(files[agent])
+            target = declaration(module, name.upper())
+            lines = files[agent].splitlines(keepends=True)
+            lines[target.lineno - 1 : target.end_lineno] = [extension[agent]]
+            imports = [
+                node.end_lineno
+                for node in module.body
+                if isinstance(node, ast.ImportFrom)
+                and node.module in sys.stdlib_module_names
+                and node.lineno < target.lineno
+            ]
+            lines.insert(max(imports, default=0), "from typing import Literal\n")
+            files[agent] = "".join(lines)
         self.apply_blocks(root, files)
         dataset = self.blocks(guide, "eval")
         self.assertEqual([path for path, _ in dataset], [f"tests/evals/{name}.jsonl"])
@@ -300,15 +304,21 @@ class HandbookTest(HandbookFiles):
         # 只保留代码块，换掉所有说明和标题，命令参数间允许有额外空格。
         fences = re.findall(r"^```[^\n]+\n.*?^```$", guide, re.M | re.S)
         rewritten = "\n\n创建文件。\n\n\n".join(fences).replace("pytest -q", "pytest  -q")
+        rewritten = rewritten.replace(
+            "FIRST_LINE = AgentSpec(", "FIRST_LINE: AgentSpec =  AgentSpec("
+        )
+        rewritten = rewritten.replace(
+            "from dataclasses import dataclass\n", "from dataclasses import (dataclass,)\n"
+        )
         manual.write_text(rewritten, encoding="utf-8")
         root = self.handbook_copy(project)
         self.prepare_example(root, extended=True)
         self.prepare_composition(root)
         self.assertTrue((root / "tests/evals/first_line.jsonl").is_file())
-        self.assertIn(
-            "LineRequest",
-            (root / "backend/app/agents/first_line/agent.py").read_text(encoding="utf-8"),
-        )
+        agent = (root / "backend/app/agents/first_line/agent.py").read_text(encoding="utf-8")
+        self.assertIn("LineRequest", agent)
+        self.assertIn("from typing import Literal", agent)
+        self.assertIn("LineRequest", ast.unparse(declaration(ast.parse(agent), "FIRST_LINE")))
 
     @staticmethod
     def replace_declaration(path: Path, name: str, replacement: str) -> str:

@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installLayoutMocks } from './dom'
+import { installLayoutMocks, previewText } from './dom'
+import { expectCustomPreview } from './previewCases'
 import { App } from '../src/app/App'
 import { agents } from '../src/features/agents'
 import { probe } from './probe'
@@ -541,6 +542,65 @@ describe('Agent 调试台', () => {
     await screen.findByText(/HTTP 401/)
     expect(document.body.textContent).not.toMatch(/private-token|private-reason/)
     expect(screen.getByLabelText('服务令牌')).toHaveProperty('value', '')
+  })
+
+  it('默认载入和重新填入示例时，计数和两种请求都使用文本框的换行', async () => {
+    const example = '\u3000甲\r\n乙\r丙 '
+    agents[0] = { ...probe('alpha'), example }
+    request.mockResolvedValueOnce(Response.json(health))
+      .mockImplementationOnce(async (_, init) => agui(init))
+      .mockResolvedValueOnce(Response.json(payload))
+    const user = await setup()
+    const input = screen.getByLabelText('alpha 输入')
+    const run = screen.getByRole('button', { name: '运行 Agent' })
+    expect(input).toHaveProperty('value', '\u3000甲\n乙\n丙 ')
+    expect(screen.getByText('5 / 6000')).toBeTruthy()
+    await user.click(run)
+    await screen.findByText('已完成')
+    expect(JSON.parse(String(request.mock.calls[1]?.[1]?.body)).messages[0].content).toBe('甲\n乙\n丙')
+    await user.click(screen.getByText('HTTP JSON'))
+    fireEvent.change(input, { target: { value: '用户草稿' } })
+    await user.click(screen.getByRole('button', { name: '填入示例' }))
+    expect(input).toHaveProperty('value', '\u3000甲\n乙\n丙 ')
+    expect(screen.getByText('5 / 6000')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: '运行 Agent' }))
+    await screen.findByText('已完成')
+    expect(JSON.parse(String(request.mock.calls[2]?.[1]?.body))).toEqual({ text: '甲\n乙\n丙' })
+    await user.click(screen.getByRole('button', { name: '请求示例' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(JSON.parse(dialog.querySelector('pre')?.textContent ?? '')).toEqual({ text: '甲\n乙\n丙' })
+  })
+
+  it('含 CRLF 的 6000 码点示例与手动输入同样可运行', async () => {
+    const example = '甲'.repeat(5998) + '\r\n乙'
+    agents[0] = { ...probe('alpha'), example }
+    request.mockResolvedValueOnce(Response.json(health))
+    await setup()
+    const input = screen.getByLabelText('alpha 输入')
+    const submit = screen.getByRole('button', { name: '运行 Agent' })
+    expect(screen.getByText('6000 / 6000')).toBeTruthy()
+    expect(submit).toHaveProperty('disabled', false)
+    fireEvent.change(input, { target: { value: '' } })
+    fireEvent.change(input, { target: { value: example } })
+    expect(screen.getByText('6000 / 6000')).toBeTruthy()
+    expect(submit).toHaveProperty('disabled', false)
+  })
+
+  it('定制预览保留行内节点的顺序、连续空格和完整的禁显行', () => {
+    const { container } = render(<section>
+      <div>结果：<strong>甲</strong></div>
+      <p>得分 <span>99</span> 分</p>
+      <span>A  </span><span>B</span><br /><span>已完成</span>
+      <span hidden>不展示</span>
+    </section>)
+    const text = previewText(container)
+    expectCustomPreview(text, {
+      expected: {}, visible: ['结果：甲', '得分 99 分', 'A  B', '已完成'],
+      absent: ['甲', 'A B', '不展示'],
+    }, '行内节点')
+    expect(() => expectCustomPreview(text, {
+      expected: {}, visible: ['已完成'], absent: ['结果：甲'],
+    }, '禁显行')).toThrow(/禁显行/)
   })
 
   it('按去掉两端空白后的 Unicode 字符计数，提交时保留正文和原始草稿', async () => {

@@ -337,7 +337,7 @@ export default defineAgent({
   icon: <AlignLeftOutlined />,
   inputLabel: '多行文本',
   placeholder: '输入一段文字',
-  example: '春日计划\n确定范围',
+  example: '春日计划\r\n确定范围',
   schema: z.strictObject({ line: z.string().trim().min(1) }),
   Result: ({ value }) => (
     <Typography.Text style={{ whiteSpace: 'pre-wrap' }}>{value.line}</Typography.Text>
@@ -349,12 +349,14 @@ export default defineAgent({
 
 在 `frontend/tests/previewCases.ts` 的 `export const previewCases = ...` 声明之后加入下列代码。定制组件的首条正文必须和调试台的默认输入一致，预期结果独立填写。通用页面的 `expected` 要写完整 JSON 对象，`visible` 和 `absent` 按 JSON 文本片段匹配。定制预览按完整文本行匹配，`pre-wrap` 保留行内连续空格。
 
-`text` 填原始输入。文本框将 Windows 换行和单独的回车统一为 LF，提交时去掉正文两端的 Unicode 空白。最后一条样例用 `\u3000` 表示全角空格。Vite 联调和部署验收都会逐条核对流式与 JSON 结果，浏览器还会检查实际发出的正文。
+`text` 填原始输入。首条样例使用 Windows 换行。默认载入、点击「填入示例」和手动粘贴都将 CRLF 和单独的 CR 统一为 LF，计数和提交时去掉正文两端的 Unicode 空白。最后一条样例用 `\u3000` 表示全角空格。浏览器验收会比对实际发出的正文。
+
+如果预览用行内标签加粗部分文字，按页面上的完整一行填写预期。例如 `<div>结果：<strong>甲</strong></div>` 对应 `visible: ['结果：甲']`。组件联调检查文本顺序，部署验收核对浏览器实际可见的行。
 
 ```ts example=agent file=frontend/tests/previewCases.ts
 previewCases.set('first_line', [
   {
-    text: '春日计划\n确定范围',
+    text: '春日计划\r\n确定范围',
     expected: { line: '春日计划' },
     visible: ['春日计划'],
     absent: ['确定范围'],
@@ -412,7 +414,7 @@ uv run python -m tests platform --port 5173
 
 1. 列表应含 `first_line`。空模板只接入本例时列表应有一项。非流式原生响应应有 `status=COMPLETED` 和 `content.line=Hello`。原生事件流应以 `RunCompleted` 结束，最终内容与非流式结果一致。
 2. 调试台选择「首行提取」。使用通用展示时，先在空输入框分两行输入「春日计划」和「确定范围」，运行按钮随正文启用。使用自定义展示时，确认预填了相同的两行。点击「运行 Agent」，通用预览应显示 `{"line":"春日计划"}` 对象，自定义预览只显示「春日计划」。切到「事件流」，末尾应有 `RUN_FINISHED`。切到「JSON」核对 `line`。
-3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。把第一行改为 `A  B`，核对预览与 JSON 均显示两个空格。
+3. 切换到「HTTP JSON」再运行同一输入。两种方式应得到相同对象。清空输入后不能提交。定制页面点击「填入示例」，再手动粘贴同样的两行，三种输入方式均应显示 `9 / 6000`，请求正文均为 `春日计划\n确定范围`。把第一行改为 `A  B`，核对预览与 JSON 均显示两个空格。
 4. 比对后端公开清单、原生清单、接口样例与页面预期。只有 ID 集合一致且响应通过断言才可继续。`platform` 使用真实 HTTP 和 jsdom，容器验收会另外启动浏览器。
 
 ## 扩展 JSON 请求字段

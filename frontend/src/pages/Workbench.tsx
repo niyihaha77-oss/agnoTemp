@@ -4,7 +4,7 @@ import {
 } from '@ant-design/icons'
 import { Alert, Button, Input, Segmented } from 'antd'
 import { useState } from 'react'
-import { MAX_INPUT, parseFields, type Fields, type Mode } from '../api/protocol'
+import { MAX_INPUT, parseFields, prepareText, type Fields, type Mode } from '../api/protocol'
 import { Connection } from '../components/Connection'
 import { OutputPanel } from '../components/OutputPanel'
 import { RequestExample } from '../components/RequestExample'
@@ -88,7 +88,7 @@ function Runner({ first, connection, retry, lock }: RunnerProps) {
   const [options, setOptions] = useState(() => new Map<string, string>())
   const [mode, setMode] = useState<Mode>('stream')
   const [tab, setTab] = useState('preview')
-  const text = drafts.get(agent.id) ?? agent.example
+  const { draft: text, submitted: content } = prepareText(drafts.get(agent.id) ?? agent.example)
   const running = run.status === 'running' || run.status === 'cancelling'
   const workflow = agent.protocol === 'events'
   const modes = [
@@ -100,8 +100,6 @@ function Runner({ first, connection, retry, lock }: RunnerProps) {
   const extra = hasFields ? draft : ''
   let fields: Fields | undefined
   try { fields = parseFields(extra) } catch { fields = undefined }
-  // 对齐 TextRequest 的 Unicode 空白规则，保留编辑器中的原始草稿。
-  const content = text.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
   const length = Array.from(content).length
   const canRun = fields !== undefined
     && length > 0 && length <= MAX_INPUT && !running

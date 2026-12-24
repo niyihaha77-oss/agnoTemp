@@ -187,9 +187,13 @@ def service_guide(path: str, text: str, release: dict[str, str], name: str) -> s
             text,
         )
     if path == "README.md":
-        start = text.index("### 获取源码\n")
-        end = text.index("<details>\n", start)
-        setup = f"""### 获取源码
+        # 只替换项目来源。保留团队自定义的标题、建库步骤和折叠方式。
+        start, end = "<!-- service-source:start -->", "<!-- service-source:end -->"
+        before, _, rest = text.partition(start)
+        _, _, after = rest.partition(end)
+        if text.count(start) != 1 or text.count(end) != 1 or end not in rest:
+            raise ValueError(f"README.md 需要一对按顺序排列的 {start} 和 {end} 标记")
+        setup = f"""
 
 从 `services/{name}/` 生成的副本包含完整源码。仅试运行时可直接启动 Docker。
 使用[源码开发包](documents/Agent开发操作手册.md#源码开发包)时，核对 `dist/{name}.zip` 的 SHA-256，解压后进入 `{name}/`。
@@ -197,7 +201,7 @@ def service_guide(path: str, text: str, release: dict[str, str], name: str) -> s
 已迁出时从第 3 步建库。已有独立仓库时直接克隆团队提供的地址，跳过迁出和建库。
 
 """
-        text = text[:start] + setup + text[end:]
+        text = before + start + setup + end + after
         text = re.sub(r"(?m)^(```text\n)[^\n/]+/\n", rf"\g<1>{name}/\n", text, count=1)
     if path in {"README.md", "README.en.md", "AGENTS.md"}:
         title = f"{name} 协作规范" if path == "AGENTS.md" else name

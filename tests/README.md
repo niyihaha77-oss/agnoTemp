@@ -57,7 +57,7 @@ uv run python -m tests check tests.scaffold.test_environment
 
 [Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查测试边界、源码包和独立服务中的三个开发技能，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[手册示例](../documents/Agent开发操作手册.md)。技能检查核对文件与元数据，不调用模型。[自动选择和确认流程](../documents/Agent开发操作手册.md#先确认架构)需在 Codex 会话中验证。
 
-GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
+GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。`REQUIRED` 列出各组需要保留的关键检查。pytest 可用所属文件覆盖具名用例，unittest 可用所属类或模块覆盖。治理检查会核对各组的覆盖范围。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
 
 | 组名 | 核对内容 |
 | --- | --- |
@@ -97,7 +97,7 @@ uv run --project backend --locked python -X utf8 -m tests ci handbook
 
 `ci handbook` 在临时副本中从手册提取示例，先验证接口与注册清单，再执行前端类型检查、契约测试、构建和组合调用。首次运行需下载依赖。手册中的 shell 代码只检查复验步骤，不会执行。
 
-维护手册时保留代码块起始行的 `example` 和 `file` 标记，例如 `python example=agent file=backend/app/registry.py`。`agent`、`extension`、`composition`、`eval` 分别标记单入口、请求扩展、组合示例和评测数据。目标路径须符合[演练用例](scaffold/test_handbook.py)的文件清单。标题和说明可自由调整。
+维护手册时保留代码块起始行的 `example` 和 `file` 标记，例如 `python example=agent file=backend/app/registry.py`。`agent`、`extension`、`composition`、`eval` 分别标记单入口、请求扩展、组合示例和评测数据。目标路径须符合[演练用例](scaffold/test_handbook.py)的文件清单。扩展练习按 Python 语法树查找唯一的入口常量，允许类型标注、多行声明和不同的空格。标题和说明可自由调整。
 
 ### 手册完整演练
 
@@ -109,6 +109,8 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 ```
 
 完整演练只在临时副本登记手册中的四个入口，使用独立端口。依次验证 Vite 代理、接口与 React 联调、JSONL 评测、响应头与日志及 SQLite 追踪联查，记录入口清单与 multipart 基线，再构建独立 Compose 项目，对比两端契约并核对入口和分块缓存策略、网关与应用日志的关联、413 拒绝记录、部署页面及容器退出码 0。结束时清理本次副本、容器、网络与项目镜像。演练使用内置 `local` 模型，不复制本机密钥。日常 CI 只运行上面的定向检查。
+
+部署阶段失败时，先看失败步骤和原始异常。自动演练会在清理临时项目之前查询容器状态和退出码，从最近 80 行日志中提取已知错误码。诊断命令失败时保留原始失败，清理失败时另行提示项目名。需要保留现场时，按[手动部署步骤](../documents/Agent开发操作手册.md#容器部署)复现。
 
 ### 自建仓库的工作流
 
@@ -139,7 +141,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 `platform --check-page` 串行执行组件联调和浏览器用例。浏览器打开目标端口的 `/home/index.html`，检查 320 和 390 像素宽度下的页面溢出，并对每条样例用两种协议核对请求路径、预览、JSON 和流式完成事件。每次运行还会核对请求头、响应头和诊断查询命令中的关联 ID。该检查不访问追踪库。目标设备上的布局和键盘体验仍需人工确认。
 
-在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。`text` 是原始输入，定制组件第一条对应调试台默认示例。文本框把 CRLF 和 CR 转为 LF。浏览器验收会分别核对草稿和去除两端 Unicode 空白后的请求正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
+在 [previewCases.ts](../frontend/tests/previewCases.ts) 用业务 ID 登记页面样例。`text` 是原始输入，定制组件第一条对应调试台默认示例。浏览器先直接提交默认值，再清空并点击「填入示例」执行流式调用。两次都核对换行统一为 LF 的草稿和去除两端 Unicode 空白后的请求正文。附加参数 `fields` 用于 HTTP JSON 和 Workflow 步骤流。
 
 | 展示方式 | `expected` | `visible` 和可选的 `absent` |
 | --- | --- | --- |

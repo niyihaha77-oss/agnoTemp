@@ -183,6 +183,25 @@ class TemplateTest(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 create_service(value)
 
+    def test_service_setup_survives_edited_heading_and_folding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = copy_template(tmp)
+            path = root / "README.md"
+            source = path.read_text(encoding="utf-8").replace("### 获取源码", "### 获取项目")
+            source = source.replace("<details>", "团队建库说明").replace("</details>", "")
+            path.write_text(source, encoding="utf-8")
+            for slug in ("alpha", "beta"):
+                root = create_service(slug, root)
+                result = (root / "README.md").read_text(encoding="utf-8")
+                self.assertIn("### 获取项目", result)
+                self.assertIn("团队建库说明", result)
+                self.assertIn(f"dist/agent-{slug}-service.zip", result)
+                self.assertNotIn("zhouyuanxinand/agnoTemp", result)
+                self.assertEqual(result.count("<!-- service-source:start -->"), 1)
+                self.assertEqual(result.count("<!-- service-source:end -->"), 1)
+                if slug == "beta":
+                    self.assertNotIn("agent-alpha-service", result)
+
     def test_service_guides_match_its_own_archive_and_repository(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = copy_template(tmp)

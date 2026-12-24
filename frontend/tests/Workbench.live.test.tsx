@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, getNodeText, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
 import { App } from '../src/app/App'
 import { kindNames } from '../src/features/catalog'
-import { installLayoutMocks } from './dom'
+import { installLayoutMocks, previewText } from './dom'
 import { localService, runWait } from './liveService'
 import {
   casesFor, expectCustomPreview, expectGenericPreview, previewCases, previewInput, type ExpectedPreview,
@@ -62,9 +62,7 @@ for (const id of previewCases.keys()) {
       const preview = panel.querySelector<HTMLElement>('.output-body')
       if (!preview) throw new Error('未找到结果预览')
       if (agent.example) {
-        // jsdom 没有布局信息。按节点读取原文，避开文本查询默认的空白折叠。
-        const nodes = [preview, ...preview.querySelectorAll('*')].filter(node => node instanceof HTMLElement)
-        expectCustomPreview(nodes.map(getNodeText).join('\n'), view, id)
+        expectCustomPreview(previewText(preview), view, id)
       } else {
         // Workflow 的步骤列表在 JSON 预览旁边，不能参与正文匹配。
         expectGenericPreview(preview.querySelector('pre')?.textContent ?? '', view, id)

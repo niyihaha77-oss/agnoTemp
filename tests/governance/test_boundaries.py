@@ -14,7 +14,7 @@ from unittest.mock import patch
 from scripts import check_boundaries as policy
 from scripts import codex_boundary as hook
 from tests.__main__ import main
-from tests.ci import GROUPS, PYTEST, WORKBENCH
+from tests.ci import GROUPS, PYTEST, REQUIRED, WORKBENCH
 
 
 def event(command, tool="apply_patch"):
@@ -281,31 +281,23 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("(cd frontend && pnpm install --frozen-lockfile)", commands)
         groups = [line.split()[-1] for line in commands if "-m tests ci " in line]
         self.assertCountEqual(groups, GROUPS.keys())
-        selectors = [item for group in groups for item in GROUPS[group]]
-        self.assertIn("tests.governance.test_boundaries", selectors)
         self.assertTrue(all(path.startswith("tests/") for path in WORKBENCH))
-        for target in (
-            "test_empty_registry_serves_health_and_catalog",
-            "test_one_definition_registers_json_native_and_stream",
-            "test_project_catalog_matches_acceptance_ids",
-            "test_agui_checks_delivered_object",
-            "test_agui_delivers_the_normalized_object",
-            "test_local_aliases_across_protocols",
-            "test_unicode_catalog_paths_are_encoded_once_for_http",
-            "test_preflight_identifies_worktree_instructions_and_registry",
-            "tests.scaffold.test_delivery.DeliveryTest.test_current_project",
-            "test_runtime_requirements_match_uv_lock",
-            "test_container_uses_nginx_upstream_with_local_env",
-            "tests/agents.test.ts",
-            "pytest -q tests/entries",
-            "pnpm test tests/entries/",
-            "test_documented_zip_matches_project_folder_and_readme",
-            "test_standalone_copy_omits_local_data_and_rejects_overwrite",
-            "tests.scaffold.test_handbook",
-        ):
-            self.assertTrue(any(target in item for item in commands + selectors), target)
+        for target in ("pytest -q tests/entries", "pnpm test tests/entries/"):
+            self.assertTrue(any(target in item for item in commands), target)
+        self.assert_required_coverage()
         steps = "\n".join(commands)
         self.assertTrue(steps in guide, f"请同步 tests/README.md 中的 CI 复现步骤\n{steps}")
+
+    def assert_required_coverage(self):
+        for group, targets in REQUIRED.items():
+            for target in targets:
+                # pytest 可选文件，unittest 可选测试类或模块。前端按文件精确匹配。
+                selected = GROUPS[group]
+                separator = "::" if group in PYTEST else "."
+                covered = target in selected or (
+                    group != "workbench" and any(target.startswith(s + separator) for s in selected)
+                )
+                self.assertTrue(covered, f"{group} 缺少 {target}")
 
     def test_ci_forwards_selected_tests_and_failure_status(self):
         for group in (*PYTEST, "workbench"):
@@ -328,6 +320,17 @@ class WorkflowTest(unittest.TestCase):
                 run.assert_called_once()
                 self.assertEqual(run.call_args.args[0], command)
                 self.assertEqual(run.call_args.kwargs["cwd"], directory)
+
+    def test_ci_coverage_accepts_parent_selectors_but_not_missing_checks(self):
+        complete = {
+            "protocols": ("tests/test_agent.py", "tests/test_http.py"),
+            "archive": ("tests.scaffold.test_template.TemplateTest",),
+        }
+        with patch.dict(GROUPS, complete):
+            self.assert_required_coverage()
+        with patch.dict(GROUPS, {"protocols": ("tests/test_agent.py",)}):
+            with self.assertRaisesRegex(AssertionError, "test_http.py"):
+                self.assert_required_coverage()
 
 
 class ConfirmationTest(unittest.TestCase):

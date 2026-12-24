@@ -1,5 +1,6 @@
 """按用例启动隔离的 local 服务。完整手册部署需显式选择。"""
 
+import io
 import json
 import os
 import socket
@@ -7,9 +8,11 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import closing, contextmanager
+import unittest
+from contextlib import closing, contextmanager, redirect_stderr, suppress
 from http.client import HTTPConnection
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 from uuid import uuid4
 
@@ -20,6 +23,13 @@ from tests.scaffold.test_template import copy_template
 
 PYTHON = [sys.executable, "-X", "utf8", "-m"]
 MIGRATION_BASELINE = ["handbook", "--get", "/api/v1/catalog", "--uploads"]
+DIAGNOSTIC_CODES = (
+    "INITIALIZATION_FAILED APP_IMPORT_FAILED ENTRY_SETUP_FAILED ENTRY_ID_INVALID "
+    "ENTRY_DUPLICATE_ID ENTRY_ROUTE_CONFLICT ENTRY_INPUT_MAPPING_MISSING "
+    "ENTRY_OUTPUT_INVALID ENTRY_PROMPT_INVALID ENTRY_WORKFLOW_UNSUPPORTED "
+    "PORT_IN_USE LISTEN_FAILED MODEL_PROBE_FAILED RUN_TIMEOUT RUN_FAILED "
+    "OUTPUT_INVALID MODEL_UNAVAILABLE"
+).split()
 
 
 def local_env(**options) -> dict[str, str]:
@@ -89,6 +99,101 @@ def running(command, cwd: Path, port: int, log: Path, **options):
                     process.kill()
                     process.wait()
                     raise
+
+
+def container_status(compose, *, timeout=120):
+    status = json.loads(
+        compose("ps", "-a", "--format", "json", "agent", capture=True, timeout=timeout)
+    )
+    if isinstance(status, list):
+        [status] = status
+    if not isinstance(status, dict):
+        raise ValueError("缺少容器状态")
+    return status
+
+
+def report_deployment_failure(compose, stage):
+    # 只输出固定枚举及退出码。状态与日志独立查询，失败时仍保留最初的验收异常。
+    details = [f"部署演练失败 · {stage}"]
+    with suppress(OSError, subprocess.SubprocessError, ValueError):
+        status = container_status(compose, timeout=10)
+        if status.get("State") in ("created", "running", "restarting", "paused", "exited", "dead"):
+            details.append(status["State"])
+        if type(status.get("ExitCode")) is int:
+            details.append(f"退出码 {status['ExitCode']}")
+    with suppress(OSError, subprocess.SubprocessError, ValueError):
+        logs = compose(
+            "logs",
+            "--no-color",
+            "--no-log-prefix",
+            "--tail",
+            "80",
+            "agent",
+            capture=True,
+            timeout=10,
+        )
+        for line in reversed(logs.splitlines()):
+            with suppress(json.JSONDecodeError, RecursionError):
+                row = json.loads(line)
+                match row:
+                    case {"event": "service.start_failed" | "run.finished", "error_code": code} if (
+                        code in DIAGNOSTIC_CODES
+                    ):
+                        details.append(code)
+                        break
+    print(" · ".join(details), file=sys.stderr, flush=True)
+
+
+class DeploymentFailureTest(unittest.TestCase):
+    def test_startup_failure_reports_safe_status_before_cleanup(self):
+        failure = subprocess.CalledProcessError(1, ["docker", "compose", "up"])
+        logs = (
+            "private-raw\n"
+            '{"event":"service.start_failed","error_code":"ENTRY_ID_INVALID","text":"private-body"}\n'
+            '{"event":"service.start_failed","error_code":"PRIVATE_VALUE"}\n{'
+        )
+        calls = []
+
+        def run(command, **options):
+            action = command[4]
+            calls.append(action)
+            if action == "up":
+                raise failure
+            if action in ("ps", "logs"):
+                self.assertEqual(options["stdout"], subprocess.PIPE)
+                self.assertEqual(options["stderr"], subprocess.PIPE)
+            output = {"ps": '{"State":"exited","ExitCode":7,"Command":"private-cmd"}', "logs": logs}
+            return subprocess.CompletedProcess(command, 0, stdout=output.get(action))
+
+        errors = io.StringIO()
+        with patch("subprocess.run", side_effect=run), redirect_stderr(errors):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                DeliveryTest().check_deployment(ROOT)
+        self.assertIs(caught.exception, failure)
+        self.assertEqual(calls, ["config", "up", "ps", "logs", "down"])
+        report = errors.getvalue()
+        for field in ("启动", "exited", "7", "ENTRY_ID_INVALID"):
+            self.assertIn(field, report)
+        self.assertNotIn("private", report.lower())
+
+    def test_diagnostic_failure_keeps_original_exception_and_cleanup(self):
+        failure = subprocess.TimeoutExpired(["docker", "compose", "up"], 900)
+        errors = io.StringIO()
+        steps = [
+            subprocess.CompletedProcess([], 0),
+            failure,
+            OSError("private-status"),
+            OSError("private-logs"),
+            OSError("private-cleanup"),
+        ]
+        with patch("subprocess.run", side_effect=steps) as run, redirect_stderr(errors):
+            with self.assertRaises(subprocess.TimeoutExpired) as caught:
+                DeliveryTest().check_deployment(ROOT)
+        self.assertIs(caught.exception, failure)
+        actions = [call.args[0][4] for call in run.call_args_list]
+        self.assertEqual(actions, ["config", "up", "ps", "logs", "down"])
+        self.assertIn("清理", errors.getvalue())
+        self.assertNotIn("private", errors.getvalue())
 
 
 class DeliveryTest(HandbookFiles):
@@ -219,11 +324,15 @@ class DeliveryTest(HandbookFiles):
                 check=True,
                 text=True,
                 stdout=subprocess.PIPE if capture else None,
+                stderr=subprocess.PIPE if capture else None,
             ).stdout
 
         compose("config", "--quiet")
+        failed = False
+        stage = "构建与启动"
         try:
             compose("up", "--build", "--wait", "--wait-timeout", "100", timeout=900)
+            stage = "健康检查、网关与静态资源"
             request, _, _ = local_service(port)
             gateway, correlation, rejected = self.check_gateway(port)
             with request("/home/index.html") as page:
@@ -241,8 +350,11 @@ class DeliveryTest(HandbookFiles):
             with missing.exception as error:
                 self.assertEqual(error.code, 404)
                 self.assertEqual(error.headers["Cache-Control"], "no-cache")
+            stage = "接口与部署页面"
             self.verify(root, port, "platform", "--check-page")
+            stage = "迁移契约"
             self.verify(root, port, "migration", "--compare", *MIGRATION_BASELINE)
+            stage = "停止、日志关联与退出码"
             compose("stop")
             output = compose("logs", "--no-color", "--no-log-prefix", "agent", capture=True)
             rows = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
@@ -255,13 +367,20 @@ class DeliveryTest(HandbookFiles):
             [denied] = [row for row in rows if row.get("gateway_id") == rejected]
             self.assertEqual((denied["event"], denied["status"]), ("proxy.response", 413))
             print("通过 · 网关与后端的访问日志可关联，413 仅有网关记录", flush=True)
-            status = json.loads(compose("ps", "-a", "--format", "json", "agent", capture=True))
-            if isinstance(status, list):
-                [status] = status
+            status = container_status(compose)
             self.assertEqual((status["State"], status["ExitCode"]), ("exited", 0))
             print("通过 · 容器正常退出", flush=True)
+        except Exception:
+            failed = True
+            report_deployment_failure(compose, stage)
+            raise
         finally:
-            compose("down", "--rmi", "local")
+            try:
+                compose("down", "--rmi", "local")
+            except (OSError, subprocess.SubprocessError):
+                if not failed:
+                    raise
+                print(f"清理失败，请检查 Compose 项目 {project}", file=sys.stderr)
 
     def test_handbook_deployment(self):
         root = self.build_handbook()

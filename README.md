@@ -10,6 +10,8 @@
 
 ### 获取源码
 
+<!-- service-source:start -->
+
 团队开发优先克隆仓库。克隆后已有 Git 历史，跳过建库步骤。
 
 ```sh
@@ -18,6 +20,8 @@ cd agnoTemp
 ```
 
 使用[源码开发包](documents/Agent开发操作手册.md#源码开发包) `dist/zhonghang-agno-starter.zip` 时，核对同名 `.zip.sha256` 后完整解压，进入 `agnoTemp/`。仅试运行可直接启动。ZIP 不含 `.git/`，正式开发前按下方步骤建库。
+
+<!-- service-source:end -->
 
 <details>
 <summary>从源码目录建立独立 Git 仓库（已克隆项目跳过）</summary>

@@ -72,6 +72,12 @@ export function runFailure(value: unknown, fallback?: string) {
 export type Fields = Record<string, unknown>
 export const MAX_INPUT = 6000
 
+// 默认示例和手动输入都按 textarea 的换行规则计数，编辑时保留首尾空白。
+export function prepareText(value: string) {
+  const draft = value.replace(/\r\n?/g, '\n')
+  return { draft, submitted: draft.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '') }
+}
+
 // 附加参数、HTTP 结果和拼接后的流式结果共用同一数值边界。
 export function parsePayload(source: string): unknown {
   try {

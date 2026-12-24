@@ -57,7 +57,7 @@
 - 本机参考资料和个人工具配置不进入 Git、开发包或独立服务。`.codex/` 与 `.githooks/` 仅共享 `.codex/hooks.json` 和 `.githooks/pre-commit`。开发包从已验证的 Git 提交导出。
 - 新增开发技能时同步[使用说明](README.md#开发助手技能)和本文件的任务指引。只提交技能源文件，压缩包留在本机。
 - 在根目录 README 的[项目文件树](README.md#项目文件树)中只列主要目录和入口。调整项目结构时，同步更新该小节和受影响的前后端分包说明，核对 Docker 白名单及 `scripts/new_service.py` 的复制清单。新文件有明确职责，避免空目录占位。
-- 独立服务名从生成命令的短名派生。正式维护前按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)将完整副本迁出原工作区。变更包名、AgentOS ID 或构建脚本时，核对两端锁文件、镜像标签、归档名和交付命令，验证副本能再次生成服务。按[新业务开发清单](documents/Agent开发操作手册.md#新业务-agent-开发检查清单)核对资源与业务 ID。
+- 独立服务名从生成命令的短名派生。修改 README 时保留 `service-source:start` 和 `service-source:end` 两个注释，生成器会替换中间的源码获取说明。正式维护前按[独立服务初始化](documents/Agent开发操作手册.md#独立服务初始化)将完整副本迁出原工作区。变更包名、AgentOS ID 或构建脚本时，核对两端锁文件、镜像标签、归档名和交付命令，验证副本能再次生成服务。按[新业务开发清单](documents/Agent开发操作手册.md#新业务-agent-开发检查清单)核对资源与业务 ID。
 - 构建和日志目录按实际产物路径忽略。保留 `frontend/src/features/` 下的 `dist`、`output` 等同名业务包。新增 Agent 后用 `git status --short --untracked-files=all` 核对两端源码、提示词和测试是否齐全。
 - 变更[资源交付范围](README.md#资源交付范围)时，同步核对 `.gitignore`、`.gitattributes`、`.dockerignore` 和 `scripts/new_service.py`。在 [test_template.py](tests/scaffold/test_template.py) 用同一批路径验证 Git、源码 ZIP、独立副本和实际 Docker 构建上下文。测试数据只随开发源码交付。
 - 构建失败立即停止。导出镜像失败时保留旧归档。容器内任一主进程退出都要结束另一进程，并让容器状态反映故障。

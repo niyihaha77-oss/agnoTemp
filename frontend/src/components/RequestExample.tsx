@@ -1,7 +1,7 @@
 import { CodeOutlined } from '@ant-design/icons'
 import { Button, Drawer, Typography } from 'antd'
 import { useState } from 'react'
-import { requestBody, type Health, type Mode, type RunCapabilities } from '../api/protocol'
+import { prepareText, requestBody, type Health, type Mode, type RunCapabilities } from '../api/protocol'
 import { kindNames, type Entry } from '../features/catalog'
 
 export function RequestExample({ agent, mode, health, capabilities }: {
@@ -13,7 +13,7 @@ export function RequestExample({ agent, mode, health, capabilities }: {
   const [open, setOpen] = useState(false)
   const { canCancel, timeoutSeconds, keepalive, stepIds } = capabilities
   const workflow = agent.protocol === 'events'
-  const json = JSON.stringify(requestBody(mode, agent.example || '请输入正文',
+  const json = JSON.stringify(requestBody(mode, prepareText(agent.example).submitted || '请输入正文',
     '00000000-0000-4000-8000-000000000001', agent.protocol, {}, '00000000-0000-4000-8000-000000000002'), null, 2)
   return (
     <>

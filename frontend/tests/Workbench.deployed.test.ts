@@ -66,13 +66,20 @@ async function capture(page: Page, folder: string) {
 
 async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCase) {
   const input = page.getByLabel(agent.inputLabel, { exact: true })
-  const raw = '  ' + sample.text + '\n'
+  const preset = agent.example && sample === casesFor(agent.id)[0]
+  const raw = preset ? sample.text : '  ' + sample.text + '\n'
   const { draft, submitted } = previewInput(raw)
-  await input.fill(raw)
+  if (!preset) await input.fill(raw)
   expect(await input.inputValue()).toBe(draft)
   const output = page.getByRole('region', { name: '运行结果' })
   let httpResult: unknown
   for (const mode of ['json', 'stream'] as const) {
+    // 首条定制样例先直接提交默认值，再通过按钮重新填入，避免 fill 掩盖换行差异。
+    if (preset && mode === 'stream') {
+      await input.clear()
+      await page.getByRole('button', { name: '填入示例' }).click()
+      expect(await input.inputValue()).toBe(draft)
+    }
     const streamLabel = agent.protocol === 'events' ? '步骤流 SSE' : 'AG-UI 流式'
     await page.getByText(mode === 'json' ? 'HTTP JSON' : streamLabel, { exact: true }).click()
     const jsonBody = mode === 'json' || agent.protocol === 'events'
