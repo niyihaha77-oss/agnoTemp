@@ -18,6 +18,8 @@ The workbench reads the catalog headers `X-Run-Control`, `X-Stream-Features` and
 
 **Cancel run** waits for the original response to confirm the outcome. Catalog refresh stays disabled during runs and cancellation. After **Stop receiving**, a browser timeout or an HTTP 504 without `X-Error-Code: RUN_TIMEOUT`, check the gateway and server logs before retrying. **Copy diagnostics** includes only IDs, status, timings and counters. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制). For jobs that must survive disconnects or restarts, agree on persistent state, replay and cancellation before implementing [background execution](documents/Agent开发操作手册.md#单次运行与后台任务).
 
+Team members and parallel Workflow steps share the HTTP deadline. Each component has its own tool call limit. Use `component_id` and `tool_name` in [debug logs and local traces](documents/日志与可观测性规范.md#如何读运行指标) to distinguish calls to the same tool. Tool code must check permissions before writing and handle cancellation during cleanup.
+
 ## Development
 
 Codex discovers the three [development skills](README.md#开发助手技能) in `.agents/skills/`. To check automatic selection, submit a PRD without naming a skill in a fresh session. Check which instructions were read and confirm that implementation waits for your approval. Follow the [walkthrough](documents/Agent开发操作手册.md#先确认架构) to verify backend, frontend and combined tasks. These skills ship with the source and stay outside the Docker build. Agno loads runtime skills from [backend/app/skills/](backend/app/skills/) only when explicitly bound.

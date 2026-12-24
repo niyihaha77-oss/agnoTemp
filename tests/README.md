@@ -26,6 +26,15 @@
 
 从 `backend/` 运行 `uv run --locked pytest -q tests/test_composition.py::test_local_tool_effects_match_across_protocols`。这个[通用探针](../backend/tests/test_composition.py)让模型固定回复成功，分别检查 JSON、原生表单、原生流和 AG-UI 是否先校验本次值，再恰好写入一次。无需注册业务入口。
 
+在 `backend/` 按需选择以下离线用例，用合成工具核对实际效果与运行记录。
+
+| 验收目标 | `uv run --locked pytest -q` 后追加的用例 |
+| --- | --- |
+| 参数约束、未绑定与未审批时零写入 | `tests/test_capabilities.py::test_tool_constraints_apply_before_effects tests/test_capabilities.py::test_unavailable_or_unapproved_tool_never_writes` |
+| Team 委派与 Workflow 并行步骤在超时后退出 | `tests/test_harness.py::test_deadline_stops_delegated_and_parallel_workers` |
+| 主动取消只影响所属运行 | `tests/test_control.py::test_cancelling_a_team_only_drains_its_own_workers` |
+| 同名工具的调用方、组件限额、日志与本机追踪的用量及脱敏 | `tests/test_tracing.py::test_delegated_tool_metrics_and_owner` |
+
 ## 在根目录运行
 
 使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。

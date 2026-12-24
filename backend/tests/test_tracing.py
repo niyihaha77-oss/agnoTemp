@@ -11,14 +11,15 @@ from shutil import copytree
 
 import httpx
 import pytest
+from agno.agent import Agent
 from agno.db.sqlite import SqliteDb
 from agno.knowledge.knowledge import Knowledge
 from agno.models.response import ModelResponse
 from agno.workflow import Step, StepInput, StepOutput
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
 from opentelemetry.trace import NonRecordingSpan, SpanContext, get_tracer_provider, use_span
-from probe import ProbeModel, probe_spec
-from test_composition import events, finish, workflow
+from probe import ProbeModel, probe_spec, tool_team
+from test_composition import agui, events, finish, workflow
 
 from app import registry
 from app.application import create_app
@@ -229,6 +230,70 @@ async def test_workflow_trace_matches_public_step_id(
         assert service_logs("run.finished")[0]["error_code"] == "WORKFLOW_STEP_FAILED"
         assert not any(frame["type"] == "STEP_FINISHED" for frame in frames)
     assert "private-" not in json.dumps(spans) + caplog.text
+
+
+@pytest.mark.parametrize("protocol", ["json", "agui", "workflow", "events"])
+async def test_delegated_tool_metrics_and_owner(
+    options, monkeypatch, service_logs, caplog, protocol
+):
+    models, tools = [], []
+
+    async def lookup(agent: Agent, value: str) -> str:
+        """查询一次，第二个成员收到可恢复的错误。"""
+        tools.append((agent.id, value))
+        if agent.id == "reader_b":
+            raise ValueError("private-error")
+        return "private-result"
+
+    settings = options()
+    entry = tool_team(lookup, models)
+    if protocol in ("workflow", "events"):
+        entry = workflow(Step(name="group", team=entry.factory(settings)))
+    path = {
+        "json": "/api/group",
+        "agui": "/api/group/agui",
+        "workflow": "/api/pipe",
+        "events": "/api/pipe/events",
+    }[protocol]
+    caplog.set_level(logging.DEBUG, logger="agent_service")
+    async with client_for(settings, monkeypatch, entry=entry) as client:
+        payload = agui("private-body") if protocol == "agui" else {"text": "private-body"}
+        response = await client.post(path, json=payload)
+        if protocol in ("agui", "events"):
+            assert events(response)[-1]["type"] == "RUN_FINISHED"
+        else:
+            assert response.json() == {"value": "finished"}
+
+    assert sorted(tools) == [("reader_a", "private-arg"), ("reader_b", "private-arg")]
+    [run] = service_logs("run.finished")
+    assert run["outcome"] == "success"
+    assert run["model_calls"] == len(models) == 8
+    assert (run["input_tokens"], run["output_tokens"]) == (16, 8)
+    assert (run["tool_calls"], run["tool_errors"]) == (3, 1)
+    spans = trace_report.report(
+        settings.trace_file, correlation_id=response.headers["X-Correlation-ID"]
+    )
+    [root] = [row for row in spans if not row["parent_span_id"]]
+    assert root["trace_id"] == run["trace_id"]
+    for key in ("model_calls", "tool_calls", "tool_errors", "input_tokens", "output_tokens"):
+        assert root[key] == run[key]
+    rounds = [s for s in spans if s["name"] == "model.finished"]
+    assert len(rounds) == run["model_calls"]
+    for metric in ("input_tokens", "output_tokens"):
+        assert sum(row[metric] for row in rounds) == run[metric]
+    for details in (
+        service_logs("tool.finished"),
+        [s for s in spans if s["name"] == "tool.finished"],
+    ):
+        assert sorted(
+            (row["component_id"], row["tool_name"], row["outcome"]) for row in details
+        ) == [
+            ("group", "delegate_task_to_members", "success"),
+            ("reader_a", "lookup", "success"),
+            ("reader_b", "lookup", "error"),
+        ]
+    assert "private-" not in caplog.text + json.dumps(spans) + response.text
+    assert b"private-" not in settings.trace_file.read_bytes()
 
 
 async def test_rejected_bearer_is_not_echoed_as_correlation_id(options, monkeypatch, caplog):

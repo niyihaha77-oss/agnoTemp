@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from time import perf_counter
@@ -14,6 +14,7 @@ from agno.metrics import RunMetrics
 from agno.run.cancel import cleanup_run
 from agno.team import Team
 from agno.workflow import Workflow
+from anyio import CancelScope
 from openai import APITimeoutError
 from openinference.instrumentation import suppress_tracing
 from pydantic import ValidationError
@@ -31,6 +32,7 @@ def milliseconds(seconds: float | None) -> float | None:
 @dataclass
 class RunStats:
     identity: dict
+    tool_workers: set[asyncio.Task] = field(default_factory=set)
     errors: dict[str, str] = field(default_factory=dict)
     usage: dict[str, tuple[int, int]] = field(default_factory=dict)
     model_calls: int = 0
@@ -65,6 +67,36 @@ class RunStats:
             result = await invoke(*args, stream=False, **kwargs)
         self.collect(result)
         return result
+
+    async def tool_stream(self, source):
+        worker = asyncio.current_task()
+        self.tool_workers.add(worker)
+        try:
+            async for item in source:
+                yield item
+        finally:
+            self.tool_workers.discard(worker)
+
+    async def cancel_pending(self):
+        async def cancel(pending):
+            for task in pending:
+                if not task.cancelling():
+                    task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+
+        # Agno 2.5.5 让独立任务消费异步工具与并行步骤。先由委派任务收回成员，
+        # 避免重复取消打断成员的异步清理。只在本次运行失败时保护收尾。
+        with CancelScope(shield=True):
+            await cancel(list(self.tool_workers))
+            current = asyncio.current_task()
+            await cancel(
+                [
+                    task
+                    for task in asyncio.all_tasks()
+                    if task is not current and task.get_context().get(active_run) is self
+                ]
+            )
 
     async def events(self, invoke, *args, **kwargs):
         guard_stream_tracing()
@@ -103,12 +135,15 @@ class RunStats:
             for child in getattr(response, attr, None) or ():
                 self.collect(child)
 
-    def tool(self, name: str | None, outcome: str, started: float) -> None:
+    def tool(
+        self, component_id: str | None, name: str | None, outcome: str, started: float
+    ) -> None:
         self.tool_errors += int(outcome == "error")
         record_detail(
             "tool.finished",
             dict(
                 self.identity,
+                component_id=component_id,
                 tool_name=name,
                 outcome=outcome,
                 duration_ms=milliseconds(perf_counter() - started),
@@ -192,8 +227,8 @@ def public_error(code: str) -> str:
     return "RUN_FAILED"
 
 
-@contextmanager
-def observe_run(component, kwargs):
+@asynccontextmanager
+async def observe_run(component, kwargs):
     if parent := active_run.get():
         yield parent
         return
@@ -241,6 +276,8 @@ def observe_run(component, kwargs):
         if deadline and deadline[0].expired():
             outcome = "timeout"
             fields.update(error_code="RUN_TIMEOUT", budget_ms=round(deadline[1] * 1000))
+        if outcome != "success":
+            await stats.cancel_pending()
         # 2.5.5 的 Workflow 中断会跳过清理。最后一段交付时也可能收到迟到的取消。
         if (isinstance(component, Workflow) and outcome != "success") or (
             context and context.run and context.run.cancelling

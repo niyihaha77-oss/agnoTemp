@@ -241,7 +241,9 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 展开[运行诊断](documents/日志与可观测性规范.md#调试台运行诊断)核对连接、耗时、运行结果和错误码。「复制诊断」只包含本次运行的元数据。用请求 ID（`X-Correlation-ID`）查找请求，用运行 ID（`X-Run-ID`）核对 `run.finished`。步骤流按 `stepId` 区分同名步骤。流式请求即使返回 HTTP 200，也要确认完成事件与输出校验。
 
-默认记录耗时、用量和调用次数，不建追踪库。注册公开入口后，可在当前环境配置 `AGENT_TRACE_ENABLED=true`，重启后按需[查看单次追踪和汇总指标](documents/日志与可观测性规范.md#本机追踪与查询)。`AGENT_TRACE_SAMPLE_RATE` 控制采样比例，范围为 0 到 1，启用时默认采集全部运行。
+默认记录耗时、用量和调用次数，不建追踪库。Team 委派和并行步骤共用请求时限，各组件分别限制工具调用次数。排查同名工具时，在 DEBUG 日志或本机追踪中按 `component_id` 和 `tool_name` 核对调用方。
+
+注册公开入口后，可在当前环境配置 `AGENT_TRACE_ENABLED=true`，重启后按需[查看单次追踪和汇总指标](documents/日志与可观测性规范.md#本机追踪与查询)。`AGENT_TRACE_SAMPLE_RATE` 控制采样比例，范围为 0 到 1，启用时默认采集全部运行。
 
 ## 5. 开发和交付
 

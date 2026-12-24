@@ -4,12 +4,17 @@ import logging
 from pathlib import Path
 
 import pytest
+from agno.agent import Agent
 from agno.models.response import ModelResponse
+from agno.team import Team
+from agno.tools.function import Function
 from probe import ProbeModel, ProbeResult
+from pydantic import PositiveInt
 
 from app.agents.factory import build_structured_agent
 from app.harness.execution import RunError
 from app.skills import load_skills
+from app.teams import build_structured_team
 
 
 def build(model=None, **options):
@@ -80,6 +85,8 @@ async def test_agno_calls_only_the_explicit_function(caplog, service_logs):
 
 
 class LookupModel(ProbeModel):
+    arguments = "{}"
+
     async def ainvoke(self, **kwargs):
         if any(row.role == "tool" for row in kwargs["messages"]):
             return ModelResponse(role="assistant", content='{"value":"recovered"}')
@@ -89,10 +96,73 @@ class LookupModel(ProbeModel):
                 {
                     "id": "r1",
                     "type": "function",
-                    "function": {"name": "lookup", "arguments": "{}"},
+                    "function": {"name": "lookup", "arguments": self.arguments},
                 }
             ],
         )
+
+
+@pytest.mark.parametrize("kind", ["generator", "agent", "team"])
+@pytest.mark.parametrize("value", [-1, 2])
+async def test_tool_constraints_apply_before_effects(kind, value, service_logs):
+    writes = []
+    model = LookupModel()
+    model.arguments = json.dumps({"value": value})
+
+    async def lookup(value: PositiveInt):
+        """异步生成器。"""
+        writes.append(value)
+        yield "ok"
+
+    def record(agent: Agent, value: PositiveInt) -> str:
+        """接收注入的 Agent。"""
+        writes.append((agent.id, value))
+        return "ok"
+
+    async def team_record(team: Team, value: PositiveInt) -> str:
+        """接收注入的 Team。"""
+        writes.append((team.id, value))
+        return "ok"
+
+    if kind == "team":
+        entry = build_structured_team(
+            model,
+            team_id="group",
+            name="group",
+            members=[build()],
+            output_schema=ProbeResult,
+            tools=(Function(name="lookup", entrypoint=team_record),),
+        )
+    else:
+        tool = lookup if kind == "generator" else Function(name="lookup", entrypoint=record)
+        entry = build(model, tools=(tool,))
+    assert (await entry.arun("工具")).content.value == "recovered"
+    expected = value if kind == "generator" else (entry.id, value)
+    assert writes == ([expected] if value > 0 else [])
+    [summary] = service_logs("run.finished")
+    assert (summary["tool_calls"], summary["tool_errors"]) == (1, int(value < 0))
+
+
+@pytest.mark.parametrize("bound", [True, False])
+async def test_unavailable_or_unapproved_tool_never_writes(bound, service_logs):
+    writes = []
+
+    def lookup(agent: Agent, value: PositiveInt) -> str:
+        """审批完成前不允许执行。"""
+        writes.append(value)
+        return "ok"
+
+    model = LookupModel()
+    model.arguments = '{"value":1}'
+    tool = Function(name="lookup", entrypoint=lookup, requires_confirmation=True)
+    entry = build(model, tools=(tool,) if bound else ())
+    if bound:
+        with pytest.raises(RunError):
+            await entry.arun("工具")
+    else:
+        assert (await entry.arun("工具")).content.value == "recovered"
+    assert not writes
+    assert service_logs("run.finished")[0]["tool_calls"] == 0
 
 
 @pytest.mark.parametrize("cancel", [True, False])

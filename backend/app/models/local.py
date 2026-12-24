@@ -70,7 +70,12 @@ class LocalModel(ObservedModel, Model):
             return
         result = response.content
         for offset in range(0, len(result), 16):
-            yield ModelResponse(role="assistant", content=result[offset : offset + 16])
+            # 整轮用量只随最后一片交付。未提供用量时仍为空。
+            yield ModelResponse(
+                role="assistant",
+                content=result[offset : offset + 16],
+                response_usage=response.response_usage if offset + 16 >= len(result) else None,
+            )
 
     async def ainvoke_stream(self, **kwargs) -> AsyncIterator[ModelResponse]:
         for chunk in self.invoke_stream(**kwargs):

@@ -142,7 +142,7 @@ class StructuredRun:
 
     async def _checked_run(self, *args, **kwargs):
         try:
-            with observe_run(self, kwargs) as run:
+            async with observe_run(self, kwargs) as run:
                 return self._checked_output(await run.result(super().arun, *args, **kwargs))
         except RunError:
             raise
@@ -157,7 +157,7 @@ class StructuredRun:
         completed = output = None
         run_id = kwargs.get("run_id")
         try:
-            with observe_run(self, kwargs) as run:
+            async with observe_run(self, kwargs) as run:
                 async for event in run.events(super().arun, *args, stream_events=True, **kwargs):
                     if nested and isinstance(event, RunOutput | TeamRunOutput):
                         output = self._checked_output(event)
@@ -203,7 +203,7 @@ class StructuredStream:
         kwargs.pop("stream", None)
         kwargs.update(stream_events=True, output_schema=self.output_schema)
         try:
-            with observe_run(self, kwargs) as run:
+            async with observe_run(self, kwargs) as run:
                 # AG-UI 将注册的组件保存在路由闭包中，每次执行单独复制其运行状态。
                 component = self.deep_copy()
                 render = _needs_render(self.output_schema)

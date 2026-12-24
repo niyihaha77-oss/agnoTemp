@@ -717,7 +717,7 @@ uv run python -m tests platform --port 5173
 
 开发时，按[开发助手技能](../README.md#开发助手技能)选择 `.agents/skills/` 下的指引。下列步骤用于给运行中的 Agno 组件绑定能力。
 
-1. 在 `backend/app/tools/` 中添加小型具名函数，明确参数类型、授权主体、返回值、超时和副作用。在 `backend/tests/` 中覆盖合法参数、拒绝及失败。只将本入口需要的函数传给 `build_structured_agent(..., tools=(函数名,), tool_call_limit=3)` 或团队工厂。不要把可执行函数名交给客户端选择。
+1. 在 `backend/app/tools/` 中添加小型具名函数，只将当前组件需要的函数传给 `build_structured_agent(..., tools=(函数名,), tool_call_limit=3)` 或团队工厂。工具参数用类型和范围表达约束，例如数量要求大于零时使用 Pydantic 的 `PositiveInt`。公共工厂也会校验异步生成器和注入 `Agent`、`Team` 的工具所声明的业务参数。写入前从服务端检查调用者权限、目标范围和批准状态。模型提供的参数和 `biz_id` 均不能证明身份。
 2. 需要复用操作指引时，按 `backend/app/skills/技能名/SKILL.md` 新建只读技能。例如技能名为 `plain-text` 时，文档内容可以如下。
 
 ```markdown
@@ -730,9 +730,9 @@ description: 处理需要保留空格的纯文本时使用
 ```
 
 3. 给需要的 Agent 工厂传入 `skill_names=("plain-text",)`。Team 的成员分别绑定自己的技能。技能名、目录名和元数据必须一致，目录只含 `SKILL.md`。模型通过 `get_skill_instructions` 按需读取，不能靠技能说明取得新的执行权限。确定性的本地模型只有实现相应工具选择逻辑才会发起调用。
-4. 单个组件的工具次数默认上限为 8。需要限制 HTTP POST 总时长时，在对应环境文件设置 `AGENT_RUN_TIMEOUT_SECONDS=90` 并重启。开发和测试默认关闭，生产默认 90 秒。长工作流可设为 `off`，同时核对代理空闲超时和客户端等待时间。外部 I/O 和同步阻塞任务仍需单独设置超时。写操作另行设计授权、确认、幂等与恢复。
+4. 每个组件的工具次数默认上限为 8。协调器广播一次、两名成员各调用一次工具，整次运行的 `tool_calls` 为 3。需要限制 HTTP POST 总时长时，在当前环境文件设置 `AGENT_RUN_TIMEOUT_SECONDS=90` 并重启。开发和测试默认关闭，生产默认 90 秒，可设为 `off`。心跳不延长时限。取消或超时时，异步工具在 `finally` 释放资源并继续传递取消信号。外部请求和同步阻塞任务单独设置超时，写操作须支持幂等与恢复。
 5. 本地模型只生成最终对象时实现 `render()`。需要自主调用工具时，参考上面的 `Coordinator.invoke()`。工具轮次返回带 `tool_calls` 的 `ModelResponse`，读取工具结果后再返回最终 JSON。公共适配器会保留工具请求并隔离中间说明，无需为同一逻辑另写流式方法。
-6. 在 `backend/` 运行 `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py`。涉及工具调用时，用 `uv run --locked pytest -q tests/test_composition.py::test_local_tool_effects_match_across_protocols` 核对四种调用方式，再验证实际组件的用例和交付资源。
+6. 在 `backend/` 运行 `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py`。按[工具与委派验收](../tests/README.md#离线评测)核对四种调用方式、并行取消和追踪归属。在 `backend/tests/entries/` 为实际入口验证合法参数、拒绝时零写入、执行失败与恢复，再检查交付资源。
 
 ## 离线评测示例
 
@@ -838,7 +838,9 @@ uv run --locked python -m app.core.trace_report --profile dev --correlation-id=c
 uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-protocol
 ```
 
-第一条返回根 Span 和模型、工具或步骤明细。第二条按入口和协议汇总最近 20 次采样运行。要比较同一时段的请求，按[查询说明](日志与可观测性规范.md#本机追踪与查询)添加 `--since` 和 `--until`。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
+第一条返回根 Span 和模型、工具或步骤明细。若 `tool_errors` 大于零，找出 `outcome=error` 的 `tool.finished`，通过 `component_id` 区分调用同名工具的成员，再核对 `run.finished` 判断是否恢复。
+
+第二条按入口和协议汇总最近 20 次采样运行。要比较同一时段的请求，按[查询说明](日志与可观测性规范.md#本机追踪与查询)添加 `--since` 和 `--until`。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
 
 启动失败时查看 `service.start_failed` 的[错误码与排查方向](日志与可观测性规范.md#结果与错误)。收到 HTTP 500 时先用请求 ID 找 `http.request.failed`。如果输入映射在运行前失败，检查 `to_agent_input()`，此时没有 `run.finished` 或运行追踪。
 

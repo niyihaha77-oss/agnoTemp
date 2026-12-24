@@ -12,7 +12,7 @@
 4. 单 Agent 使用 [AgentSpec 和公共工厂](app/agents/factory.py)。工厂接收 `model` 和关键字 `streaming=False`，用 `instructions` 或同名目录内的 `prompt.md` 提供指令。用户正文只用作数据。输出 Pydantic 模型明确枚举、空值、长度、未知字段和跨字段约束。
 5. Team 使用 [TeamSpec 和团队工厂](app/teams/)。业务工厂接收 `settings` 和关键字 `streaming=False`，显式创建各成员和模型，声明协调方式与工具预算。普通和流式组件的 ID 与输出类型必须相同。Workflow 使用 [WorkflowSpec 和 ValidatedWorkflow](app/workflows/)，工厂接收 `settings`。混合方案按外层执行结构注册。
 6. 用 [build_model](app/models/factory.py) 选择本地、Azure OpenAI 或兼容模型。用 [LocalModel](app/models/local.py) 实现不联网的确定性路径。对外部 I/O 设置超时、重试上限和失败路径。
-7. [工具](app/tools/)按组件显式列出，技能按名称加载只读 [SKILL.md](app/skills/)。敏感操作先设计权限、批准和幂等控制。保留 [Harness](app/harness/) 的输出校验、执行时限与失败语义。禁止用模型自评代替代码校验或鉴权。
+7. [工具](app/tools/)按组件显式列出，技能按名称加载只读 [SKILL.md](app/skills/)。工具用类型和范围约束业务参数，在执行写入前核对服务端权限、批准和幂等条件。验证非法输入及未授权调用均无写入。保留 [Harness](app/harness/) 的输出校验、执行时限与失败语义。禁止用模型自评代替代码校验或鉴权。
 8. 按[后端契约](README.md#输出校验与失败处理)验证原生表单、JSON 和流式接口。比较实际分片拼出的对象、序列化别名、默认值和空值，失败时同时核对终止事件和运行日志。自定义路径同步[前端代理](../frontend/README.md#自定义接口代理)和平台验收。内部委派和步骤要验证最终效果、异常与取消。
 9. 先区分输入别名和公开序列化别名，离线实现返回业务模型。覆盖嵌套默认值、数值转换及自定义序列化器的实际 JSON。输出 Schema 只使用本地引用，执行器离线校验后才能报告成功。
 
@@ -35,7 +35,7 @@
 - 本地和 Compose 统一使用 `SPRING_PROFILES_ACTIVE`，只接受 `dev`、`test`、`prod`。预检与服务共用 `app/core/profile.py` 选择环境，保持该模块只依赖标准库。覆盖规则与凭据校验集中在 `app/core/config.py`。修改字段时同步 YAML、适用的三套 `.env.example` 和手册。生产使用 `azure` 或 `openai`，启用服务令牌和模型列表探测，不做静默回退。
 - 新增[业务资源](README.md)只放非敏感 JSON 或 YAML，检查独立服务和镜像内相对路径。前端需要共享字段时显式更新 Vite 与 Docker 构建输入，避免把后端资源整体注入页面。
 - Agent 实例不保留跨用户的可变状态、消息或临时凭据。业务标识只传给执行器，日志按[字段白名单](app/core/observability.py)记录元数据。保留公共工厂对 SDK 诊断的过滤和执行期间的追踪隔离。异常回归同时检查独立 Python 调用和 HTTP 入口。
-- 通过[公共执行器](app/harness/execution.py)记录最外层运行。流式结果通过终止事件和最终输出校验后才算成功。按 Agno 运行标识汇总用量，避免重复累计成员、步骤和父级统计。保持[事件和错误码](../documents/日志与可观测性规范.md)与用例同步。
+- 通过[公共执行器](app/harness/execution.py)记录最外层运行。流式结果通过终止事件和最终输出校验后才算成功。按 Agno 运行标识汇总用量，避免重复累计成员、步骤和父级统计。并发委派要对照实际调用、组件上限和工具归属，验证超时或取消时子任务退出且其他运行不受影响。保持[事件和错误码](../documents/日志与可观测性规范.md)与用例同步。
 - HTTP 鉴权、请求 ID 和访问日志集中在[请求中间件](app/api/middleware.py)。发送响应头前的未处理异常返回固定错误和请求 ID，发送后禁止二次响应。启动失败使用[固定错误码与提示](app/main.py)，不得回显异常原文。
 - [模型和工具调用](app/models/observed.py)与工作流步骤的明细复用[本机追踪](app/core/tracing.py)与日志的字段白名单。名称只用静态标识。禁止自动采集消息或将追踪库挂到 AgentOS 对外接口。变更采样和存储时验证关闭、空注册表、异常降级、并发隔离及只读汇总。
 - Azure 只在 [模型适配层](app/models/azure.py) 调整发送给供应商的 JSON Schema。保留业务模型的完整校验、OpenAPI 约束和前端契约。改动后检查普通和流式请求实际发送的结构、嵌套字段及不合规响应。

@@ -5,7 +5,10 @@ import json
 
 import httpx
 import pytest
-from probe import ProbeModel, probe_spec
+from agno.run.cancel import aget_active_runs
+from agno.workflow import Parallel, Step, StepInput, StepOutput
+from probe import ProbeModel, ProbeResult, probe_spec, tool_team
+from test_composition import agui, connect, events, workflow
 
 from app import registry
 from app.application import create_app
@@ -93,6 +96,55 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
         assert summary["correlation_id"] == response.headers["x-correlation-id"]
         assert summary["budget_ms"] == 150
         assert (await client.get("/api/health")).status_code == 200
+
+
+@pytest.mark.parametrize("protocol", ["json", "agui", "events"])
+async def test_deadline_stops_delegated_and_parallel_workers(
+    settings, monkeypatch, service_logs, protocol
+):
+    models, entered, stopped = [], [], []
+    release = asyncio.Event()
+
+    async def lookup(value: str) -> str:
+        """等待取消，在退出前完成一次异步清理。"""
+        entered.append(asyncio.current_task())
+        try:
+            await release.wait()
+        finally:
+            await asyncio.sleep(0)
+            stopped.append(asyncio.current_task())
+        return "late"
+
+    async def wait_step(step_input: StepInput) -> StepOutput:
+        return StepOutput(content=ProbeResult(value=await lookup(step_input.input)))
+
+    if protocol == "events":
+        entry = workflow(
+            Parallel(Step(name="one", executor=wait_step), Step(name="two", executor=wait_step))
+        )
+        path = "/api/pipe/events"
+    else:
+        entry = tool_team(lookup, models)
+        path = "/api/group/agui" if protocol == "agui" else "/api/group"
+    before = await aget_active_runs()
+    settings = settings.model_copy(update={"run_timeout_seconds": 0.5})
+    async with connect(settings, monkeypatch, entry) as client, asyncio.timeout(5):
+        try:
+            payload = agui("probe") if protocol == "agui" else {"text": "probe"}
+            reply = await client.post(path, json=payload)
+            assert len(entered) == len(stopped) == 2 and set(stopped) == set(entered)
+        finally:
+            release.set()
+        if protocol == "json":
+            assert reply.status_code == 504
+        else:
+            assert events(reply)[-1]["code"] == "RUN_TIMEOUT"
+            assert "RUN_FINISHED" not in reply.text
+    assert await aget_active_runs() == before
+    [run] = service_logs("run.finished")
+    assert (run["outcome"], run["budget_ms"]) == ("timeout", 500)
+    assert run["model_calls"] == len(models) == (0 if protocol == "events" else 3)
+    assert run["tool_calls"] == (0 if protocol == "events" else 3)
 
 
 async def test_client_cancellation_is_not_a_deadline_or_server_error(

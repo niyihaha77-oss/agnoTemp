@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import defaultdict, deque
+from collections.abc import AsyncIterator
 from contextlib import contextmanager
 from time import perf_counter, time_ns
 
@@ -97,13 +98,26 @@ class ObservedModel:
                         metrics.stop_timer()
                 yield event
 
-    async def arun_function_calls(self, *args, **kwargs):
+    async def arun_function_call(self, function_call):
+        result = await super().arun_function_call(function_call)
+        stats = active_run.get()
+        if stats and isinstance(function_call.result, AsyncIterator):
+            function_call.result = stats.tool_stream(function_call.result)
+        return result
+
+    async def arun_function_calls(self, function_calls, *args, **kwargs):
         # 生成器工具返回后还要迭代，Agno 在迭代结束时才报告真实结果。
         stats = active_run.get()
+        # 同批调用属于同一组件。只取 SDK 装配时绑定的 ID，不读取工具参数。
+        owner = None
+        if function_calls:
+            bound = function_calls[0].function
+            owner = bound._agent or bound._team
+        component_id = owner.id if owner else None
         pending = defaultdict(deque)
         outcome = "error"
         try:
-            async for event in super().arun_function_calls(*args, **kwargs):
+            async for event in super().arun_function_calls(function_calls, *args, **kwargs):
                 if stats and isinstance(event, ModelResponse):
                     for tool in event.tool_executions or ():
                         key = (tool.tool_call_id, tool.tool_name)
@@ -112,6 +126,7 @@ class ObservedModel:
                             pending[key].append(perf_counter())
                         elif event.event == ModelResponseEvent.tool_call_completed and pending[key]:
                             stats.tool(
+                                component_id,
                                 tool.tool_name,
                                 "error" if tool.tool_call_error else "success",
                                 pending[key].popleft(),
@@ -123,4 +138,4 @@ class ObservedModel:
         finally:
             for (_, name), timers in pending.items():
                 for started in timers:
-                    stats.tool(name, outcome, started)
+                    stats.tool(component_id, name, outcome, started)

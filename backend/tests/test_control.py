@@ -7,13 +7,14 @@ import httpx
 import pytest
 from agno.run.cancel import aget_active_runs
 from agno.workflow import Step, StepInput, StepOutput
-from probe import ProbeModel, ProbeResult, probe_spec
+from probe import ProbeModel, ProbeResult, probe_spec, tool_team
 from pydantic import SecretStr
 from test_composition import GROUP, agui, events, finish, workflow
 
 from app import registry
 from app.agents.runner import ValidatedStreamAgent
 from app.application import create_app
+from app.core.observability import request_context
 
 
 def headers():
@@ -119,6 +120,50 @@ async def test_cancel_only_the_owned_run(
         for row in caplog.records
         if row.name == "agno.os.interfaces.agui.router" and row.levelname == "ERROR"
     ]
+
+
+async def test_cancelling_a_team_only_drains_its_own_workers(settings, monkeypatch, service_logs):
+    first, other = headers(), headers()
+    entered, stopped = [], []
+    ready, release = asyncio.Event(), asyncio.Event()
+
+    async def lookup(value: str) -> str:
+        """两个请求各有两个同名工具在运行。"""
+        run_id = request_context.get().run.run_id
+        entered.append(run_id)
+        if len(entered) == 4:
+            ready.set()
+        try:
+            await release.wait()
+        finally:
+            await asyncio.sleep(0)
+            stopped.append(run_id)
+        return "ok"
+
+    async with client(settings, monkeypatch, tool_team(lookup, [])) as api, asyncio.timeout(8):
+        tasks = [
+            asyncio.create_task(
+                api.post(
+                    "/api/group/agui", headers=h, json={**agui("probe"), "runId": h["X-Run-ID"]}
+                )
+            )
+            for h in (first, other)
+        ]
+        try:
+            await ready.wait()
+            cancel = f"/teams/group/runs/{first['X-Run-ID']}/cancel"
+            assert (
+                await api.post(cancel, headers={"X-Run-Key": first["X-Run-Key"]})
+            ).status_code == 202
+            assert events(await tasks[0])[-1]["code"] == "RUN_CANCELLED"
+            assert stopped == [first["X-Run-ID"]] * 2
+            assert not tasks[1].done()
+        finally:
+            release.set()
+            await asyncio.gather(*tasks)
+        assert events(tasks[1].result())[-1]["type"] == "RUN_FINISHED"
+    assert stopped[2:] == [other["X-Run-ID"]] * 2
+    assert [row["outcome"] for row in service_logs("run.finished")] == ["cancelled", "success"]
 
 
 async def test_cancel_during_final_delivery_does_not_affect_a_later_run(

@@ -95,7 +95,7 @@ class ValidatedWorkflow(Workflow):
 
     async def _result(self, *args, **kwargs):
         try:
-            with observe_run(self, kwargs) as run:
+            async with observe_run(self, kwargs) as run:
                 result = await run.result(super().arun, *args, **kwargs)
                 for step in _executed_steps(result.step_results):
                     duration = step.metrics.duration if step.metrics else None
@@ -114,7 +114,7 @@ class ValidatedWorkflow(Workflow):
         finished = Counter()
         sequence = count(1)
         try:
-            with observe_run(self, kwargs) as run:
+            async with observe_run(self, kwargs) as run:
                 # 内部按 Agno 步骤、父节点与位置配对。循环每次重新编号，原生接口保留 SDK ID。
                 public_steps = run.identity["protocol"] == "events"
                 async for event in run.events(super().arun, *args, **kwargs):
