@@ -43,6 +43,9 @@ class PlatformAGUI(AGUI):
             # 2.5.5 会将 forwardedProps.user_id 作为运行身份，平台不接受客户端指定。
             if run_input.forwarded_props:
                 raise HTTPException(422, "此入口不接受 forwardedProps 扩展参数")
+            # Agno 2.5.5 会忽略恢复指令并重新执行消息。必须在登记运行前拒绝。
+            if run_input.resume or (run_input.model_extra or {}).get("background"):
+                raise HTTPException(422, "此入口仅支持前台运行，不支持后台执行或断点恢复")
             _validate_messages(run_input)
             run = begin_run(request, self.agent or self.team, run_input.run_id)
             source = (

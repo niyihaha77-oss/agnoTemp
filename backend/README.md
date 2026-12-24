@@ -79,7 +79,9 @@ uv run --locked python -m app.main
 
 登记表仅属于当前服务进程，结束即清理。默认单进程可直接使用。多进程或多副本需将执行与控制路由至同一进程，不能保证路由时只使用停止接收。外部写入和阻塞调用需要工具自行处理幂等、超时和补偿。
 
-原生 Workflow 表单只支持前台运行，`background=true` 返回 400，执行器不会启动。跨请求任务需要独立的状态持久化、幂等与恢复约定，详见[单次运行与后台任务](../documents/Agent开发操作手册.md#单次运行与后台任务)。
+公开入口只支持前台运行。Agent、Team 和 Workflow 的原生表单传入 `background=true` 返回 400。AG-UI 传入 `background: true` 或非空 `resume` 返回 422。直接调用这些组件的 `arun(..., background=True)` 会抛出 `ValueError`。拒绝发生在模型、工具和步骤执行前。
+
+`ValidatedWorkflow` 的 `db` 默认为 `None`。显式绑定 Agno 会话库后，普通请求、步骤流和原生表单的 Workflow 副本复用该库。Agno 可能保存输入、输出与步骤内容，接入前须核对访问权限、保留期限和数据范围。会话存储不会启用后台执行或断点恢复。跨请求任务见[单次运行与后台任务](../documents/Agent开发操作手册.md#单次运行与后台任务)。
 
 升级依赖或迁移上传接口前后，用[迁移验收](../tests/README.md#迁移验收)比较 multipart 声明。用 `uv run --locked pytest -q tests/test_multipart.py` 核对原生 Agent 和 Team 的文件字段、实际传入的文件和拒绝路径。脚手架不默认创建上传接口或文件存储。
 
@@ -108,7 +110,9 @@ AG-UI 请求的 `runId`、`threadId` 均须包含非空白字符，缺失或空�
 
 `AGENT_RUN_TIMEOUT_SECONDS` 是可选的 HTTP POST 执行总时限。开发和测试默认关闭，生产默认 90 秒，显式设为 `off` 可关闭。超时后尚未发响应头时返回 504 和 `X-Error-Code: RUN_TIMEOUT`，已建立的事件流发送对应错误事件。
 
-模型重试、Team 委派和 Workflow 并行步骤共用上述时限。超时、取消或失败时，执行器取消本次运行中尚未结束的异步任务，等它们清理后再汇总。工具应在 `finally` 释放资源，并继续传递 `CancelledError`。收尾可能增加响应耗时。阻塞 I/O、外部写入和跨进程任务仍要单独限制耗时、处理幂等与补偿。
+模型重试、Team 委派和 Workflow 并行步骤共用上述时限。同步步骤可能阻塞事件循环，导致心跳和超时通知延迟。执行器核对截止时间，丢弃超时后返回的结果并记录 `RUN_TIMEOUT`。
+
+超时、取消或失败时，执行器取消本次运行中尚未结束的异步任务，等它们清理后再汇总。工具应在 `finally` 释放资源，并继续传递 `CancelledError`。阻塞调用和收尾可能增加实际耗时。外部 I/O 和跨进程任务仍要单独设置超时，已完成的写入需由业务处理幂等与补偿。
 
 每个 Agent 或 Team 分别使用 `tool_call_limit`，默认 8。一次广播委派计入协调器，成员执行的工具分别计入成员。按[手册](../documents/Agent开发操作手册.md#按需接入工具与技能)声明参数约束和授权条件，按[运行指标](../documents/日志与可观测性规范.md#如何读运行指标)核对整次调用。
 

@@ -22,7 +22,14 @@ from pydantic import ValidationError
 from app.core.observability import guard_stream_tracing, log_event, request_context
 from app.core.tracing import finish_span, record_detail, start_run
 
-from .deadline import active_deadline
+from .deadline import expired_budget
+
+
+def require_foreground(background: object) -> None:
+    # AgentOS 会将 Workflow 表单的额外字段按原始字符串传给 arun。
+    value = "" if background is None else str(background).strip().lower()
+    if value not in {"", "0", "false", "off", "no", "n", "f"}:
+        raise ValueError("此入口仅支持前台运行，后台执行需单独接入持久任务")
 
 
 def milliseconds(seconds: float | None) -> float | None:
@@ -112,6 +119,9 @@ class RunStats:
                     return
                 if hasattr(event, "metrics") or hasattr(event, "step_results"):
                     self.collect(event)
+                # 不把迟到的事件交给已关闭的流，否则执行器可能停在 yield，跳过清理。
+                if expired_budget() is not None:
+                    raise RunError(self.identity["entry_id"], "RUN_TIMEOUT")
                 yield event
         finally:
             if hasattr(source, "aclose"):
@@ -272,10 +282,9 @@ async def observe_run(component, kwargs):
             outcome = "cancelled"
         raise
     finally:
-        deadline = active_deadline.get()
-        if deadline and deadline[0].expired():
+        if budget := expired_budget():
             outcome = "timeout"
-            fields.update(error_code="RUN_TIMEOUT", budget_ms=round(deadline[1] * 1000))
+            fields.update(error_code="RUN_TIMEOUT", budget_ms=round(budget * 1000))
         if outcome != "success":
             await stats.cancel_pending()
         # 2.5.5 的 Workflow 中断会跳过清理。最后一段交付时也可能收到迟到的取消。

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from itertools import count
 from time import perf_counter
 
+from agno.db.base import AsyncBaseDb, BaseDb
 from agno.run.workflow import WorkflowErrorEvent, WorkflowRunEvent
 from agno.workflow import OnError, Step, Workflow
 from agno.workflow.decorators import get_pause_metadata
@@ -12,7 +13,7 @@ from pydantic import BaseModel
 from app.core.config import StartupError
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
-from app.harness.execution import RunError, observe_run
+from app.harness.execution import RunError, observe_run, require_foreground
 from app.harness.outputs import public_output, require_completed, validated_object
 
 
@@ -47,14 +48,23 @@ class ValidatedWorkflow(Workflow):
     # AgentOS 通过 dataclasses.fields 复制公开工作流，输出契约须随每个请求传递。
     output_schema: type[BaseModel]
 
-    def __init__(self, *, id: str, name: str, steps: list, output_schema: type[BaseModel]):
+    def __init__(
+        self,
+        *,
+        id: str,
+        name: str,
+        steps: list,
+        output_schema: type[BaseModel],
+        db: BaseDb | AsyncBaseDb | None = None,
+    ):
         configure_agno_logging()
         validate_agent_id(id)
         if not steps:
             raise ValueError(f"{id} 需要至少一个步骤")
         self.output_schema = output_schema
+        # Agno 只复制构造函数声明的字段。沿用显式绑定的会话库，默认无存储。
         super().__init__(
-            id=id, name=name, steps=steps, stream_executor_events=False, telemetry=False
+            id=id, name=name, steps=steps, db=db, stream_executor_events=False, telemetry=False
         )
 
     def validate_public_steps(self) -> None:
@@ -78,9 +88,9 @@ class ValidatedWorkflow(Workflow):
             for field in ("steps", "else_steps", "choices"):
                 pending.extend(getattr(node, field, None) or ())
 
-    def arun(self, *args, stream=False, **kwargs):
-        # 公开入口只接受前台调用，避免后台任务绕过结果校验。
-        kwargs.update(background=False, stream_events=True)
+    def arun(self, *args, stream=False, background=False, **kwargs):
+        require_foreground(background)
+        kwargs["stream_events"] = True
         if stream:
             return self._events(*args, **kwargs)
         return self._result(*args, **kwargs)

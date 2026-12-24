@@ -12,6 +12,16 @@ _MESSAGE = "运行超时，请缩短输入或调整运行预算"
 active_deadline = ContextVar[tuple[asyncio.Timeout, float] | None]("active_deadline", default=None)
 
 
+def expired_budget() -> float | None:
+    # 同步步骤可能占住事件循环。返回时即使定时回调尚未调度，也要核对原截止时间。
+    if limit := active_deadline.get():
+        deadline, seconds = limit
+        when = deadline.when()
+        if deadline.expired() or (when is not None and asyncio.get_running_loop().time() >= when):
+            return seconds
+    return None
+
+
 def _timeout_event(path: str) -> bytes:
     for prefix, event in (
         ("/agents/", "RunError"),
@@ -43,6 +53,9 @@ class RunDeadline:
 
         async def track(message: Message):
             nonlocal started, streaming, finished
+            # 超时响应由下方统一发送。已经开始的非流式响应仍须发完。
+            if (not started or streaming) and expired_budget() is not None:
+                return
             if message["type"] == "http.response.start":
                 started = True
                 content_type = Headers(raw=message["headers"]).get("content-type", "")
@@ -60,8 +73,9 @@ class RunDeadline:
             if not deadline.expired():
                 raise
         finally:
+            timed_out = expired_budget() is not None
             active_deadline.reset(token)
-        if not deadline.expired() or finished:
+        if not timed_out or finished:
             return
 
         if not started:

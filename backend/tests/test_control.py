@@ -1,10 +1,13 @@
 """合成入口的单次运行控制，使用真实 ASGI 路由与 Agno 运行器。"""
 
 import asyncio
+from dataclasses import replace
 from uuid import uuid4
 
 import httpx
 import pytest
+from agno.db.base import SessionType
+from agno.db.in_memory import InMemoryDb
 from agno.run.cancel import aget_active_runs
 from agno.workflow import Step, StepInput, StepOutput
 from probe import ProbeModel, ProbeResult, probe_spec, tool_team
@@ -15,6 +18,7 @@ from app import registry
 from app.agents.runner import ValidatedStreamAgent
 from app.application import create_app
 from app.core.observability import request_context
+from app.workflows import ValidatedWorkflow
 
 
 def headers():
@@ -390,6 +394,91 @@ async def test_native_background_never_starts_an_untracked_run(
         foreground = await api.post(path, headers=control, data={**form, "background": "false"})
         assert foreground.status_code == 200
         assert len(service_logs("run.finished")) == 1
+
+
+@pytest.mark.parametrize(
+    "spec", [probe_spec(), GROUP, workflow(finish)], ids=["agent", "team", "workflow"]
+)
+@pytest.mark.parametrize("via_http", [True, False], ids=["form", "python"])
+async def test_session_storage_does_not_enable_background(
+    settings, monkeypatch, service_logs, spec, via_http
+):
+    db = InMemoryDb()
+
+    def factory(*args, **kwargs):
+        component = spec.factory(*args, **kwargs)
+        component.db = db
+        return component
+
+    stored = replace(spec, factory=factory)
+    before = await aget_active_runs()
+    async with client(settings, monkeypatch, stored) as api:
+        [entry] = registry.build_registry(settings)
+        path = f"/{entry.kind}s/{entry.component.id}/runs"
+        form = {"message": "合成输入", "stream": "false"}
+        control = headers()
+        if via_http:
+            response = await api.post(path, headers=control, data={**form, "background": "true"})
+            assert response.status_code == 400
+        else:
+            with pytest.raises(ValueError, match="仅支持前台运行"):
+                await entry.component.arun(input=form["message"], background=True)
+        assert not service_logs("run.started")
+        assert await aget_active_runs() == before
+        session_type = SessionType[entry.kind.upper()]
+        assert not db.get_sessions(session_type)
+
+        # 会话存储仍可用于正常的前台执行。
+        foreground = await api.post(path, headers=control, data={**form, "background": "false"})
+        assert foreground.status_code == 200
+        assert [row["outcome"] for row in service_logs("run.finished")] == ["success"]
+        assert len(db.get_sessions(session_type)) == 1
+
+
+async def test_workflow_only_uses_explicit_session_storage(settings, monkeypatch, caplog):
+    template = workflow(finish)
+    assert template.factory(settings).deep_copy().db is None
+    db = InMemoryDb()
+
+    def factory(settings):
+        return ValidatedWorkflow(
+            id="pipe", name="流程探针", steps=[finish], output_schema=ProbeResult, db=db
+        )
+
+    assert factory(settings).deep_copy().db is db
+    async with client(settings, monkeypatch, replace(template, factory=factory)) as api:
+        body = {"text": "private-session-input"}
+        normal = await api.post("/api/pipe", json=body)
+        stream = await api.post("/api/pipe/events", json=body)
+        assert normal.json() == {"value": body["text"]}
+        assert events(stream)[-1]["type"] == "RUN_FINISHED"
+        sessions = db.get_sessions(SessionType.WORKFLOW)
+        assert len(sessions) == 2
+        assert {run.run_id for row in sessions for run in row.runs} == {
+            normal.headers["X-Run-ID"],
+            stream.headers["X-Run-ID"],
+        }
+        assert body["text"] not in caplog.text
+
+
+@pytest.mark.parametrize("entry", ["probe", "group"])
+async def test_agui_does_not_restart_a_background_or_resumed_run(
+    settings, monkeypatch, service_logs, caplog, entry
+):
+    async with client(settings, monkeypatch, probe_spec(), GROUP) as api:
+        path = f"/api/{entry}/agui"
+        body = agui("合成输入")
+        decision = {"interruptId": "paused", "status": "resolved", "payload": "private-decision"}
+        for extra in ({"background": True}, {"resume": [decision]}):
+            rejected = await api.post(path, json={**body, **extra})
+            assert rejected.status_code == 422
+            assert rejected.headers["X-Error-Code"] == "INPUT_VALIDATION_FAILED"
+            assert "private-decision" not in rejected.text + caplog.text
+        assert not service_logs("run.started")
+
+        response = await api.post(path, json={**body, "background": False, "resume": []})
+        assert events(response)[-1]["type"] == "RUN_FINISHED"
+        assert len(service_logs("run.started")) == 1
 
 
 async def test_two_runs_and_repeated_cancellation(settings, monkeypatch, service_logs):

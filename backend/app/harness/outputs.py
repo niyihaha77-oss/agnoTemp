@@ -12,7 +12,7 @@ from pydantic import BaseModel, StringConstraints
 
 from app.core.observability import request_context
 
-from .execution import RunError, active_run, observe_run
+from .execution import RunError, active_run, observe_run, require_foreground
 
 # Agno 原生响应默认还包含消息历史、工具结果、模型详情和成员的中间产物。
 # 使用同一 SDK 类型返回公开字段，保留原生序列化和嵌套执行需要的标识。
@@ -128,7 +128,8 @@ def _check_event(component, event, completed) -> None:
 class StructuredRun:
     """与 Agent、Team 共用，子类声明对应的原生事件族。"""
 
-    def arun(self, *args, stream=False, **kwargs):
+    def arun(self, *args, stream=False, background=False, **kwargs):
+        require_foreground(background)
         kwargs["output_schema"] = self.output_schema
         if stream:
             return self._native_stream(*args, **kwargs)
@@ -196,7 +197,8 @@ class StructuredRun:
 class StructuredStream:
     """AG-UI 只传递主输出的文本片段。完成事件须通过最终契约且上游正常结束。"""
 
-    async def arun(self, **kwargs):
+    async def arun(self, *, background=False, **kwargs):
+        require_foreground(background)
         family = self.event_family
         completed = pending = None
         parts = []

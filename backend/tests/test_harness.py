@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 
 import httpx
 import pytest
@@ -96,6 +97,50 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
         assert summary["correlation_id"] == response.headers["x-correlation-id"]
         assert summary["budget_ms"] == 150
         assert (await client.get("/api/health")).status_code == 200
+
+
+@pytest.mark.parametrize("protocol", ["json", "native", "native_stream", "events"])
+async def test_late_step_cannot_publish_success(settings, monkeypatch, service_logs, protocol):
+    async def delayed(step_input: StepInput) -> StepOutput:
+        # 模拟上游在收到取消后仍交付一个合法结果。
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return StepOutput(content=ProbeResult(value="private-late"))
+
+    def blocking(step_input: StepInput) -> StepOutput:
+        # 同步步骤占用事件循环，超时回调无法在返回前运行。
+        time.sleep(0.35)
+        return StepOutput(content=ProbeResult(value="private-late"))
+
+    entry = workflow(Step(name="slow", executor=delayed if protocol == "events" else blocking))
+    settings = settings.model_copy(update={"run_timeout_seconds": 0.2})
+    before = await aget_active_runs()
+    async with connect(settings, monkeypatch, entry) as client, asyncio.timeout(5):
+        if protocol.startswith("native"):
+            reply = await client.post(
+                "/workflows/pipe/runs",
+                data={"message": "合成", "stream": str(protocol == "native_stream").lower()},
+            )
+        else:
+            path = "/api/pipe/events" if protocol == "events" else "/api/pipe"
+            reply = await client.post(path, json={"text": "合成"})
+
+    if protocol == "events":
+        assert [e["code"] for e in events(reply) if e["type"] == "RUN_ERROR"] == ["RUN_TIMEOUT"]
+        assert "RUN_FINISHED" not in reply.text
+    elif protocol == "native_stream":
+        errors = [e["event"] for e in events(reply) if e["event"].endswith("Error")]
+        assert errors == ["WorkflowError"]
+        assert "WorkflowCompleted" not in reply.text
+    else:
+        assert reply.status_code == 504
+        assert reply.headers["X-Error-Code"] == "RUN_TIMEOUT"
+    assert "private-late" not in reply.text
+    assert await aget_active_runs() == before
+    [summary] = service_logs("run.finished")
+    assert (summary["outcome"], summary["error_code"]) == ("timeout", "RUN_TIMEOUT")
+    assert summary["budget_ms"] == 200
 
 
 @pytest.mark.parametrize("protocol", ["json", "agui", "events"])

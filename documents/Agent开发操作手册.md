@@ -827,7 +827,7 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 在「运行诊断」中比较响应头、首个事件和首段内容的耗时。空闲约 15 秒时服务端发送 `: ping`，短任务的心跳次数可以是 0。「复制诊断」供联调排查，检查内容不含正文、输出或凭据。出现 `TRANSPORT_TIMEOUT` 先核对 `run.finished`，切勿直接重复提交。`RUN_TIMEOUT` 则按服务端执行时限排查。参阅[浏览器等待时限](../frontend/README.md#入口能力与连接)。
 
-本地示例通常很快完成。要复现取消、心跳和总时限，在 `backend/` 执行 `uv run --locked pytest -q tests/test_control.py`。在 `frontend/` 执行 `pnpm test tests/contracts.test.ts tests/stream.test.ts` 检查浏览器等待、分帧和事件配对。所有延时和模拟都在测试目录中。
+本地示例通常很快完成。要复现取消、心跳、迟到结果和后台请求拒绝，在 `backend/` 执行 `uv run --locked pytest -q tests/test_control.py tests/test_harness.py`。在 `frontend/` 执行 `pnpm test tests/contracts.test.ts tests/stream.test.ts` 检查浏览器等待、分帧和事件配对。所有延时和模拟都在测试目录中。
 
 本机慢任务可在仓库根执行 `uv run python -m tests platform --port 5173 --run-timeout 45`。只验接口时将 `platform` 换为 `smoke`。等待值按秒设置，需覆盖预期耗时和心跳间隔。该参数只影响[验收等待](../tests/README.md#本机平台验收)，不修改服务端时限、代理或调试台配置。
 
@@ -850,9 +850,19 @@ uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-pr
 
 ### 单次运行与后台任务
 
-若用户一直等待本次请求，复用[单次运行控制](../backend/README.md#单次运行控制)。SSE 心跳用于保持连接，延长 HTTP 时限无法提供断点恢复。原生 Workflow 表单传入 `background=true` 会在执行前返回 400。
+用户能够等待本次请求时，复用[单次运行控制](../backend/README.md#单次运行控制)。根据实际等待过程选择接口。
 
-只有关闭页面后仍要继续、跨进程查询、人工等待或重启后恢复的任务，才需要独立的持久状态。先确认存储、执行者与权限边界。以下是接入约定，空项目没有任务表、队列或这些接口。
+| 场景 | 如何处理 |
+| --- | --- |
+| 请求持续较久，用户可以保持连接 | Agent 和 Team 选 AG-UI，Workflow 选步骤流。平台流空闲约 15 秒发送心跳。HTTP JSON 在结果返回前没有心跳，部署代理连续 120 秒读不到上游数据会超时 |
+| 启用了服务端执行时限 | 在清单响应头核对 `X-Run-Timeout-Seconds`。生产默认 90 秒，开发与测试默认关闭。心跳不能延长总时限。长等待用异步 I/O，避免同步步骤阻塞心跳或推迟取消 |
+| 连接中断或网关超时 | 按请求 ID 查 `run.finished`，有外部写入时再查目标状态。禁止自动重新提交，重复使用运行 ID 也不能保证幂等 |
+
+前台入口在执行前拒绝后台请求。Agent、Team 和 Workflow 原生表单传入 `background=true` 返回 400，AG-UI 传入 `background: true` 或非空 `resume` 返回 422。Python 调用 `arun(..., background=True)` 会抛出 `ValueError`。
+
+Workflow 默认不保存会话。已有项目确认会话数据的访问范围、保存期限与清理方式后，可在 `ValidatedWorkflow` 中显式传入 `db`。请求副本复用这份库，Agno 可能写入输入、结果与步骤内容。启用会话存储不会开启后台运行。
+
+若关闭页面后必须继续、跨进程查询、等待人工批准或重启后恢复，再单独确认持久任务方案。先约定由谁负责执行和运维、允许的耗时和资源开销、持久状态归属、失败后的恢复与补偿办法。以下是接入项目的验收约定，空项目没有任务表、队列或这些接口。
 
 | 操作 | 由接入项目实现 | 验收 |
 | --- | --- | --- |
