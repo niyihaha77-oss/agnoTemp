@@ -1,6 +1,6 @@
 import json
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from agno.models.base import Model
 from agno.models.message import Message
@@ -47,19 +47,28 @@ class LocalModel(ObservedModel, Model):
         content = json.dumps(_input_keys(result, data), ensure_ascii=False, separators=(",", ":"))
         return ModelResponse(role="assistant", content=content)
 
+    def _invoke_turn(self, **kwargs) -> ModelResponse:
+        # 这一轮由 Agno 执行工具，附带的说明不能作为结构化最终结果。
+        response = self.invoke(**kwargs)
+        return replace(response, content=None) if response.tool_calls else response
+
     async def ainvoke(self, **kwargs) -> ModelResponse:
         # 与云模型适配一致，每轮单独计时，不估算本地 Token 用量。
         message = kwargs.get("assistant_message")
         if message is None:
-            return self.invoke(**kwargs)
+            return self._invoke_turn(**kwargs)
         message.metrics.start_timer()
         try:
-            return self.invoke(**kwargs)
+            return self._invoke_turn(**kwargs)
         finally:
             message.metrics.stop_timer()
 
     def invoke_stream(self, **kwargs) -> Iterator[ModelResponse]:
-        result = self.invoke(**kwargs).content
+        response = self._invoke_turn(**kwargs)
+        if response.tool_calls:
+            yield response
+            return
+        result = response.content
         for offset in range(0, len(result), 16):
             yield ModelResponse(role="assistant", content=result[offset : offset + 16])
 

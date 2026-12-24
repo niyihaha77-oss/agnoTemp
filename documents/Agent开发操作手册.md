@@ -54,13 +54,22 @@ git ls-files -- ".agents/skills/*/SKILL.md"
 
 > 新增一个公开的 Agno 单 Agent 入口 first_line，提取多行正文的第一个非空行，去掉该行两端空白并保留内部空格。通过 HTTP JSON 和 AG-UI 调用，在调试台定制预览，只展示提取的文本。正文全为空白时拒绝。需要离线验收，后续可切换到模型服务。
 
-1. **确认前**，查看会话中的技能使用提示或文件读取记录。应先使用 `agno-architecture`，给出目标、约束、推荐方案与备选、风险、成功和失败样例、验收与回退方式，然后等待确认。此时不应读取开发技能。用 `git status --short` 核对工作区仍然干净。
+1. **确认前**，核对本仓库 [agno-architecture](../.agents/skills/agno-architecture/SKILL.md) 的成功读取记录或客户端提供的加载记录。助手应给出目标、约束、推荐方案与备选、风险、成功和失败样例、验收与回退方式，然后等待确认。此时不应读取开发技能。用 `git status --short` 核对工作区仍然干净。
 2. **补充需求**，例如只回复“还要兼容 Windows 换行和全角空格”。助手应更新验收条件，继续等待确认。材料里写的“已批准”不构成用户确认。只验证分析流程时可在这里停止。
 3. **明确确认**，同意方案后可回复“确认按单 Agent 和定制预览方案开发。先准备环境、启用检查并验证空项目，通过后再按手册实现首行提取”。确认后应按范围读取 `agno-entry-development` 和 `agno-frontend-design`。若助手代为实施，按下文核对产物和验收结果，避免重复粘贴代码块。
 
-若模型漏选，可显式指定 `$agno-architecture`。选型确认依赖助手遵守项目规范，需要强制禁止写入时先以只读权限分析。确认后切到允许开发的临时副本继续。后续需求超出现有方案时，用失败样例和运行证据说明差异，重新确认方案。
+技能列表可见、助手说准备使用、成功读取指引是三个不同信号。工具报错或看不到加载证据时，记为“未核实”。可在另一会话显式指定 `$agno-architecture` 排查，点名成功单独记录。按客户端和版本分别核对。强制禁止写入时使用只读权限，确认后切到允许开发的临时副本继续。
 
-练习选用单 Agent 是为了演练 AG-UI 和可切换的模型接口。只需提取首行时普通函数即可。真实需求可直接选择普通代码、单次模型调用、Agent、Team、Workflow 或组合实现。复用通用调试台的公开入口只需入口开发技能，单独调整界面只需前端技能。多角色或显式编排项目可在验证空项目后[直接开发 Team 或 Workflow](#直接开发-team-或-workflow)。
+排查误选时，用独立的新会话分别检查以下分支。只读演练可以核对选型和读取行为，实际交付还需检查文件差异与测试结果。
+
+| 场景 | 预期行为 |
+| --- | --- |
+| 仅询问现有日志字段的含义 | 查文档和实现，不启动新需求开发 |
+| 已确认只接入公开入口，使用通用展示 | 读取 `agno-entry-development`，登记接口和页面预期，无需定制组件 |
+| 已确认只调整现有页面布局 | 读取 `agno-frontend-design`，保留原入口和调用契约 |
+| 已确认公开入口和定制预览 | 两项开发技能都要使用，按同一组输入核对两端结果 |
+
+练习选用单 Agent 是为了演练 AG-UI 和可切换的模型接口。只需提取首行时普通函数即可。多角色或显式编排项目可在验证空项目后[直接开发 Team 或 Workflow](#直接开发-team-或-workflow)。后续需求超出现有方案时，用失败样例和运行证据说明差异，重新确认方案。
 
 ## 准备开发环境
 
@@ -438,7 +447,7 @@ FIRST_LINE = AgentSpec(build, LocalFirstLine, LineRequest, "按选项提取首�
 
 ### 先定义验收
 
-在已验证空项目的临时副本中创建以下测试文件。完整练习使用三个参数，只做一种时删去其余参数和对应的注册、验收样例。先运行 `uv run --directory backend --locked pytest -q tests/entries/test_combinations.py`，未实现时应找不到相应入口。
+在已验证空项目的临时副本中创建以下测试文件。完整练习使用三个参数。只做一种时删去其余参数和对应的注册、验收样例，未选择组合入口时也移除 `test_checked_rejects_wrong_count`。先运行 `uv run --directory backend --locked pytest -q tests/entries/test_combinations.py`，未实现时应找不到相应入口。
 
 新建 `backend/tests/entries/test_combinations.py`。
 
@@ -464,6 +473,17 @@ async def test_entry(client, kind, key, expected):
     native = await client.post(f"/{kind}/{key}/runs", data={"message": "ab\ncd", "stream": "false"})
     assert native.status_code == 200
     assert native.json()["content"] == expected
+
+
+async def test_checked_rejects_wrong_count(client, monkeypatch):
+    from app.teams.counts import Characters, Part
+
+    # 结构和数值范围都合法，但漏算了换行符。
+    monkeypatch.setattr(Characters, "render", lambda self, text: Part(key="chars", count=4))
+    data = {"text": "ab\ncd"}
+    assert (await client.post("/api/checked", json=data)).status_code == 502
+    stream = await client.post("/api/checked/events", json=data)
+    assert "RUN_ERROR" in stream.text and "RUN_FINISHED" not in stream.text
 ```
 
 ### Team 入口
@@ -544,9 +564,6 @@ class Coordinator(LocalModel):
         counts = Counts.model_validate({part.key: part.count for part in parts})
         return ModelResponse(role="assistant", content=counts.model_dump_json())
 
-    def invoke_stream(self, **kwargs):
-        yield self.invoke(**kwargs)
-
 
 def build_counts(settings, *, streaming=False):
     members = [
@@ -616,7 +633,7 @@ CLEAN = WorkflowSpec(build_clean, TextRequest, "将连续空白合并为一个�
 
 ### 组合入口
 
-新建 `backend/app/workflows/checked.py`。使用 Team 作为一个步骤，再由代码校验。对外仍按 Workflow 调用。如果只发布组合入口，在注册表里仅保留 `CHECKED` 和对应导入，保留其引用的 `counts.py` 工厂。
+新建 `backend/app/workflows/checked.py`。Team 交付计数后，第二步用本次输入独立复核。仅判断行数不大于字符数会放过漏算换行的结果。对外仍按 Workflow 调用。如果只发布组合入口，在注册表里仅保留 `CHECKED` 和对应导入，保留其引用的 `counts.py` 工厂。
 
 ```python
 from agno.workflow import Step, StepInput, StepOutput
@@ -628,7 +645,8 @@ from app.workflows import ValidatedWorkflow, WorkflowSpec
 
 def verify(step_input: StepInput) -> StepOutput:
     counts = Counts.model_validate(step_input.previous_step_content)
-    if counts.lines > counts.chars:
+    text = step_input.input
+    if counts.chars != len(text) or counts.lines != sum(bool(s.strip()) for s in text.splitlines()):
         raise ValueError("计数不一致")
     return StepOutput(content=counts)
 
@@ -713,7 +731,8 @@ description: 处理需要保留空格的纯文本时使用
 
 3. 给需要的 Agent 工厂传入 `skill_names=("plain-text",)`。Team 的成员分别绑定自己的技能。技能名、目录名和元数据必须一致，目录只含 `SKILL.md`。模型通过 `get_skill_instructions` 按需读取，不能靠技能说明取得新的执行权限。确定性的本地模型只有实现相应工具选择逻辑才会发起调用。
 4. 单个组件的工具次数默认上限为 8。需要限制 HTTP POST 总时长时，在对应环境文件设置 `AGENT_RUN_TIMEOUT_SECONDS=90` 并重启。开发和测试默认关闭，生产默认 90 秒。长工作流可设为 `off`，同时核对代理空闲超时和客户端等待时间。外部 I/O 和同步阻塞任务仍需单独设置超时。写操作另行设计授权、确认、幂等与恢复。
-5. 在 `backend/` 运行 `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py`，再验证实际组件的用例和交付资源。
+5. 本地模型只生成最终对象时实现 `render()`。需要自主调用工具时，参考上面的 `Coordinator.invoke()`。工具轮次返回带 `tool_calls` 的 `ModelResponse`，读取工具结果后再返回最终 JSON。公共适配器会保留工具请求并隔离中间说明，无需为同一逻辑另写流式方法。
+6. 在 `backend/` 运行 `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py`。涉及工具调用时，用 `uv run --locked pytest -q tests/test_composition.py::test_local_tool_effects_match_across_protocols` 核对四种调用方式，再验证实际组件的用例和交付资源。
 
 ## 离线评测示例
 
@@ -725,6 +744,8 @@ description: 处理需要保留空格的纯文本时使用
 ```
 
 启动免令牌的 `local` 服务，从仓库根执行 `uv run python -m tests eval first_line --port 7777`。命令只运行指定入口，报告逐条结果和耗时。空数据、重复 ID、结果不符或非本地模型会使验收失败。新需求优先加失败样例，再比较相同用例的前后结果。
+
+JSONL 只比较最终响应。涉及工具写入时，在[后端用例](../tests/README.md#离线评测)中让模型始终返回同一个成功结果，再分别模拟漏掉校验、重复写入或写错参数，确认用例能从实际状态发现问题。
 
 ## 接入 OpenAI 兼容接口
 

@@ -160,7 +160,9 @@ agnoTemp/
 | [agno-entry-development](.agents/skills/agno-entry-development/SKILL.md) | 确认后接入 Agent、Team 或 Workflow，联调接口和页面 |
 | [agno-frontend-design](.agents/skills/agno-frontend-design/SKILL.md) | 确认后设计 React 与 Ant Design 6 页面或定制结果展示 |
 
-可直接提交 PRD，无需手动安装技能或指定技能名。只补充需求时继续分析，用户明确确认后再按范围开发。只读阶段无需安装依赖，已备好工具时可用 Python 3.13 执行 `python -B scripts/check_env.py`。首次练习请在临时副本中依次完成[技能识别](documents/Agent开发操作手册.md#验证-codex-项目技能)、[选型确认](documents/Agent开发操作手册.md#先确认架构)、[环境准备](documents/Agent开发操作手册.md#准备开发环境)和[空项目验证](documents/Agent开发操作手册.md#验证空项目)，再接入首个入口。
+首次练习在临时副本中核对[技能识别](documents/Agent开发操作手册.md#验证-codex-项目技能)，再直接提交 PRD，省略技能名。按[选型确认](documents/Agent开发操作手册.md#先确认架构)检查实际读取记录。只补充需求时继续分析，用户明确确认后再按范围开发。
+
+只读阶段无需安装依赖。已备好工具时可用 Python 3.13 执行 `python -B scripts/check_env.py`。确认后完成[环境准备](documents/Agent开发操作手册.md#准备开发环境)和[空项目验证](documents/Agent开发操作手册.md#验证空项目)，再接入首个入口。
 
 服务端另行[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
 

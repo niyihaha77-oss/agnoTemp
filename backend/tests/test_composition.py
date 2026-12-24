@@ -35,6 +35,7 @@ from probe import ProbeModel, ProbeRequest, ProbeResult, probe_spec
 from pydantic import Field
 
 from app import registry
+from app.agents.factory import build_structured_agent
 from app.application import create_app
 from app.core.config import StartupError
 from app.teams import TeamSpec, build_structured_team
@@ -577,6 +578,79 @@ async def test_invalid_workflow_result_is_not_published(
     assert [(r["workflow_steps"], r["step_errors"]) for r in summaries] == [
         (1, int(not succeeds))
     ] * 3
+
+
+@pytest.mark.parametrize("protocol", ["json", "native", "native-stream", "agui"])
+async def test_local_tool_effects_match_across_protocols(
+    settings, monkeypatch, service_logs, protocol
+):
+    verified = []
+    writes = []
+
+    def verify(value: str) -> str:
+        """校验当前值。"""
+        verified.append(value)
+        return "ok"
+
+    def record(value: str) -> str:
+        """在内存中保留写入值和写入前的校验状态。"""
+        writes.append((value, value in verified))
+        return "ok"
+
+    class ToolModel(ProbeModel):
+        def invoke(self, messages, **kwargs):
+            step = sum(m.role == "tool" for m in messages)
+            if step >= 2:
+                # 模型始终声称成功。实际效果必须独立核对。
+                return ModelResponse(role="assistant", content='{"value":"done"}')
+            value = next(m.get_content_string() for m in messages if m.role == "user")
+            call = {
+                "id": f"call-{step}",
+                "type": "function",
+                "function": {
+                    "name": ("verify", "record")[step],
+                    "arguments": json.dumps({"value": value}),
+                },
+            }
+            # 首轮只有工具请求，下一轮另带一段不能进入最终结果的说明。
+            return ModelResponse(
+                role="assistant", content="intermediate" if step else None, tool_calls=[call]
+            )
+
+    def factory(model, *, streaming=False):
+        return build_structured_agent(
+            model,
+            agent_id="probe",
+            name="工具探针",
+            instructions="先校验，再记录。",
+            output_schema=ProbeResult,
+            tools=(verify, record),
+            tool_call_limit=2,
+            streaming=streaming,
+        )
+
+    entry = replace(probe_spec(), factory=factory, local_type=ToolModel)
+    text = "current-value"
+    async with connect(settings, monkeypatch, entry) as client:
+        if protocol == "json":
+            result = (await client.post("/api/probe", json={"text": text})).json()
+        elif protocol == "agui":
+            stream = events(await client.post("/api/probe/agui", json=agui(text)))
+            assert stream[-1]["type"] == "RUN_FINISHED"
+            assert "intermediate" not in json.dumps(stream)
+            result = json.loads("".join(e.get("delta", "") for e in stream))
+        else:
+            form = {"message": text, "stream": "true" if protocol == "native-stream" else "false"}
+            reply = await client.post("/agents/probe/runs", data=form)
+            assert "intermediate" not in reply.text
+            result = (events(reply)[-1] if protocol == "native-stream" else reply.json())["content"]
+
+    assert result == {"value": "done"}
+    assert verified == [text]
+    assert writes == [(text, True)]
+    [run] = service_logs("run.finished")
+    assert run["model_calls"] == 3
+    assert (run["outcome"], run["tool_calls"], run["tool_errors"]) == ("success", 2, 0)
 
 
 async def test_hybrid_delegates_to_two_members_then_runs_code(

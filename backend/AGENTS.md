@@ -55,7 +55,7 @@ pytest 与 coverage 设置分别放在 [tests/pytest.ini](tests/pytest.ini) 和 
 | 修改 | 命令 |
 | --- | --- |
 | 配置读取与选择 | `uv run --locked pytest -q tests/test_config.py` |
-| Team、Workflow、混合编排 | `uv run --locked pytest -q tests/test_composition.py` |
+| Team、Workflow、混合编排与本地工具执行效果 | `uv run --locked pytest -q tests/test_composition.py` |
 | 时间预算、工具与技能 | `uv run --locked pytest -q tests/test_harness.py tests/test_capabilities.py` |
 | 原生文件上传与 OpenAPI | `uv run --locked pytest -q tests/test_multipart.py`，迁移时[比较两个版本](../tests/README.md#迁移验收) |
 | 运行标识、受控取消与并发隔离 | `uv run --locked pytest -q tests/test_control.py` |

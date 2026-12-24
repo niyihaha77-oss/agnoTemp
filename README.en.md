@@ -20,7 +20,7 @@ The workbench reads the catalog headers `X-Run-Control`, `X-Stream-Features` and
 
 ## Development
 
-Use the [development skills](README.md#开发助手技能) for architecture choices, entry integration and frontend design. Codex discovers the project skills in `.agents/skills/`. For a new PRD, review and confirm the proposed approach before implementation. These skills ship with the source and stay outside the Docker build. Agno loads runtime skills from [backend/app/skills/](backend/app/skills/) only when explicitly bound.
+Codex discovers the three [development skills](README.md#开发助手技能) in `.agents/skills/`. To check automatic selection, submit a PRD without naming a skill in a fresh session. Check which instructions were read and confirm that implementation waits for your approval. Follow the [walkthrough](documents/Agent开发操作手册.md#先确认架构) to verify backend, frontend and combined tasks. These skills ship with the source and stay outside the Docker build. Agno loads runtime skills from [backend/app/skills/](backend/app/skills/) only when explicitly bound.
 
 For new requirements, compare the [execution options](documents/需求分析与架构选型指南.md) and agree on the design with the user before making changes. Publish top-level entries in [the registry](backend/app/registry.py). The workbench reads `GET /api/v1/catalog` and renders structured JSON without a custom UI. Agents and Teams use AG-UI. Workflows stream step events. See the [composition examples](documents/Agent开发操作手册.md#直接开发-team-或-workflow).
 

@@ -22,6 +22,10 @@
 
 在 `tests/evals/<id>.jsonl` 中为指定入口编写独立的脱敏用例。入口 ID 遵循[共享命名规则](../README.md#agent-id)。每行包含唯一的用例 `id`、对象型 `input` 和 `expected`。在仓库根执行 `uv run python -m tests eval <id> --port 7777`。只接受免令牌的本机 `local` 服务，比较 JSON 对象，区分布尔值和数值。命令只报告用例 ID、结果和耗时。空数据、重复 ID、请求失败或结果不符时返回非零退出码。参见[手册示例](../documents/Agent开发操作手册.md#离线评测示例)。
 
+涉及工具写入时，在 `backend/tests/entries/` 用内存夹具或隔离存储独立核对前置条件、实际写入值和次数，拒绝时应无写入。只约束必要顺序，允许独立查询交换次序。禁止用模型回复或日志计数代替状态断言。
+
+从 `backend/` 运行 `uv run --locked pytest -q tests/test_composition.py::test_local_tool_effects_match_across_protocols`。这个[通用探针](../backend/tests/test_composition.py)让模型固定回复成功，分别检查 JSON、原生表单、原生流和 AG-UI 是否先校验本次值，再恰好写入一次。无需注册业务入口。
+
 ## 在根目录运行
 
 使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。
