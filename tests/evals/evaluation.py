@@ -4,10 +4,13 @@ import json
 import re
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from http.client import HTTPException
 from itertools import islice
 from pathlib import Path
 from statistics import median
 from time import perf_counter
+from urllib.error import HTTPError
+from uuid import uuid4
 
 from tests.integration.smoke import local_service, same_json
 
@@ -58,11 +61,18 @@ def _run_cases(cases, execute, concurrency):
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         submissions = (pool.submit(execute, case) for case in cases)
         pending = set(islice(submissions, concurrency))
+        failure = None
         while pending:
             done, pending = wait(pending, return_when=FIRST_COMPLETED)
             for future in done:
-                yield future.result()
-            pending.update(islice(submissions, len(done)))
+                if error := future.exception():
+                    failure = failure or error
+                else:
+                    yield future.result()
+            if failure is None:
+                pending.update(islice(submissions, len(done)))
+        if failure is not None:
+            raise failure
 
 
 def evaluate(
@@ -84,10 +94,21 @@ def evaluate(
     path = entries[entry_id]["json_path"]
 
     def execute(case):
+        # 等不到响应头时也能按客户端生成的标识联查服务日志。
+        request_id = uuid4().hex
         started = perf_counter()
-        with request(path, case["input"]) as response:
-            correlation = response.headers.get("X-Correlation-ID", "")
-            result = json.load(response)
+        try:
+            with request(path, case["input"], correlation_id=request_id) as response:
+                correlation = response.headers.get("X-Correlation-ID", "")
+                result = json.load(response)
+        except (OSError, HTTPException, ValueError) as exc:
+            reason = f"HTTP {exc.code}" if isinstance(exc, HTTPError) else type(exc).__name__
+            if isinstance(exc, HTTPError):
+                exc.close()
+            print(f"{case['id']} · JSON 未确认 · {reason} · correlation_id={request_id}")
+            if isinstance(exc, ValueError):
+                raise RuntimeError("未收到有效 JSON，请核对服务日志。") from None
+            raise
         accepted = same_json(result, case["expected"])
         checked = perf_counter()
         finished = checked
@@ -98,7 +119,9 @@ def evaluate(
                 accepted = verify_delivery(request, case["id"], result)
             except Exception as exc:
                 # 使用方的异常可能包含文件内容或私有地址。结果未知时停止，不重发任务。
-                raise RuntimeError(f"{case['id']} · 交付检查异常 · {type(exc).__name__}") from None
+                line = f"{case['id']} · 交付检查异常 · {type(exc).__name__}"
+                print(f"{line} · correlation_id={request_id}")
+                raise RuntimeError(line) from None
             finished = perf_counter()
         status = "通过" if accepted is True else "失败" if accepted is False else "未验证"
         line = f"{case['id']} · {stage}{status} · {(finished - started) * 1000:.1f} ms"

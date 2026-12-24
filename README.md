@@ -245,7 +245,7 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 调试台的「请求示例」展示基础请求体和运行能力。扩展字段按 OpenAPI 中对应的 POST 接口填写。长编号按字符串传输，避免浏览器舍入。切到 AG-UI 时只发送正文。运行或等待取消期间不可刷新入口。「停止接收」、浏览器超时或网关返回未标明原因的 504 后，先查日志再决定是否重试。详见[运行控制](backend/README.md#单次运行控制)。
 
-长时间等待且能保持连接时，优先使用 AG-UI 或步骤流。心跳维持连接，执行总时限仍然生效。平台只提供前台运行。需要断线续传、跨进程查询或重启恢复时，先确认[后台任务方案](documents/Agent开发操作手册.md#单次运行与后台任务)。
+长时间等待且能保持连接时，优先使用 AG-UI 或步骤流。心跳维持连接，执行总时限仍然生效。Workflow 超时后不再启动下一顶层步骤。普通[步骤失败与重试策略](documents/Agent开发操作手册.md#步骤失败与重试)由用户按场景决定。平台只提供前台运行。需要断线续传、跨进程查询或重启恢复时，先确认[后台任务方案](documents/Agent开发操作手册.md#单次运行与后台任务)。
 
 展开[运行诊断](documents/日志与可观测性规范.md#调试台运行诊断)核对连接、耗时、运行结果和错误码。「复制诊断」只包含本次运行的元数据。用请求 ID（`X-Correlation-ID`）查找请求，用运行 ID（`X-Run-ID`）核对 `run.finished`。步骤流按 `stepId` 区分同名步骤。流式请求即使返回 HTTP 200，也要确认完成事件与输出校验。
 
@@ -317,6 +317,6 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run python -m tests platform --check-page`，验证空页面或已接入的每个入口。加 `--screenshots` 保存页面基线 |
 | 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
-慢任务可给 `smoke`、`platform` 或 `eval` 增加 `--run-timeout 45`，单位为秒。各层的[验收等待时间](tests/README.md#本机平台验收)和服务端执行时限分别设置。定位慢调用时可查看[本机追踪的阶段汇总](documents/日志与可观测性规范.md#本机追踪与查询)。
+慢任务可给 `smoke`、`platform` 或 `eval` 增加 `--run-timeout 45`，单位为秒。各层的[验收等待时间](tests/README.md#本机平台验收)和服务端执行时限分别设置。评测中断时按用例的 `correlation_id` 查日志，定位慢调用时可查看[本机追踪的阶段汇总](documents/日志与可观测性规范.md#本机追踪与查询)。
 
 离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。

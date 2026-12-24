@@ -46,14 +46,17 @@ def local_service(port: int, *, run_timeout: int = 10):
     base = f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}), LocalOnly())
 
-    def request(path: str, data: dict | None = None):
+    def request(path: str, data: dict | None = None, *, correlation_id: str | None = None):
         if not isinstance(path, str) or not path.startswith("/") or path.startswith("//"):
             raise RuntimeError("仅允许本机固定路径")
         body = json.dumps(data).encode() if data is not None else None
+        headers = {"Content-Type": "application/json"}
+        if correlation_id:
+            headers["X-Correlation-ID"] = correlation_id
         # 清单使用原始路径，只有 HTTP 传输需要 UTF-8 百分号编码。
         url = base + quote(path, safe="/:@!$&'()*+,;=")
         return client.open(
-            Request(url, data=body, headers={"Content-Type": "application/json"}),
+            Request(url, data=body, headers=headers),
             timeout=run_timeout if body is not None else 10,
         )
 

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from app.core.config import StartupError
 from app.core.contracts import validate_agent_id
 from app.core.observability import configure_agno_logging
+from app.harness.deadline import expired_budget
 from app.harness.execution import RunError, observe_run, require_foreground
 from app.harness.outputs import public_output, require_completed, validated_object
 
@@ -94,6 +95,12 @@ class ValidatedWorkflow(Workflow):
         if stream:
             return self._events(*args, **kwargs)
         return self._result(*args, **kwargs)
+
+    def _create_step_input(self, *args, **kwargs):
+        # Agno 2.5.5 在每个顶层步骤前组装输入。同步步骤返回时超时回调可能还没执行。
+        if expired_budget() is not None:
+            raise RunError(self.id, "RUN_TIMEOUT")
+        return super()._create_step_input(*args, **kwargs)
 
     def _checked(self, result):
         if _failed_step_ids(result.step_results):

@@ -24,9 +24,11 @@
 
 默认串行，每条只执行一次。慢任务可加 `--run-timeout 45`，按秒调整 POST 的套接字等待时间，范围 1 到 3600，默认 10。健康检查、清单和其他 GET 仍使用 10 秒。服务端执行时限独立配置。
 
-确认输入、输出位置和交付检查互相独立后，使用 `--concurrency 2` 同时调度多条用例。客户端并发上限为 1 到 16，空位释放后再取下一条，单条样本不会被复制。共享同一个文件、会话或外部状态的用例保持串行。发生请求异常时停止续发，等待已发请求结束。中断批次不报告完整吞吐量，也不自动重发。
+确认输入、输出位置和交付检查互相独立后，使用 `--concurrency 2` 同时调度多条用例。客户端并发上限为 1 到 16，空位释放后再取下一条，单条样本不会被复制。共享同一个文件、会话或外部状态的用例保持串行。
 
-命令行汇总标为“仅 JSON”。每条从发出 POST 前计到读完并核对响应，批次从第一条开始计到最后一条核验结束，排除健康检查和清单查询。通过用例报告耗时中位数，没有通过项时显示“无”。有效吞吐量按通过数除以批次秒数计算，失败和未验证都消耗批次时间。用输出中的 `correlation_id` [联查对应请求](../documents/日志与可观测性规范.md#本机追踪与查询)。仅显示服务自动生成格式的 32 位十六进制标识。
+遇到请求或交付检查异常时停止续发，逐条报告异常和其余在途请求的结果，最终以非零状态退出。中断批次不计算完整吞吐量，不自动重发。每条评测 POST 都预先生成 `X-Correlation-ID`。未收到响应头时也可用输出的 `correlation_id` 查服务日志。若查不到记录，先核对请求是否到达和实际写入状态。
+
+命令行汇总标为“仅 JSON”。每条从发出 POST 前计到读完并核对响应，批次从第一条开始计到最后一条核验结束，排除健康检查和清单查询。通过用例报告耗时中位数，没有通过项时显示“无”。有效吞吐量按通过数除以批次秒数计算，失败和未验证都消耗批次时间。[联查请求](../documents/日志与可观测性规范.md#本机追踪与查询)时仅显示 32 位小写十六进制标识。
 
 ## 最终交付验收
 
@@ -52,6 +54,7 @@ JSON 就是最终成果时直接使用 `eval`。有额外必验项且响应可�
 | --- | --- |
 | 参数约束、未绑定与未审批时零写入 | `tests/test_capabilities.py::test_tool_constraints_apply_before_effects tests/test_capabilities.py::test_unavailable_or_unapproved_tool_never_writes` |
 | Team 委派与 Workflow 并行步骤在超时后退出 | `tests/test_harness.py::test_deadline_stops_delegated_and_parallel_workers` |
+| 超时后不交付结果、不启动下一顶层步骤 | `tests/test_harness.py::test_late_step_cannot_publish_success` |
 | 主动取消只影响所属运行 | `tests/test_control.py::test_cancelling_a_team_only_drains_its_own_workers` |
 | 同名工具的调用方、组件限额、日志与本机追踪的用量及脱敏 | `tests/test_tracing.py::test_delegated_tool_metrics_and_owner` |
 

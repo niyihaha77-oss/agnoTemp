@@ -80,6 +80,8 @@ async def test_request_deadline_cancels_execution(config_root, monkeypatch, prot
 
 @pytest.mark.parametrize("protocol", ["json", "native", "native_stream", "events"])
 async def test_late_step_cannot_publish_success(settings, monkeypatch, service_logs, protocol):
+    writes = []
+
     async def delayed(step_input: StepInput) -> StepOutput:
         # 模拟上游在收到取消后仍交付一个合法结果。
         try:
@@ -92,7 +94,14 @@ async def test_late_step_cannot_publish_success(settings, monkeypatch, service_l
         time.sleep(0.35)
         return StepOutput(content=ProbeResult(value="private-late"))
 
-    entry = workflow(Step(name="slow", executor=delayed if protocol == "events" else blocking))
+    def commit(step_input: StepInput) -> StepOutput:
+        writes.append(step_input.previous_step_content)
+        return StepOutput(content=ProbeResult(value="private-late"))
+
+    entry = workflow(
+        Step(name="slow", executor=delayed if protocol == "events" else blocking),
+        Step(name="commit", executor=commit, max_retries=0),
+    )
     settings = settings.model_copy(update={"run_timeout_seconds": 0.2})
     before = await aget_active_runs()
     async with connect(settings, monkeypatch, entry) as client, asyncio.timeout(5):
@@ -120,6 +129,7 @@ async def test_late_step_cannot_publish_success(settings, monkeypatch, service_l
     [summary] = service_logs("run.finished")
     assert (summary["outcome"], summary["error_code"]) == ("timeout", "RUN_TIMEOUT")
     assert summary["budget_ms"] == 200
+    assert not writes
 
 
 @pytest.mark.parametrize("protocol", ["json", "agui", "events"])

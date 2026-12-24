@@ -18,7 +18,7 @@ The workbench reads the catalog headers `X-Run-Control`, `X-Stream-Features` and
 
 **Cancel run** waits for the original response to confirm the outcome. Catalog refresh stays disabled during runs and cancellation. After **Stop receiving**, a browser timeout or an HTTP 504 without `X-Error-Code: RUN_TIMEOUT`, check the gateway and server logs before retrying. **Copy diagnostics** includes only IDs, status, timings and counters. Keep the per-run key in memory and out of logs. See the [control contract](backend/README.md#单次运行控制). For jobs that must survive disconnects or restarts, agree on persistent state, replay and cancellation before implementing [background execution](documents/Agent开发操作手册.md#单次运行与后台任务).
 
-Use AG-UI or Workflow SSE for long waits within one request. Heartbeats keep the connection open. The HTTP deadline still applies to all members and parallel steps. Native forms reject `background=true` with HTTP 400. AG-UI rejects background execution and nonempty `resume` requests with HTTP 422.
+Use AG-UI or Workflow SSE for long waits within one request. Heartbeats keep the connection open. The HTTP deadline applies to all members and parallel steps. A Workflow checks that deadline before starting each top-level step. Agree on [step failures, retries and compensation](documents/Agent开发操作手册.md#步骤失败与重试) with the user for each project. Native forms reject `background=true` with HTTP 400. AG-UI rejects background execution and nonempty `resume` requests with HTTP 422.
 
 Each component has its own tool call limit. Use `component_id` and `tool_name` in [debug logs and local traces](documents/日志与可观测性规范.md#如何读运行指标) to distinguish calls to the same tool. Tool code must check permissions before writing and handle cancellation during cleanup.
 
@@ -38,7 +38,7 @@ For a local container using the offline model without authentication, run `uv ru
 
 When [migrating a service](documents/Agent开发操作手册.md#接入已有平台), run `uv run python -m tests migration --help` to compare stable resources and upload contracts. Configure `AGENT_DEV_PORT`, `AGENT_PREVIEW_PORT` and optional `API_PROXY_ROUTES` in `frontend/.env`. Mirror extra routes in Nginx. In a [shared Git repository](tests/README.md#多项目仓库), keep the existing hook and run the staged check from the service directory.
 
-For slower local runs, append `--run-timeout 45` to `smoke`, `platform` or `eval`. This adjusts test waits only. [Offline evaluation](tests/README.md#离线评测) runs each case once, serially by default. For independent cases, add `--concurrency 2` and compare passing cases per second alongside latency. With local tracing enabled, run `uv run --locked python -m app.core.trace_report --by-stage` in `backend/` to inspect model, tool and workflow step timings.
+For slower local runs, append `--run-timeout 45` to `smoke`, `platform` or `eval`. This adjusts test waits only. [Offline evaluation](tests/README.md#离线评测) submits each case once, serially by default. For independent cases, add `--concurrency 2` and compare passing cases per second alongside latency. If the batch stops, check the reported results and look up each unresolved request by `correlation_id` before retrying. With local tracing enabled, run `uv run --locked python -m app.core.trace_report --by-stage` in `backend/` to inspect model, tool and workflow step timings.
 
 Public workflows reject steps requiring confirmation, user input or a non-default `on_error` policy at startup. See the [workflow constraints](backend/README.md#输出校验与失败处理).
 

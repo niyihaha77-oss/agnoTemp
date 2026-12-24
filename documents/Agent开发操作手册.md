@@ -618,7 +618,7 @@ COUNTS = TeamSpec(build_counts, TextRequest, "分别统计字符数与非空行�
 
 ### Workflow 入口
 
-新建 `backend/app/workflows/clean.py`。两个固定步骤只运行 Python 函数。独立开发此入口时不依赖上面的 Team。
+新建 `backend/app/workflows/clean.py`。两个固定步骤只运行 Python 函数。独立开发此入口时不依赖上面的 Team。练习中显式设置 `max_retries=0`，便于核对一次调用的实际效果。正式项目按[步骤失败与重试](#步骤失败与重试)决定。
 
 ```python example=composition file=backend/app/workflows/clean.py
 from agno.workflow import Step, StepInput, StepOutput
@@ -645,7 +645,10 @@ def build_clean(settings):
         id="clean",
         name="文本整理",
         output_schema=CleanText,
-        steps=[Step(name="normalize", executor=normalize), Step(name="finish", executor=finish)],
+        steps=[
+            Step(name="normalize", executor=normalize, max_retries=0),
+            Step(name="finish", executor=finish, max_retries=0),
+        ],
     )
 
 
@@ -678,7 +681,7 @@ def build_checked(settings):
         name="计数复核",
         output_schema=Counts,
         steps=[
-            Step(name="count", team=build_counts(settings)),
+            Step(name="count", team=build_counts(settings), max_retries=0),
             Step(name="verify", executor=verify, max_retries=0),
         ],
     )
@@ -772,7 +775,7 @@ description: 处理需要保留空格的纯文本时使用
 uv run python -m tests eval first_line --port 7777 --concurrency 2 --run-timeout 45
 ```
 
-对比批次时长、通过用例中位数与有效吞吐量。后者只计通过的任务，耗时覆盖整批。每条的 `correlation_id` 可用于查询本次运行。评测请求超时后先查日志确认结果，命令不会自动重发。相关限制见[离线评测](../tests/README.md#离线评测)。
+对比批次时长、通过用例中位数与有效吞吐量。后者只计通过的任务，耗时覆盖整批。若并发评测中断，逐条查看已发请求的结果。用未确认项的 `correlation_id` 查服务日志和实际交付状态，避免整批重跑。相关限制见[离线评测](../tests/README.md#离线评测)。
 
 ## 交付验收与基准对比
 
@@ -900,6 +903,16 @@ uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-pr
 
 空项目无需执行本节。迁移前先在隔离环境保存旧版的接口、页面和合成数据基线。按实际需要选用下列检查。多项目仓库先按[子目录接入](../tests/README.md#多项目仓库)配置提交检查，保留父仓库已有钩子。
 
+### 步骤失败与重试
+
+先请用户决定哪些步骤必须成功，失败时停止、跳过还是补偿，哪些动作允许重试。将决定写进对应的 Workflow 和验收用例。
+
+- **调用次数**。Agno 2.5.5 的 `Step` 默认 `max_retries=3`，抛出异常时单步最多执行 4 次。直接传函数也可能由框架包装成默认步骤。需要限制次数时显式声明 `Step`，同时核对模型和外部客户端各自的重试设置。
+- **立即停止**。必须阻止后续步骤时，可在函数步骤中捕获预期故障，返回 `StepOutput(success=False, stop=True, error="处理失败")`。[Agno 提前停止](https://docs.agno.com/workflows/early-stop)只影响尚未启动的工作。取消异常应继续向外传递。
+- **允许跳过或需要补偿**。将允许缺失的结果作为明确的分支输入，验证下游不会使用无效数据。补偿要核对实际写入状态。不要依赖异常后一定会执行的下一步。默认跳过异常可能继续执行，平台仍将含失败步骤的运行判为失败。
+
+用合成数据模拟“写入已完成，但响应超时”。分别核对写入次数、后续步骤、补偿结果及普通和流式终态。关闭步骤重试无法阻止客户端再次提交，有外部写入时仍需按操作归属和业务幂等键核对目标系统。[AWS 重试建议](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/) · [阿里云幂等实践](https://help.aliyun.com/zh/apsaramq-for-rabbitmq/use-cases/message-idempotence)
+
 ### 单次运行与后台任务
 
 用户能够等待本次请求时，复用[单次运行控制](../backend/README.md#单次运行控制)。根据实际等待过程选择接口。
@@ -907,7 +920,7 @@ uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-pr
 | 场景 | 如何处理 |
 | --- | --- |
 | 请求持续较久，用户可以保持连接 | Agent 和 Team 选 AG-UI，Workflow 选步骤流。平台流空闲约 15 秒发送心跳。HTTP JSON 在结果返回前没有心跳，部署代理连续 120 秒读不到上游数据会超时 |
-| 启用了服务端执行时限 | 在清单响应头核对 `X-Run-Timeout-Seconds`。生产默认 90 秒，开发与测试默认关闭。心跳不能延长总时限。长等待用异步 I/O，避免同步步骤阻塞心跳或推迟取消 |
+| 启用了服务端执行时限 | 在清单响应头核对 `X-Run-Timeout-Seconds`。生产默认 90 秒，开发与测试默认关闭。等待资源也消耗时限，心跳不能延期。超时后不再启动下一顶层步骤，正在执行的阻塞操作仍需自行设置超时 |
 | 连接中断或网关超时 | 按请求 ID 查 `run.finished`，有外部写入时再查目标状态。禁止自动重新提交，重复使用运行 ID 也不能保证幂等 |
 
 前台入口在执行前拒绝后台请求。Agent、Team 和 Workflow 原生表单传入 `background=true` 返回 400，AG-UI 传入 `background: true` 或非空 `resume` 返回 422。Python 调用 `arun(..., background=True)` 会抛出 `ValueError`。

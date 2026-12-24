@@ -6,6 +6,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 from tests.__main__ import main
 from tests.evals.evaluation import evaluate
@@ -26,7 +27,7 @@ class EvaluationTest(unittest.TestCase):
         self.file.write_text("\n".join(json.dumps(row) for row in rows), encoding="utf-8")
         with patch("tests.evals.evaluation.local_service") as service:
             service.return_value = (
-                lambda path, payload: response({"ok": value}),
+                lambda path, payload, **kwargs: response({"ok": value}),
                 {"probe": entry("probe")},
                 set(),
             )
@@ -135,8 +136,47 @@ class EvaluationTest(unittest.TestCase):
         ):
             self.evaluate(rows, verify_delivery=verify, concurrency=2)
         self.assertCountEqual(checks, ["first", "second"])
+        self.assertIn("first · 交付检查异常", output.getvalue())
+        self.assertIn("second · 交付检查异常", output.getvalue())
         self.assertNotIn("never-log", str(error.exception) + output.getvalue())
         self.assertNotIn("有效吞吐量", output.getvalue())
+
+    def test_request_failure_keeps_inflight_results_and_trace_ids(self):
+        keys = ("slow", "bad", "ok")
+        rows = [{**self.row, "id": key, "input": {"text": key}} for key in keys]
+        self.file.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+        ids = {}
+        overlap = Barrier(3, timeout=5)
+
+        def request(req, timeout):
+            if req.data is None:
+                if req.selector == "/api/health":
+                    return response({"status": "ok", "provider": "local", "auth_required": False})
+                return response([entry("probe")])
+            key = json.loads(req.data)["text"]
+            ids[key] = req.get_header("X-correlation-id")
+            overlap.wait()
+            if key == "slow":
+                raise TimeoutError("never-log")
+            if key == "bad":
+                raise HTTPError("", 502, "never-log", {}, None)
+            return response({"ok": True})
+
+        with (
+            patch("tests.integration.smoke.build_opener") as client,
+            redirect_stdout(io.StringIO()) as output,
+            self.assertRaises((TimeoutError, HTTPError)),
+        ):
+            client.return_value.open.side_effect = request
+            evaluate(7777, "probe", self.root, concurrency=3)
+        report = output.getvalue()
+        self.assertIn("ok · JSON通过", report)
+        self.assertNotIn("never-log", report)
+        self.assertNotIn("有效吞吐量", report)
+        self.assertEqual(len(set(ids.values())), 3)
+        for key, reason in (("slow", "TimeoutError"), ("bad", "HTTP 502")):
+            self.assertRegex(ids[key], "^[a-f0-9]{32}$")
+            self.assertRegex(report, f"{key} · .*未确认.*{reason}.*correlation_id={ids[key]}")
 
     def test_invalid_load_or_timeout_never_contacts_service(self):
         for flag, value in (
