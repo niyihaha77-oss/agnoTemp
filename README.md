@@ -300,7 +300,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 修改 Agent 命名或注册 | `backend` | `uv run --locked pytest -q tests/test_agent.py tests/test_registry.py` |
 | Team、Workflow 和组合调用 | `backend` | `uv run --locked pytest -q tests/test_composition.py` |
 | 工具、技能与执行时限 | `backend` | `uv run --locked pytest -q tests/test_capabilities.py tests/test_harness.py` |
-| 离线 JSON 评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run python -m tests eval <id>`，查看通过数与耗时 |
+| 离线 JSON 评测 | 根目录 | [准备独立用例](tests/README.md#离线评测)后执行 `uv run python -m tests eval <id>`，查看通过数、耗时和有效吞吐量。用例互相独立时可加 `--concurrency 2` |
 | 最终交付与基准对比 | 根目录 | 按[手册步骤](documents/Agent开发操作手册.md#交付验收与基准对比)核对使用方结果，按需执行[端到端 Benchmark](tests/README.md#端到端-benchmark) |
 | 修改调试台入口 | `frontend` | `pnpm test tests/agents.test.ts tests/Workbench.test.tsx` |
 | 当前项目跨端登记 | 根目录 | 安装前端依赖后执行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_delivery.DeliveryTest.test_current_project` |
@@ -317,6 +317,6 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 部署页面验收 | 根目录 | [准备浏览器](tests/README.md#本机平台验收)并启动容器后执行 `uv run python -m tests platform --check-page`，验证空页面或已接入的每个入口。加 `--screenshots` 保存页面基线 |
 | 离线镜像归档 | 根目录 | 按[打包准则](documents/Docker打包准则.md)构建并核对镜像 ID，成功后只上传 `dist/agno-starter.tar` |
 
-慢任务可给 `smoke` 或 `platform` 增加 `--run-timeout 45`，单位为秒。各层的[验收等待时间](tests/README.md#本机平台验收)和服务端执行时限分别设置。
+慢任务可给 `smoke`、`platform` 或 `eval` 增加 `--run-timeout 45`，单位为秒。各层的[验收等待时间](tests/README.md#本机平台验收)和服务端执行时限分别设置。定位慢调用时可查看[本机追踪的阶段汇总](documents/日志与可观测性规范.md#本机追踪与查询)。
 
 离线镜像采用 legacy Docker archive 格式，顶层包含 `manifest.json`。打包要求 Docker 服务端版本不低于 1.11.2，构建脚本同时生成 SHA-256 校验文件和验证报告。详见 [Docker 打包准则](documents/Docker打包准则.md)。

@@ -12,6 +12,20 @@ from app.core.tracing import record_detail
 from app.harness.execution import active_run, error_code, milliseconds
 
 
+def _token_fields(metrics):
+    # 有的模型只提供 Agno 指标。其默认 0 不能证明供应商实际返回了该分项。
+    reports = getattr(metrics, "provider_metrics", None) or {}
+    metered = metrics and (metrics.input_tokens or metrics.output_tokens)
+    cached = getattr(metrics, "cache_read_tokens", None)
+    reasoning = getattr(metrics, "reasoning_tokens", None)
+    return {
+        "input_tokens": metrics.input_tokens if reports.get("input_reports", metered) else None,
+        "output_tokens": metrics.output_tokens if reports.get("output_reports", metered) else None,
+        "cache_read_tokens": cached if cached or reports.get("cache_read_reports") else None,
+        "reasoning_tokens": reasoning if reasoning or reports.get("reasoning_reports") else None,
+    }
+
+
 @contextmanager
 def _observe_model(model, kwargs):
     # Agno 会把异常转成只含失败状态和原文的结果。在转换前只保留错误类别。
@@ -45,7 +59,12 @@ def _observe_model(model, kwargs):
             stats.model_calls += 1
             metrics = message.metrics
             end = metrics.timer.end_time if metrics and metrics.timer else None
-            metered = metrics and (metrics.input_tokens or metrics.output_tokens)
+            tokens = _token_fields(metrics)
+            if tokens["input_tokens"] is not None and tokens["output_tokens"] is not None:
+                stats.metered_calls += 1
+            stats.token_details.update(
+                {key: value for key, value in tokens.items() if value is not None}
+            )
             record_detail(
                 "model.finished",
                 dict(
@@ -53,8 +72,7 @@ def _observe_model(model, kwargs):
                     outcome="success",
                     duration_ms=milliseconds(metrics.duration) if metrics else None,
                     ttft_ms=milliseconds(metrics.time_to_first_token) if metrics else None,
-                    input_tokens=metrics.input_tokens if metered else None,
-                    output_tokens=metrics.output_tokens if metered else None,
+                    **tokens,
                 ),
                 end=time_ns() - int((perf_counter() - end) * 1e9) if end else None,
             )
@@ -139,3 +157,20 @@ class ObservedModel:
             for (_, name), timers in pending.items():
                 for started in timers:
                     stats.tool(component_id, name, outcome, started)
+
+
+class ObservedChat(ObservedModel):
+    """兼容接口和 Azure 共用 Agno 的 Chat Completions 用量解析。"""
+
+    def _get_metrics(self, response_usage):
+        metrics = super()._get_metrics(response_usage)
+        # Agno 合并流片段时保留 provider_metrics。只记录字段出现次数，不保存原始 usage。
+        reports = dict(metrics.provider_metrics or {})
+        reports["input_reports"] = int(response_usage.prompt_tokens is not None)
+        reports["output_reports"] = int(response_usage.completion_tokens is not None)
+        if getattr(response_usage.prompt_tokens_details, "cached_tokens", None) is not None:
+            reports["cache_read_reports"] = 1
+        if getattr(response_usage.completion_tokens_details, "reasoning_tokens", None) is not None:
+            reports["reasoning_reports"] = 1
+        metrics.provider_metrics = reports
+        return metrics

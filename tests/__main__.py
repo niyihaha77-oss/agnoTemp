@@ -12,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from scripts.check_boundaries import ROOT, authorize, scan
 
 from .ci import GROUPS, PYTEST
-from .evals.evaluation import evaluate
+from .evals.evaluation import MAX_CONCURRENCY, evaluate
 from .integration.migration import verify_migration
 from .integration.smoke import check
 
@@ -33,9 +33,6 @@ def main() -> int:
     selected.add_argument("names", metavar="tests.包.模块", nargs="+")
     ci = commands.add_parser("ci", help="复现指定的 CI 检查组")
     ci.add_argument("group", choices=GROUPS)
-    evaluation = commands.add_parser("eval", help="离线比对指定入口的 JSON，汇总通过数和耗时")
-    evaluation.add_argument("entry_id", help="注册表中的入口 ID")
-    evaluation.add_argument("--port", type=int, default=7777, help="本机端口")
     migration = commands.add_parser("migration", help="只读核对迁移前后的历史资源和上传契约")
     migration.add_argument("--port", type=int, default=7777, help="本机端口")
     baseline = migration.add_mutually_exclusive_group(required=True)
@@ -44,6 +41,7 @@ def main() -> int:
     migration.add_argument("--get", action="append", default=[], help="固定资源路径，可重复")
     migration.add_argument("--uploads", action="store_true", help="核对 OpenAPI 的 multipart 表单")
     for mode, help_text in (
+        ("eval", "离线比对指定入口的 JSON，汇总通过数、耗时和有效吞吐量"),
         ("smoke", "核对全部已注册入口的验收样例和真实接口"),
         ("platform", "验证真实接口并用 React 组件联调当前服务"),
     ):
@@ -55,6 +53,16 @@ def main() -> int:
             metavar="SECONDS",
             help="慢任务单次运行等待秒数（1 至 3600），省略时沿用各层快检时限",
         )
+        if mode == "eval":
+            command.add_argument("entry_id", help="注册表中的入口 ID")
+            command.add_argument(
+                "--concurrency",
+                type=int,
+                default=1,
+                metavar="N",
+                help=f"同时执行的独立用例上限（1 至 {MAX_CONCURRENCY}），默认串行，每条只执行一次",
+            )
+            continue
         command.add_argument(
             "--check-page",
             action="store_true",
@@ -99,14 +107,16 @@ def main() -> int:
                 record=args.record is not None,
             )
             return 0
-        if args.action == "eval":
-            evaluate(args.port, args.entry_id)
-            return 0
-        if args.action == "platform" and args.screenshots:
-            args.check_page = True
         if args.run_timeout is not None and not 1 <= args.run_timeout <= 3600:
             parser.error("--run-timeout 应在 1 至 3600 秒之间")
         options = {} if args.run_timeout is None else {"run_timeout": args.run_timeout}
+        if args.action == "eval":
+            if not 1 <= args.concurrency <= MAX_CONCURRENCY:
+                parser.error(f"--concurrency 应在 1 至 {MAX_CONCURRENCY} 之间")
+            evaluate(args.port, args.entry_id, concurrency=args.concurrency, **options)
+            return 0
+        if args.action == "platform" and args.screenshots:
+            args.check_page = True
         check(args.port, check_page=args.check_page, **options)
     except HTTPError as exc:
         if exc.code == 504:
@@ -120,8 +130,6 @@ def main() -> int:
                 raise SystemExit("读取迁移资源超时，请核对本机服务和挂载。") from None
             raise SystemExit(
                 "等待响应超时，运行结果未确认。请先核对服务日志，慢任务可指定 --run-timeout。"
-                if args.action != "eval"
-                else "等待评测响应超时，运行结果未确认，请核对服务日志。"
             ) from None
         raise SystemExit(f"本机 {args.port} 端口未就绪，请等待服务启动并确认映射端口。") from None
     except (IncompleteRead, ConnectionResetError):

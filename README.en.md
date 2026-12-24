@@ -38,7 +38,9 @@ For a local container using the offline model without authentication, run `uv ru
 
 When [migrating a service](documents/Agent开发操作手册.md#接入已有平台), run `uv run python -m tests migration --help` to compare stable resources and upload contracts. Configure `AGENT_DEV_PORT`, `AGENT_PREVIEW_PORT` and optional `API_PROXY_ROUTES` in `frontend/.env`. Mirror extra routes in Nginx. In a [shared Git repository](tests/README.md#多项目仓库), keep the existing hook and run the staged check from the service directory.
 
-For slower local runs, append `--run-timeout 45` to `smoke` or `platform`. This adjusts test waits only. Public workflows reject steps requiring confirmation, user input or a non-default `on_error` policy at startup. See the [workflow constraints](backend/README.md#输出校验与失败处理).
+For slower local runs, append `--run-timeout 45` to `smoke`, `platform` or `eval`. This adjusts test waits only. [Offline evaluation](tests/README.md#离线评测) runs each case once, serially by default. For independent cases, add `--concurrency 2` and compare passing cases per second alongside latency. With local tracing enabled, run `uv run --locked python -m app.core.trace_report --by-stage` in `backend/` to inspect model, tool and workflow step timings.
+
+Public workflows reject steps requiring confirmation, user input or a non-default `on_error` policy at startup. See the [workflow constraints](backend/README.md#输出校验与失败处理).
 
 | Task | Guide |
 | --- | --- |

@@ -39,6 +39,7 @@
 - 通过[公共执行器](app/harness/execution.py)记录最外层运行。流式结果通过终止事件和最终输出校验后才算成功。按 Agno 运行标识汇总用量，避免重复累计成员、步骤和父级统计。并发委派要对照实际调用、组件上限和工具归属，验证超时或取消时子任务退出且其他运行不受影响。保持[事件和错误码](../documents/日志与可观测性规范.md)与用例同步。
 - HTTP 鉴权、请求 ID 和访问日志集中在[请求中间件](app/api/middleware.py)。发送响应头前的未处理异常返回固定错误和请求 ID，发送后禁止二次响应。启动失败使用[固定错误码与提示](app/main.py)，不得回显异常原文。
 - [模型和工具调用](app/models/observed.py)与工作流步骤的明细复用[本机追踪](app/core/tracing.py)与日志的字段白名单。名称只用静态标识。禁止自动采集消息或将追踪库挂到 AgentOS 对外接口。变更采样和存储时验证关闭、空注册表、异常降级、并发隔离及只读汇总。
+- 修改[阶段汇总](../documents/日志与可观测性规范.md#本机追踪与查询)时，按根运行筛选后再统计明细。区分缺失用量与明确的零值，缓存读取和推理 Token 只作分项。并行阶段耗时不能相加当作整次运行耗时。
 - Azure 只在 [模型适配层](app/models/azure.py) 调整发送给供应商的 JSON Schema。保留业务模型的完整校验、OpenAPI 约束和前端契约。改动后检查普通和流式请求实际发送的结构、嵌套字段及不合规响应。
 - OpenAI 兼容接口使用 `OpenAILike` 和 JSON 对象模式。地址、模型和密钥只从当前环境的 `app/config/<环境>.openai.local.yml` 读取。禁止从进程环境补齐或覆盖其中的凭据。只提交[空密钥样例](app/config/openai.example.yml)。保留系统消息中的字段说明及两种实例的输出校验。自动化用例使用隔离目录和模拟传输。获准实测时只发送合成输入，限制输出和重试次数。
 - 变更依赖后执行 `uv lock` 和 `uv export --locked --no-dev --no-emit-project --no-hashes --no-annotate -o requirements.txt`。按[本地复现步骤](../tests/README.md#本地复现-github-actions)核对 Docker 运行依赖，提交 `pyproject.toml`、`uv.lock`、`requirements.txt` 的一致变更。

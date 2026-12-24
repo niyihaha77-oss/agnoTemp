@@ -1,7 +1,7 @@
 from agno.models.azure import AzureOpenAI
 from pydantic import BaseModel
 
-from .observed import ObservedModel
+from .observed import ObservedChat
 
 # Azure 严格结构化输出不接受这些校验关键字，返回值仍按原始 Pydantic 模型校验。
 _LOCAL_CONSTRAINTS = frozenset(
@@ -24,7 +24,7 @@ def _azure_schema(schema: dict) -> dict:
     return result
 
 
-class StructuredAzureOpenAI(ObservedModel, AzureOpenAI):
+class StructuredAzureOpenAI(ObservedChat, AzureOpenAI):
     """普通与流式请求共用供应商适配，不修改 API 文档或本地输出契约。"""
 
     def get_request_params(self, response_format=None, **kwargs):

@@ -270,25 +270,21 @@ class DeliveryTest(HandbookFiles):
         self.assertEqual(len(matched), 1)
         self.assertEqual(matched[0]["run_id"], run_id)
         self.assertEqual(matched[0]["outcome"], "success")
+
         # SQLite Span 批量落库，命令行首次读取时可能仍在等待刷新。
-        command = [
-            *PYTHON,
-            "app.core.trace_report",
-            "--profile",
-            "dev",
-            "--correlation-id",
-            correlation,
-        ]
-        deadline = time.monotonic() + 10
-        while True:
-            spans = json.loads(
+        def trace_report(*flags):
+            return json.loads(
                 subprocess.check_output(
-                    command,
+                    [*PYTHON, "app.core.trace_report", "--profile", "dev", *flags],
                     cwd=root / "backend",
                     env=local_env(),
                     timeout=60,
                 )
             )
+
+        deadline = time.monotonic() + 10
+        while True:
+            spans = trace_report("--correlation-id", correlation)
             if spans or time.monotonic() >= deadline:
                 break
             time.sleep(0.25)
@@ -302,7 +298,16 @@ class DeliveryTest(HandbookFiles):
             ),
             "无法通过关联 ID 将成功日志与追踪对应",
         )
-        print("通过 · 响应头、运行日志和本机追踪一致", flush=True)
+        summary = trace_report("--limit", "20", "--by-protocol", "--by-stage")
+        [entry] = [
+            row
+            for row in summary["entries"]
+            if row["entry_id"] == "first_line" and row["protocol"] == "json"
+        ]
+        [model] = [row for row in entry["stages"] if row["name"] == "model.finished"]
+        self.assertEqual(model["calls"], entry["model_calls"])
+        self.assertIsNone(model["input_tokens"])
+        print("通过 · 响应头、运行日志、本机追踪和阶段汇总一致", flush=True)
 
     def check_gateway(self, port: int):
         supplied = uuid4().hex
@@ -414,6 +419,9 @@ class DeliveryTest(HandbookFiles):
             ):
                 self.verify(root, proxy, "platform")
                 self.verify(root, port, "eval", "first_line")
+                self.verify(
+                    root, port, "eval", "first_line", "--concurrency", "2", "--run-timeout", "45"
+                )
                 self.check_trace(root, proxy, log)
                 self.verify(root, proxy, "migration", "--record", *MIGRATION_BASELINE)
         self.check_deployment(root)

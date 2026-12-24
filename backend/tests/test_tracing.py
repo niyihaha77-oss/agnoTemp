@@ -14,6 +14,7 @@ import pytest
 from agno.agent import Agent
 from agno.db.sqlite import SqliteDb
 from agno.knowledge.knowledge import Knowledge
+from agno.metrics import MessageMetrics
 from agno.models.response import ModelResponse
 from agno.workflow import Step, StepInput, StepOutput
 from opentelemetry.sdk.trace.id_generator import RandomIdGenerator
@@ -217,6 +218,12 @@ async def test_workflow_trace_matches_public_step_id(
     assert detail["run_id"] == record["run_id"] == response.headers["X-Run-ID"]
     assert detail["step_id"] == record["step_id"] == frames[1]["stepId"] == "s1"
     assert detail["outcome"] == record["outcome"] == ("error" if fails else "success")
+    [entry] = trace_report.report(settings.trace_file, by_stage=True)["entries"]
+    [stage] = entry["stages"]
+    assert (stage["name"], stage["step_name"]) == ("workflow.step.finished", "check")
+    assert (stage["calls"], stage["error"], stage["timed_calls"]) == (1, int(fails), 1)
+    assert stage["total_ms"] == stage["p95_ms"] == detail["duration_ms"]
+    assert "private-" not in json.dumps(entry)
     if fails:
         assert service_logs("run.finished")[0]["error_code"] == "WORKFLOW_STEP_FAILED"
         assert not any(frame["type"] == "STEP_FINISHED" for frame in frames)
@@ -272,6 +279,22 @@ async def test_delegated_tool_metrics_and_owner(
     assert len(rounds) == run["model_calls"]
     for metric in ("input_tokens", "output_tokens"):
         assert sum(row[metric] for row in rounds) == run[metric]
+    [summary] = trace_report.report(settings.trace_file, by_stage=True)["entries"]
+    stages = summary["stages"]
+    by_model = [s for s in stages if s["name"] == "model.finished"]
+    assert sorted((s["component_id"], s["calls"]) for s in by_model) == [
+        ("group", 2),
+        ("reader_a", 3),
+        ("reader_b", 3),
+    ]
+    for metric in ("input_tokens", "output_tokens", "metered_calls"):
+        assert sum(row[metric] for row in by_model) == summary[metric] == run[metric]
+    assert summary["metered_calls"] == 8
+    assert {s["component_id"]: s["error"] for s in stages if s.get("tool_name") == "lookup"} == {
+        "reader_a": 0,
+        "reader_b": 1,
+    }
+    assert "private-" not in json.dumps(stages)
     for details in (
         service_logs("tool.finished"),
         [s for s in spans if s["name"] == "tool.finished"],
@@ -453,6 +476,21 @@ async def test_concurrent_json_and_failed_stream_are_separate(options, monkeypat
 
 
 async def test_report_filters_roots_before_limit(options, monkeypatch, service_logs, capsys):
+    invoke = ProbeModel.invoke
+
+    def measured(model, **kwargs):
+        response = invoke(model, **kwargs)
+        if "private-input" in response.content:
+            response.response_usage = MessageMetrics(
+                input_tokens=7,
+                output_tokens=3,
+                total_tokens=10,
+                cache_read_tokens=5,
+                reasoning_tokens=1,
+            )
+        return response
+
+    monkeypatch.setattr(ProbeModel, "invoke", measured)
     settings = options()
     path = settings.trace_file
     async with client_for(settings, monkeypatch) as client:
@@ -483,6 +521,25 @@ async def test_report_filters_roots_before_limit(options, monkeypatch, service_l
     groups = summary("--by-protocol")["entries"]
     assert [(g["protocol"], g["runs"]) for g in groups] == [("json", 1), ("native", 1)]
     assert summary("--limit", "1", "--protocol", "json")["entries"] == groups[:1]
+    assert "stages" not in groups[0]
+    [selected] = summary("--by-stage", "--limit", "1", "--protocol", "json")["entries"]
+    [model] = selected.pop("stages")
+    assert selected == groups[0]
+    assert (model["name"], model["model_id"], model["calls"]) == (
+        "model.finished",
+        "probe-model",
+        1,
+    )
+    assert model["metered_calls"] == 0 and model["input_tokens"] is None
+    [mixed] = summary("--by-stage")["entries"]
+    [both] = mixed["stages"]
+    assert mixed["model_calls"] == both["calls"] == 2
+    assert both["provider"] == "local"
+    assert both["cache_read_reports"] == both["reasoning_reports"] == 1
+    for row in (both, mixed):
+        assert row["metered_calls"] == 1
+        assert (row["input_tokens"], row["output_tokens"]) == (7, 3)
+        assert (row["cache_read_tokens"], row["reasoning_tokens"]) == (5, 1)
     assert summary("--since", start, "--until", stop, "--by-protocol")["entries"] == groups[:1]
     assert summary("--since", stop, "--protocol", "json")["runs"] == 0
     assert summary("--until", start)["runs"] == 0
@@ -505,6 +562,7 @@ def test_report_cli_is_read_only_without_traces(options, monkeypatch, capsys):
         ["--until", "not-a-date"],
         ["--since", "2026-01-01T08:00:00+08:00", "--until", "2026-01-01T00:00:00Z"],
         ["--correlation-id", "req-1", "--by-protocol"],
+        ["--correlation-id", "req-1", "--by-stage"],
         ["--trace-id", "a" * 32, "--protocol", "agui"],
         ["--profile", "../local"],
     ):

@@ -128,6 +128,8 @@ async def test_azure_sdk_sends_deployment_schema_and_retries(config_root, servic
         [summary] = service_logs("run.finished")
         assert (summary["input_tokens"], summary["output_tokens"]) == (2, 5)
         assert summary["model_calls"] == 1
+        assert summary["metered_calls"] == 1
+        assert summary["cache_read_tokens"] is summary["reasoning_tokens"] is None
         request = requests[-1]
         assert request.url.path == "/openai/deployments/test-deployment/chat/completions"
         assert request.url.params["api-version"] == AZURE["AZURE_OPENAI_API_VERSION"]
@@ -176,6 +178,8 @@ async def test_azure_stream_preserves_json_deltas(config_root, service_logs, cap
             "prompt_tokens": 13,
             "completion_tokens": 7,
             "total_tokens": 20,
+            "prompt_tokens_details": {"cached_tokens": 0},
+            "completion_tokens_details": {"reasoning_tokens": 3},
         }
         frames.append(f"data: {json.dumps(chunk)}\n\n")
         frames.append("data: [DONE]\n\n")
@@ -199,6 +203,8 @@ async def test_azure_stream_preserves_json_deltas(config_root, service_logs, cap
     assert summary["model_calls"] == 1 and summary["ttft_ms"] >= 0
     [detail] = service_logs("model.finished")
     assert 0 <= detail["duration_ms"] <= summary["duration_ms"] + 0.1
+    for record in (detail, summary):
+        assert (record["cache_read_tokens"], record["reasoning_tokens"]) == (0, 3)
 
 
 @pytest.mark.parametrize("status", [200, 401])

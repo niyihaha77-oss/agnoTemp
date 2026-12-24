@@ -95,7 +95,7 @@
 | 迁移与上传契约 | `uv run python -m tests check tests.integration.test_migration`，再做[跨版本验收](tests/README.md#迁移验收) |
 | 平台验收规则 | `uv run python -m tests check tests.integration.test_smoke`，再对对应的本机服务执行 `smoke` 或 `platform`。慢任务显式指定 `--run-timeout`，保留默认快检时限 |
 | 镜像、入口、页面路径或代理 | `docker compose config --quiet`，再用独立项目和空闲端口启动，运行 `uv run python -m tests platform --port <宿主端口> --check-page`，检查容器停止状态。仅验接口与资源可使用 `smoke --check-page`，此时需注明没有执行浏览器验收 |
-| 入口质量评测 | `uv run python -m tests eval <入口ID> --port <端口>`，仅核对免令牌 local 服务的 JSON。按需加[交付检查](documents/Agent开发操作手册.md#交付验收与基准对比)。修改评测工具后运行 `uv run python -m tests check tests.evals.test_evaluation tests.integration.test_migration` |
+| 入口质量评测 | `uv run python -m tests eval <入口ID> --port <端口>`，仅核对免令牌 local 服务的 JSON。慢任务可加 `--run-timeout`，确认用例和交付检查相互独立后才加 `--concurrency`。按需加[交付检查](documents/Agent开发操作手册.md#交付验收与基准对比)。修改评测工具后运行 `uv run python -m tests check tests.evals.test_evaluation tests.integration.test_migration` |
 | 零业务基线与操作手册 | 按[本地复现命令](tests/README.md#本地复现-github-actions)检查启动、真实清单和调试台样例，通用页面也要登记。示例只在手册维护。修改代码块或文件路径后运行 `uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.test_handbook`。涉及联调、评测、追踪或部署时，按[手册完整演练](tests/README.md#手册完整演练)用临时副本验收 |
 
 测试失败先复现具体文件或用例，定点修改后复验完整受影响文件。只有明确依赖关系才扩大集合。复用已有结果，保留原始断言和超时。仅在用户本轮明确要求时执行一次无筛选全量。交付说明包含实际验证范围、未覆盖范围、使用方式和兼容性变化。

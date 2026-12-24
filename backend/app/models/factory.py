@@ -8,10 +8,10 @@ from app.core.config import Settings
 
 from .azure import StructuredAzureOpenAI
 from .local import LocalModel
-from .observed import ObservedModel
+from .observed import ObservedChat
 
 
-class CompatibleChat(ObservedModel, OpenAILike):
+class CompatibleChat(ObservedChat, OpenAILike):
     """使用 OpenAI 兼容的 Chat Completions 协议。"""
 
 

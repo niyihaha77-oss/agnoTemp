@@ -766,6 +766,14 @@ description: 处理需要保留空格的纯文本时使用
 
 启动免令牌的 `local` 服务，从仓库根执行 `uv run python -m tests eval first_line --port 7777`。应看到 `trim` 和 `spaces` 均通过，汇总为“仅 JSON · 通过 2/2”。空数据、重复 ID、结果不符或非本地模型会使验收失败。只把第二条的 `expected.line` 临时改为 `A B`（一个空格），应只报告 `spaces` 失败，退出码为 1。恢复双空格后复验。
 
+这两条用例没有共享状态。再从根目录执行以下命令，检查并发时每个 ID 仍只出现一次，结果仍为 2/2。输出按完成顺序显示，比较两轮时按 ID 配对。慢任务可单独设置 `--run-timeout`，默认 10 秒。
+
+```sh
+uv run python -m tests eval first_line --port 7777 --concurrency 2 --run-timeout 45
+```
+
+对比批次时长、通过用例中位数与有效吞吐量。后者只计通过的任务，耗时覆盖整批。每条的 `correlation_id` 可用于查询本次运行。评测请求超时后先查日志确认结果，命令不会自动重发。相关限制见[离线评测](../tests/README.md#离线评测)。
+
 ## 交付验收与基准对比
 
 **先确认用户在哪里使用结果。** 首行提取的接口调用方需要正确的 JSON，调试台用户还需要看到原有的连续空格。按[容器部署](#容器部署)运行 `platform --check-page`，核对两种调用的可见内容和“提交至预览核验”耗时。浏览器读数包含页面操作，不和接口读数相加。
@@ -877,12 +885,14 @@ docker compose -p agent-cloud-check -f compose.yaml -f deploy/compose.openai.yam
 
 ```sh
 uv run --locked python -m app.core.trace_report --profile dev --correlation-id=check-01
-uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-protocol
+uv run --locked python -m app.core.trace_report --profile dev --limit 20 --by-protocol --by-stage
 ```
 
 第一条返回根 Span 和模型、工具或步骤明细。若 `tool_errors` 大于零，找出 `outcome=error` 的 `tool.finished`，通过 `component_id` 区分调用同名工具的成员，再核对 `run.finished` 判断是否恢复。
 
-第二条按入口和协议汇总最近 20 次采样运行。要比较同一时段的请求，按[查询说明](日志与可观测性规范.md#本机追踪与查询)添加 `--since` 和 `--until`。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
+第二条按入口和协议汇总最近 20 次采样运行。在 `stages` 中按组件查看模型、工具和步骤的次数、错误与耗时。先比较 `metered_calls` 与 `model_calls` 判断模型用量是否齐全。手册的本地模型不提供用量，Token 为空是预期行为。缓存读取和推理 Token 已包含在输入和输出中。
+
+要比较同一时段的请求，按[查询说明](日志与可观测性规范.md#本机追踪与查询)添加 `--since` 和 `--until`。空列表时检查 `service.ready` 的追踪开关、环境和采样率，等待批量写入后再查。排查完成后关闭开关并重启。容器中保留数据库时，按[容器与存储](日志与可观测性规范.md#容器与存储)追加挂载。
 
 启动失败时查看 `service.start_failed` 的[错误码与排查方向](日志与可观测性规范.md#结果与错误)。收到 HTTP 500 时先用请求 ID 找 `http.request.failed`。如果输入映射在运行前失败，检查 `to_agent_input()`，此时没有 `run.finished` 或运行追踪。
 

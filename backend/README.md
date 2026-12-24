@@ -126,7 +126,7 @@ OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，�
 
 用响应头 `X-Correlation-ID` 查找相同 `correlation_id` 的 JSON 事件。出现 5xx 时先找 `http.request.failed`。若已进入执行器，再看 `run.finished` 的执行结果、错误码、耗时和用量。组合调用只记录一次顶层运行。正常探针默认使用 DEBUG 级别，可设置 `AGENT_LOG_HEALTH_CHECKS=true` 切到 INFO。
 
-设置 `AGENT_LOG_LEVEL=DEBUG` 可查看模型、工具和步骤明细。需要本机追踪时，在所选环境的 `.env` 配置 `AGENT_TRACE_ENABLED=true`，重启服务并执行已注册的入口。运行 `uv run --locked python -m app.core.trace_report` 查看最近 100 次已采样运行的指标。追加 `--by-protocol` 按协议分组，或单独使用 `--correlation-id=请求关联ID` 查看一次运行。
+设置 `AGENT_LOG_LEVEL=DEBUG` 可查看模型、工具和步骤明细。需要本机追踪时，在所选环境的 `.env` 配置 `AGENT_TRACE_ENABLED=true`，重启服务并执行已注册的入口。运行 `uv run --locked python -m app.core.trace_report` 查看最近 100 次已采样运行。追加 `--by-protocol --by-stage` 按协议查看[各阶段耗时与模型用量](../documents/日志与可观测性规范.md#本机追踪与查询)，或单独使用 `--correlation-id=请求关联ID` 查看一次运行。
 
 [追踪模块](app/core/tracing.py)独立管理 Agno SQLite 存储。默认关闭，空注册表或采样率为 0 时不建库。首次流式执行遇到已启用的进程级 Agno 自动插桩时，会停用该插桩并告警，保留宿主的 OpenTelemetry Provider 和平台本机追踪。详见[日志与可观测性规范](../documents/日志与可观测性规范.md)和[存储回归用例](tests/test_tracing.py)。
 

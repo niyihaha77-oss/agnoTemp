@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -42,7 +43,9 @@ class RunStats:
     tool_workers: set[asyncio.Task] = field(default_factory=set)
     errors: dict[str, str] = field(default_factory=dict)
     usage: dict[str, tuple[int, int]] = field(default_factory=dict)
+    token_details: Counter[str] = field(default_factory=Counter)
     model_calls: int = 0
+    metered_calls: int = 0
     tool_calls: int = 0
     tool_errors: int = 0
     workflow_steps: int = 0
@@ -177,11 +180,17 @@ class RunStats:
         )
 
     def totals(self):
+        # 运行值包含未接入调用观察器的模型。Agno 为缺失值补 0 时只采信逐轮明细。
         totals = {
-            "input_tokens": sum(item[0] for item in self.usage.values()) if self.usage else None,
-            "output_tokens": sum(item[1] for item in self.usage.values()) if self.usage else None,
+            "input_tokens": sum(item[0] for item in self.usage.values())
+            or self.token_details.get("input_tokens"),
+            "output_tokens": sum(item[1] for item in self.usage.values())
+            or self.token_details.get("output_tokens"),
+            "cache_read_tokens": self.token_details.get("cache_read_tokens"),
+            "reasoning_tokens": self.token_details.get("reasoning_tokens"),
             "ttft_ms": self.ttft_ms,
             "model_calls": self.model_calls,
+            "metered_calls": self.metered_calls,
             "tool_calls": self.tool_calls,
             "tool_errors": self.tool_errors,
         }

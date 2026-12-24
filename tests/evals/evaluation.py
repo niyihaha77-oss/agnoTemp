@@ -3,11 +3,15 @@
 import json
 import re
 from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from itertools import islice
 from pathlib import Path
 from statistics import median
 from time import perf_counter
 
 from tests.integration.smoke import local_service, same_json
+
+MAX_CONCURRENCY = 16
 
 
 def _cases(root: Path, entry_id: str) -> list[dict]:
@@ -46,29 +50,48 @@ def _cases(root: Path, entry_id: str) -> list[dict]:
     return rows
 
 
+def _run_cases(cases, execute, concurrency):
+    if concurrency == 1:
+        yield from map(execute, cases)
+        return
+    # 只提交有空位的用例。发生传输或交付检查异常时，等已发出的请求结束，不续发。
+    with ThreadPoolExecutor(max_workers=concurrency) as pool:
+        submissions = (pool.submit(execute, case) for case in cases)
+        pending = set(islice(submissions, concurrency))
+        while pending:
+            done, pending = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                yield future.result()
+            pending.update(islice(submissions, len(done)))
+
+
 def evaluate(
     port: int,
     entry_id: str,
     root: Path = Path(__file__).parent,
     *,
     verify_delivery: Callable[[Callable, str, dict], bool | None] | None = None,
+    concurrency: int = 1,
+    run_timeout: int = 10,
 ) -> None:
-    """逐条比对 JSON。项目测试可再用本机请求、用例 ID 和结果核验最终交付。"""
+    """每条用例只执行一次。启用并发前须确保用例和交付检查互相独立。"""
+    if not 1 <= concurrency <= MAX_CONCURRENCY or not 1 <= run_timeout <= 3600:
+        raise ValueError("评测并发数或等待时限超出范围")
     cases = _cases(root, entry_id)
-    request, entries, _ = local_service(port)
+    request, entries, _ = local_service(port, run_timeout=run_timeout)
     if entry_id not in entries:
         raise RuntimeError(f"未注册入口 {entry_id}")
     path = entries[entry_id]["json_path"]
-    not_passed = []
-    unverified = 0
-    passed_ms = []
-    batch_start = perf_counter()
-    for case in cases:
+
+    def execute(case):
         started = perf_counter()
         with request(path, case["input"]) as response:
+            correlation = response.headers.get("X-Correlation-ID", "")
             result = json.load(response)
-        stage = "JSON"
         accepted = same_json(result, case["expected"])
+        checked = perf_counter()
+        finished = checked
+        stage = "JSON"
         if accepted and verify_delivery is not None:
             stage = "交付"
             try:
@@ -76,23 +99,40 @@ def evaluate(
             except Exception as exc:
                 # 使用方的异常可能包含文件内容或私有地址。结果未知时停止，不重发任务。
                 raise RuntimeError(f"{case['id']} · 交付检查异常 · {type(exc).__name__}") from None
-        finished = perf_counter()
-        elapsed = (finished - started) * 1000
+            finished = perf_counter()
+        status = "通过" if accepted is True else "失败" if accepted is False else "未验证"
+        line = f"{case['id']} · {stage}{status} · {(finished - started) * 1000:.1f} ms"
+        if stage == "交付":
+            line += (
+                f" · JSON {(checked - started) * 1000:.1f} ms"
+                f" · 交付检查 {(finished - checked) * 1000:.1f} ms"
+            )
+        if re.fullmatch(r"[a-f0-9]{32}", correlation):
+            line += f" · correlation_id={correlation}"
+        return case["id"], accepted, started, finished, line
+
+    not_passed = []
+    unverified = 0
+    passed_ms = []
+    batch_start, batch_end = float("inf"), 0.0
+    for key, accepted, started, finished, line in _run_cases(cases, execute, concurrency):
+        print(line)
+        batch_start = min(batch_start, started)
+        batch_end = max(batch_end, finished)
         if accepted is True:
-            passed_ms.append(elapsed)
-            status = "通过"
+            passed_ms.append((finished - started) * 1000)
         else:
-            not_passed.append(case["id"])
-            status = "失败" if accepted is False else "未验证"
+            not_passed.append(key)
             if accepted is not False:
                 unverified += 1
-        print(f"{case['id']} · {stage}{status} · {elapsed:.1f} ms")
     scope = "仅 JSON" if verify_delivery is None else "JSON 与交付"
-    total_ms = (finished - batch_start) * 1000
+    seconds = batch_end - batch_start
+    throughput = f"{len(passed_ms) / seconds:.3f} 次/秒" if seconds > 0 else "无"
     latency = f"{median(passed_ms):.1f} ms" if passed_ms else "无"
     print(
         f"{scope} · 通过 {len(passed_ms)}/{len(cases)} · 失败 {len(not_passed) - unverified}"
-        f" · 未验证 {unverified} · 批次 {total_ms:.1f} ms · 通过用例中位数 {latency}"
+        f" · 未验证 {unverified} · 批次 {seconds * 1000:.1f} ms · 通过用例中位数 {latency}"
+        f" · 并发上限 {concurrency} · 有效吞吐量 {throughput}"
     )
     if not_passed:
         raise RuntimeError("评测失败 · " + ", ".join(not_passed))

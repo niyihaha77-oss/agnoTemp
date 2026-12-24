@@ -126,8 +126,17 @@ async def test_compatible_production_probes_models(
         assert service_logs("service.ready")[0]["provider"] == "openai"
 
 
-@pytest.mark.parametrize("streaming", [False, True])
-async def test_compatible_chat_sdk(compatible_config, streaming):
+@pytest.mark.parametrize(
+    ("streaming", "usage"),
+    [
+        (False, (11, 4, 5, 2)),
+        (False, (7, None, 0, None)),
+        (False, (0, 0, None, None)),
+        (True, None),
+    ],
+)
+async def test_compatible_chat_sdk(compatible_config, streaming, usage, service_logs, caplog):
+    caplog.set_level(logging.DEBUG, logger="agent_service")
     model = build_model(compatible_config(), ProbeModel)
     requests = []
     expected = ProbeResult(value="结构化分片")
@@ -140,6 +149,14 @@ async def test_compatible_chat_sdk(compatible_config, streaming):
         if not streaming:
             message = {"role": "assistant", "content": content}
             choice = {"index": 0, "message": message, "finish_reason": "stop"}
+            inputs, outputs, cached, reasoning = usage
+            base["usage"] = {
+                "prompt_tokens": inputs,
+                "completion_tokens": outputs,
+                "total_tokens": (inputs or 0) + (outputs or 0),
+                "prompt_tokens_details": {"cached_tokens": cached},
+                "completion_tokens_details": {"reasoning_tokens": reasoning},
+            }
             return httpx.Response(
                 200, json={**base, "object": "chat.completion", "choices": [choice]}
             )
@@ -187,6 +204,16 @@ async def test_compatible_chat_sdk(compatible_config, streaming):
     assert "json" in system["content"].lower() and "value" in system["content"]
     assert body["temperature"] == 0.2
     assert body["max_tokens"] == 1200
+    [summary] = service_logs("run.finished")
+    [detail] = service_logs("model.finished")
+    assert summary["model_calls"] == 1
+    assert summary["metered_calls"] == int(usage is not None and None not in usage[:2])
+    for record in (detail, summary):
+        values = tuple(
+            record[key]
+            for key in ("input_tokens", "output_tokens", "cache_read_tokens", "reasoning_tokens")
+        )
+        assert values == (usage or (None,) * 4)
 
 
 @pytest.mark.parametrize(

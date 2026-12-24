@@ -26,7 +26,8 @@ CORRELATION_ID = re.compile(r"[a-zA-Z0-9._-]{1,64}")
 _LOG_FIELDS = frozenset(
     "environment provider port entry_count entry_id entry_kind protocol run_id gateway_id method route status "
     "outcome duration_ms input_tokens output_tokens budget_ms error_code error_type source "
-    "component_id model_id model_calls ttft_ms tool_name tool_calls tool_errors "
+    "component_id model_id model_calls metered_calls cache_read_tokens reasoning_tokens "
+    "ttft_ms tool_name tool_calls tool_errors "
     "step_id step_name workflow_steps step_errors trace_enabled trace_sample_rate".split()
 )
 RUN_ID = re.compile(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
