@@ -19,7 +19,7 @@ from openinference.instrumentation.agno import AgnoInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
-from probe import ProbeModel, probe_spec
+from probe import ProbeModel, agui, probe_spec
 
 from app import registry
 from app.api.middleware import RequestMiddleware
@@ -309,15 +309,9 @@ async def test_existing_instrumentor_cannot_export_payloads(
                 assert instrumentor.is_instrumented_by_opentelemetry == (not direct_stream)
                 reply = await client.post(
                     "/api/probe/agui",
-                    json={
-                        "threadId": "private-thread",
-                        "runId": "private-raw-id",
-                        "messages": [{"id": "m", "role": "user", "content": "private-stream"}],
-                        "state": {},
-                        "tools": [],
-                        "context": [],
-                        "forwardedProps": {},
-                    },
+                    json=agui(
+                        "private-stream", thread_id="private-thread", run_id="private-raw-id"
+                    ),
                 )
                 assert "RUN_FINISHED" in reply.text and "private-raw-id" in reply.text
         assert [span.name for span in exporter.get_finished_spans()] == ["incoming"]

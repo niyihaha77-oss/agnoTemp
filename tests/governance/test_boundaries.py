@@ -1,5 +1,6 @@
 """用内存中的拟议改动验证边界。绝不向正式目录放入示例测试。"""
 
+import ast
 import io
 import json
 import os
@@ -34,12 +35,22 @@ PROPOSAL = (
 class SourceTest(unittest.TestCase):
     def test_docker_checks_the_project_config_used_at_runtime(self):
         dockerfile = (policy.ROOT / "Dockerfile").read_text(encoding="utf-8")
-        before, check, after = dockerfile.partition("RUN python scripts/check_boundaries.py")
-        self.assertTrue(check)
+        stages = {"checked": [], "runtime": []}
+        stage = ""
+        for raw in dockerfile.splitlines():
+            line = " ".join(raw.split())
+            if line.startswith("FROM "):
+                stage = line.split()[-1]
+            elif stage in stages and line and not line.startswith("#"):
+                stages[stage].append(line)
+        checked = stages["checked"]
+        scan = "RUN python scripts/check_boundaries.py --no-dialog --action docker"
+        self.assertIn(scan, checked)
+        before = checked[: checked.index(scan)]
         self.assertIn("COPY backend/pyproject.toml ./backend/pyproject.toml", before)
-        runtime = after.partition(" AS runtime")[2]
-        self.assertIn("COPY --from=checked /check/backend/pyproject.toml .", runtime)
-        self.assertNotIn("COPY backend/pyproject.toml", runtime)
+        self.assertIn("COPY --from=checked /check/backend/pyproject.toml .", stages["runtime"])
+        for line in stages["runtime"]:
+            self.assertFalse(line.startswith("COPY backend/pyproject.toml "), line)
 
     def test_backend_test_settings_are_isolated_but_dev_dependencies_are_allowed(self):
         project = "backend/pyproject.toml"
@@ -294,8 +305,10 @@ class WorkflowTest(unittest.TestCase):
             "governance": ("tests.governance.test_boundaries",),
             "archive": (
                 "tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme",
+                "tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes",
             ),
             "standalone": (
+                "tests.scaffold.test_template.TemplateTest.test_development_skill_metadata",
                 "tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite",
             ),
             "platform": (
@@ -330,13 +343,28 @@ class WorkflowTest(unittest.TestCase):
         }
         for group, targets in required.items():
             for target in targets:
-                # pytest 可选文件，unittest 可选测试类或模块。前端按文件精确匹配。
-                selected = GROUPS[group]
-                separator = "::" if group in PYTEST else "."
-                covered = target in selected or (
-                    group != "workbench" and any(target.startswith(s + separator) for s in selected)
-                )
-                self.assertTrue(covered, f"{group} 缺少 {target}")
+                self.assert_ci_target(group, target)
+
+    def assert_ci_target(self, group, target):
+        selected = GROUPS[group]
+        if group == "workbench":
+            self.assertIn(target, selected)
+            self.assertTrue((policy.ROOT / "frontend" / target).is_file(), target)
+        elif group in PYTEST:
+            path, name = target.split("::")
+            self.assertTrue(path in selected or target in selected, f"{group} 缺少 {target}")
+            # 边界作业只有标准库。直接检查顶层定义，不导入后端和模型依赖。
+            module = ast.parse((policy.ROOT / "backend" / path).read_bytes())
+            functions = (ast.FunctionDef, ast.AsyncFunctionDef)
+            self.assertIn(name, [n.name for n in module.body if isinstance(n, functions)], target)
+        else:
+            self.assertTrue(
+                any(target == s or target.startswith(s + ".") for s in selected), target
+            )
+            loader = unittest.TestLoader()
+            suite = loader.loadTestsFromName(target)
+            self.assertFalse(loader.errors, target)
+            self.assertGreater(suite.countTestCases(), 0, target)
 
     def test_ci_forwards_selected_tests_and_failure_status(self):
         for group in (*PYTEST, "workbench"):
@@ -370,6 +398,15 @@ class WorkflowTest(unittest.TestCase):
         with patch.dict(GROUPS, {"protocols": ("tests/test_agent.py",)}):
             with self.assertRaisesRegex(AssertionError, "test_http.py"):
                 self.assert_required_coverage()
+        for group, target in (
+            ("protocols", "tests/test_http.py::test_removed"),
+            ("platform", "tests.packaging.test_build.BuildTest.test_removed"),
+        ):
+            with (
+                self.subTest(target=target),
+                self.assertRaisesRegex(AssertionError, "test_removed"),
+            ):
+                self.assert_ci_target(group, target)
 
 
 class ConfirmationTest(unittest.TestCase):

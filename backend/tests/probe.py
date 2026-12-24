@@ -93,10 +93,10 @@ def events(response):
     return [json.loads(row[5:]) for row in response.text.splitlines() if row.startswith("data:")]
 
 
-def agui(text):
+def agui(text, *, run_id="run", thread_id="thread"):
     return {
-        "threadId": "thread",
-        "runId": "run",
+        "threadId": thread_id,
+        "runId": run_id,
         "messages": [{"id": "m", "role": "user", "content": text}],
         "state": {},
         "tools": [],

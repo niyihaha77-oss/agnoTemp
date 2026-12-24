@@ -139,6 +139,6 @@ OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，�
 从 `backend/` 指定 `tests/` 下的文件或用例，pytest 会加载 [tests/pytest.ini](tests/pytest.ini)，自动启用异步用例。需要分支覆盖统计时使用 `uv run --locked pytest -q --cov --cov-report=term-missing tests/test_registry.py`。该命令按 [tests/.coveragerc](tests/.coveragerc) 统计 `app/`，结果只代表所选用例。IDE 工作目录设为 `backend/`，必要时显式传 `-c tests/pytest.ini`。
 
 - 验证空项目、鉴权和错误处理时执行 `uv run --locked pytest -q tests/test_http.py`。
-- 修改工厂、注册或模型适配时按 [Agno 规范](AGENTS.md#按修改选测试)选文件。协议探针只在 `tests/` 中使用，不参与服务启动。
-- 静态资源验收前在 `frontend/` 完成 `pnpm install --frozen-lockfile` 和 `pnpm run build`，回到 `backend/` 运行 `uv run --locked pytest -q tests/test_ui_assets.py`。
+- 修改工厂、注册或模型适配时按 [Agno 规范](AGENTS.md#按修改选测试)选文件。后端测试用 [probe.py](tests/probe.py) 的 `agui(text)` 构造请求，按需指定 `run_id` 和 `thread_id`，用 `events(response)` 检查 HTTP 状态、事件流类型并读取分片。
+- 在 `frontend/` 完成 `pnpm install --frozen-lockfile` 和 `pnpm run build`，回到 `backend/` 运行 `uv run --locked pytest -q tests/test_ui_assets.py`。确认 `/home` 跳转到 `/home/index.html`，`/home/` 提供相同页面，脚本和样式均可加载。
 - 修改环境和资源时核对[环境与配置](../README.md#3-环境与配置)和[资源交付范围](../README.md#资源交付范围)。环境文件中包含真实值时不可提交。

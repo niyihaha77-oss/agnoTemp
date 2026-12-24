@@ -72,7 +72,7 @@ async def test_cancel_only_the_owned_run(
             path += "/events"
         else:
             path += "/agui"
-            data = {**agui("合成输入"), "runId": run_id}
+            data = agui("合成输入", run_id=run_id)
     cancel = f"/{kind}s/{entry}/runs/{run_id}/cancel"
     flow = workflow(Step(name="wait", executor=wait_step))
     async with (
@@ -148,9 +148,7 @@ async def test_cancelling_a_team_only_drains_its_own_workers(settings, monkeypat
     async with connect(settings, monkeypatch, tool_team(lookup, [])) as api, asyncio.timeout(8):
         tasks = [
             asyncio.create_task(
-                api.post(
-                    "/api/group/agui", headers=h, json={**agui("probe"), "runId": h["X-Run-ID"]}
-                )
+                api.post("/api/group/agui", headers=h, json=agui("probe", run_id=h["X-Run-ID"]))
             )
             for h in (first, other)
         ]
@@ -196,9 +194,7 @@ async def test_cancel_during_final_delivery_does_not_affect_a_later_run(
 
     monkeypatch.setattr(ValidatedStreamAgent, "arun", deliver)
     async with connect(settings, monkeypatch, probe_spec(schema=Normalized)) as api:
-        result = await api.post(
-            "/api/probe/agui", headers=h, json={**agui("合成"), "runId": run_id}
-        )
+        result = await api.post("/api/probe/agui", headers=h, json=agui("合成", run_id=run_id))
         assert [response.status_code for response in replies] == [202]
         assert events(result)[-1]["type"] == "RUN_FINISHED"
         assert service_logs("run.finished")[-1]["outcome"] == "success"
@@ -209,7 +205,7 @@ async def test_cancel_during_final_delivery_does_not_affect_a_later_run(
 
 async def test_control_headers_and_stream_identity(settings, monkeypatch, service_logs):
     h = headers()
-    body = {**agui("合成"), "runId": h["X-Run-ID"]}
+    body = agui("合成", run_id=h["X-Run-ID"])
     async with connect(settings, monkeypatch, probe_spec(), workflow(finish)) as api:
         for invalid in [{"X-Run-Key": "bad"}, {"X-Run-ID": "bad"}, {"X-Run-ID": uuid4().hex}]:
             response = await api.post("/api/probe/agui", json=body, headers={**h, **invalid})
@@ -285,7 +281,7 @@ async def test_idle_heartbeat_does_not_extend_deadline(settings, monkeypatch, en
     flow = workflow(Step(name="work", executor=wait_step))
     h = headers()
     path = f"/api/{entry}/agui"
-    body = {**agui("合成"), "runId": h["X-Run-ID"]}
+    body = agui("合成", run_id=h["X-Run-ID"])
     if entry == "pipe":
         path, body = "/api/pipe/events", {"text": "合成"}
     async with connect(settings, monkeypatch, probe_spec(), GROUP, flow) as api, asyncio.timeout(5):

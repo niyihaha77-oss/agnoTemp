@@ -16,7 +16,7 @@
 
 将合成数据放在 `tests/`、`backend/tests/` 或 `frontend/tests/`，例如 `tests/integration/data/events.jsonl`、`backend/tests/data/catalog.json`、`frontend/tests/browser.json`。独立服务支持小写的 `.json`、`.jsonl`、`.yaml`、`.yml`、`.csv`、`.txt`。提交后数据随开发包交付，三处测试目录都不进入 Docker 构建上下文。JSONL、CSV 和 TXT 夹具保留原始换行，便于复现分片与换行问题。
 
-检查[资源交付范围](../README.md#资源交付范围)时，运行下方 `tests.scaffold.test_template` 模块。它会在临时目录验证 Git 忽略规则、ZIP 文件内容和独立服务。Docker 用例使用合成文件和项目的 `.dockerignore`，由 BuildKit 导出实际可复制的文件清单，无需拉取基础镜像。没有可用的 Linux 容器引擎时该用例跳过，交付前应在可用环境补验。
+检查[资源交付范围](../README.md#资源交付范围)时，运行 `tests.scaffold.test_template`。用例在临时仓库分别验证 `.gitignore` 和 `export-ignore`，后者使用已登记到临时索引的合成文件。独立服务对比生成前后的文件集合，单独核对启动入口、团队钩子和技能文件。Docker 用例由 BuildKit 导出实际可复制的合成文件清单，无需拉取基础镜像。没有 Linux 容器引擎时该用例跳过，交付前应在可用环境补验。
 
 ## 离线评测
 
@@ -57,7 +57,7 @@ uv run python -m tests check tests.scaffold.test_environment
 
 [Scaffold checks](../.github/workflows/boundaries.yml) 在拉取请求和推送到 `main` 时运行。先检查测试边界、源码包和独立服务中的三个开发技能，再验证空项目、实际注册清单、组合调用、执行限制、工具、日志脱敏、本机追踪和[手册示例](../documents/Agent开发操作手册.md)。技能检查核对文件与元数据，不调用模型。[自动选择和确认流程](../documents/Agent开发操作手册.md#先确认架构)需在 Codex 会话中验证。
 
-GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。[工作流测试](governance/test_boundaries.py)独立核对关键用例，防止调整分组时漏掉必要检查。pytest 可按文件选取，unittest 也可按类或模块选取。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
+GitHub、Forgejo 和本机共用 [CI 用例清单](ci.py)。[工作流测试](governance/test_boundaries.py)独立检查关键用例。即使选中整个文件或模块，也会检查指定的 pytest 顶层函数是否存在、unittest 用例是否能加载。前端按文件核对。`ci` 每次只运行指定组，单个文件或用例仍用 `check`、pytest 或 Vitest。下面按工作流顺序列出命令，按变更选择需要的组。
 
 | 组名 | 核对内容 |
 | --- | --- |
@@ -116,7 +116,7 @@ uv run --project backend --locked python -X utf8 -m tests check tests.scaffold.t
 
 ### 自建仓库的工作流
 
-[自建仓库工作流](../.forgejo/workflows/ci.yml)在 Gitea 或 Forgejo 上执行同一组检查。通过 uv 调用 Python，优先使用运行器已有的 pnpm。运行器负责检出源码，需预装 Git 2.36+、uv 0.11+、Bash 和带 Corepack 的 Node.js 22。uv 按根目录的 `.python-version` 选择 Python 3.13。请按运行器标签设置 `runs-on`，Gitea 项目将工作流放在 `.gitea/workflows/`。调整组内用例只改 [ci.py](ci.py)。新增分组或调整执行顺序时，同步两份工作流和本地复现步骤。
+[自建仓库工作流](../.forgejo/workflows/ci.yml)在 Gitea 或 Forgejo 上执行同一组检查。通过 uv 调用 Python，优先使用运行器已有的 pnpm。运行器负责检出源码，需预装 Git 2.36+、uv 0.11+、Bash 和带 Corepack 的 Node.js 22。uv 按根目录的 `.python-version` 选择 Python 3.13。请按运行器标签设置 `runs-on`，Gitea 项目将工作流放在 `.gitea/workflows/`。调整分组选择器时修改 [ci.py](ci.py)。重命名关键用例时同步更新[工作流测试](governance/test_boundaries.py)中的独立清单。新增分组或调整执行顺序时，同步两份工作流和本地复现步骤。
 
 ### 本机平台验收
 
@@ -156,7 +156,7 @@ Workflow 的 `steps` 按固定的完成顺序列出步骤名，覆盖完整运�
 
 在 `frontend/` 执行 `pnpm test tests/agents.test.ts` 可检查定制组件、默认输入、样例和代理规则。`test_current_project` 与 `platform` 还会检查真实清单中每个入口的 JSON 与流式路径能否命中开发和预览代理，覆盖通用页面。路径按原文登记，传输时自动编码。同名入口通过 ID 选择并核对展示名。新增[自定义接口](../frontend/README.md#自定义接口代理)后先通过 Vite 联调，再做容器验收。
 
-`smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都需要独立的合成输入与预期输出。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 用 `stepId` 核对同名步骤配对，存在固定完成顺序时还可设置 `steps`。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对清单能力、页面预期、`/openapi.json` 路由和页面选择器。
+`smoke` 在调用前比对 `/api/v1/catalog`、三种原生清单与 [SAMPLES](integration/smoke.py)。每个公开入口都要登记合成输入，`Sample.expected` 使用独立填写的完整字典，比较时区分布尔值与数字。用 `Sample.json_path` 和 `stream_path` 指定非默认路径，用 `fields` 提交附加 JSON 字段。Workflow 用 `stepId` 核对同名步骤配对，存在固定完成顺序时还可设置 `steps`。AG-UI 只接收正文，若与带参数的 HTTP 结果有意不同，单独提供 `stream_expected`。`platform` 还会核对清单能力、页面预期、`/openapi.json` 路由和页面选择器。
 
 在 `backend/` 运行 `uv run --locked pytest -q tests/test_control.py tests/test_harness.py`。核对心跳、取消、后台和恢复请求被拒绝、显式会话库的传递，以及迟到结果被丢弃后只记录一次超时。用例使用合成输入和内存存储，无需配置数据库。浏览器等待时限与事件配对分别在 `frontend/tests/contracts.test.ts`、`frontend/tests/stream.test.ts` 验证。部署页面检查窄屏请求示例、步骤编号和诊断元数据。
 

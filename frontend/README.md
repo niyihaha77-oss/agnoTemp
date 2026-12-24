@@ -106,6 +106,8 @@ pnpm test tests/Workbench.test.tsx
 pnpm run build
 ```
 
+首次拉取时，定制组件和页面样例均为空，`agents.test.ts` 会跳过样例检查。任一侧有登记时就会执行检查，定制组件缺少样例时检查失败。空页面的接入指引和运行按钮由 `Workbench.test.tsx` 验证。
+
 `pnpm run build` 先检查 TypeScript，再得到 `dist/index.html`、`index.js`、`index.css` 和 `assets/` 中的分块文件。保留完整目录，部署路径为 `/home/`。本地预览用 `pnpm run preview`，地址为 [4173 端口](http://127.0.0.1:4173/home/)。
 
 在[页面验收样例](tests/previewCases.ts)中用 `text` 登记原始输入。默认载入、「填入示例」和手动粘贴时，调试台都把 CRLF 和 CR 统一为 LF，保留草稿的首尾空白。计数和发送时去除首尾 Unicode 空白，正文允许 1 至 6000 个 Unicode 码点，内部空白计入长度。「请求示例」按同样规则处理入口自带的正文。

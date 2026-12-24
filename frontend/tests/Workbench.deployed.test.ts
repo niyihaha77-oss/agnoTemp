@@ -108,14 +108,12 @@ async function runCase(page: Page, base: string, agent: Entry, sample: PreviewCa
     expect(response.headers()['x-run-id'], label).toBe(runId)
     expect(response.headers()['x-run-key'], label).toBeUndefined()
     const body = response.request().postDataJSON()
-    if (!jsonBody) {
-      expect(body.runId, label).toBe(runId)
-      expect(body.threadId, label).not.toBe(runId)
-    }
-    expect(jsonBody ? body.text : body.messages[0].content, label).toBe(submitted)
     if (jsonBody) {
       expect(body, label).toEqual({ ...sample.fields, text: submitted })
-      if (sample.fields) expect(body, label).toMatchObject(sample.fields)
+    } else {
+      expect(body.runId, label).toBe(runId)
+      expect(body.threadId, label).not.toBe(runId)
+      expect(body.messages[0].content, label).toBe(submitted)
     }
     if (mode === 'json') {
       httpResult = JSON.parse(agent.decode(await response.json()).json)

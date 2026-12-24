@@ -69,7 +69,7 @@ async def test_agui_isolates_simultaneous_runs(
     async with connect(settings, monkeypatch, spec) as client:
 
         async def submit(text):
-            body = {**agui(text), "runId": text, "threadId": text}
+            body = agui(text, run_id=text, thread_id=text)
             headers = {"X-Correlation-ID": f"req-{text}"}
             stream = events(await client.post(f"/api/{key}/agui", json=body, headers=headers))
             assert stream[-1]["type"] == "RUN_FINISHED"

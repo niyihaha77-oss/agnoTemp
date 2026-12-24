@@ -178,7 +178,7 @@ async def test_bearer_covers_custom_and_native_routes(
 
 
 async def run_stream(registered_client):
-    request = {**agui("0123456789 流式片段"), "threadId": "thread-demo", "runId": "run-demo"}
+    request = agui("0123456789 流式片段", thread_id="thread-demo", run_id="run-demo")
     response = await registered_client.post("/api/probe/agui", json=request)
     return read_events(response)
 

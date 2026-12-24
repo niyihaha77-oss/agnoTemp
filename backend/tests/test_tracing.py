@@ -170,19 +170,11 @@ async def test_agui_run_id_never_records_the_bearer(
             reply = await client.post(
                 "/api/probe/agui",
                 headers={"Authorization": f"Bearer {key}", "X-Correlation-ID": run_id},
-                json={
-                    "threadId": "thread",
-                    "runId": run_id,
-                    "messages": [{"id": "m", "role": "user", "content": "ok"}],
-                    "state": {},
-                    "tools": [],
-                    "context": [],
-                    "forwardedProps": {},
-                },
+                json=agui("ok", run_id=run_id),
             )
-            events = [json.loads(s[5:]) for s in reply.text.splitlines() if s.startswith("data:")]
-            assert events[-1]["type"] == "RUN_FINISHED"
-            assert events[-1]["runId"] == run_id
+            frames = events(reply)
+            assert frames[-1]["type"] == "RUN_FINISHED"
+            assert frames[-1]["runId"] == run_id
             assert reply.headers["x-correlation-id"] != key
     assert key not in caplog.text
     first, second = service_logs("run.finished")
@@ -418,15 +410,7 @@ async def test_concurrent_json_and_failed_stream_are_separate(options, monkeypat
             client.post(
                 "/api/probe/agui",
                 headers={"X-Correlation-ID": "req-b"},
-                json={
-                    "threadId": "private-thread",
-                    "runId": "private-run",
-                    "state": {},
-                    "tools": [],
-                    "messages": [{"id": "m", "role": "user", "content": "private-input"}],
-                    "context": [],
-                    "forwardedProps": {},
-                },
+                json=agui("private-input", thread_id="private-thread", run_id="private-run"),
             ),
         )
         assert normal.status_code == stream.status_code == 200

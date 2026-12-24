@@ -354,6 +354,10 @@ class WorkflowSmokeTest(unittest.TestCase):
 
 
 class ShortOutputTest(unittest.TestCase):
+    def test_sample_rejects_callbacks_before_any_request(self):
+        with self.assertRaisesRegex(TypeError, "expected"):
+            Sample("输入", lambda result: False)
+
     def run_flag(self, chunks, site=None, *, value=True):
         result = {"ok": True}
 

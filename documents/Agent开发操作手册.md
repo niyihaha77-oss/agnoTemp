@@ -268,7 +268,7 @@ ENTRIES: tuple[Definition, ...] = (FIRST_LINE,)
 
 工厂默认读取同目录的 `prompt.md`。普通实例与流式实例拥有同一个 ID 和输出模型，使用三条独立入口。业务 JSON、原生 `message` 与 AG-UI 的每条用户正文共用 `TextRequest` 的文本约束。AG-UI 至少发送一条用户文本消息，同一条消息的文本块按顺序拼接。原生接口保留通过校验的原文。可选的参数扩展见[扩展 JSON 请求字段](#扩展-json-请求字段)。
 
-在 `tests/integration/smoke.py` 的 `SAMPLES: dict[str, Sample] = {}` 声明之后加入下列代码。保留已有样例。注册表测试会比对所有公开入口与接口样例的 ID，运行前必须同时完成登记。
+在 `tests/integration/smoke.py` 的 `SAMPLES: dict[str, Sample] = {}` 声明之后加入下列代码，保留已有样例。`Sample` 的第二个参数 `expected` 是预期的完整 JSON 对象，用 Python 字典独立填写。传入回调会在登记时触发 `TypeError`。运行注册表测试前，确保每个公开入口都已登记同名样例。
 
 ```python example=agent file=tests/integration/smoke.py
 SAMPLES["first_line"] = Sample("春日计划\n确定范围", {"line": "春日计划"})

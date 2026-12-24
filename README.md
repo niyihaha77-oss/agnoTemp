@@ -308,7 +308,7 @@ ID 以小写字母开头，单词由小写字母或数字组成，用单个下�
 | 修改分片处理 | `frontend` | `pnpm test tests/stream.test.ts` |
 | 前端测试类型 | `frontend` | `pnpm run typecheck:tests` |
 | 生产前端构建 | `frontend` | `pnpm run build` |
-| 调试台静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
+| 调试台 `/home` 跳转和静态文件 | `backend` | 构建前端后执行 `uv run --locked pytest -q tests/test_ui_assets.py` |
 | 测试边界检查 | 根目录 | `uv run python scripts/check_boundaries.py --no-dialog` |
 | 冒烟判定回归 | 根目录 | `uv run python -m tests check tests.integration.test_smoke` |
 | 历史资源与上传契约 | 根目录 | 用[迁移验收](tests/README.md#迁移验收)记录旧版基线并与新版比较 |

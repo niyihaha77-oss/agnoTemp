@@ -114,8 +114,10 @@ class BuildTest(unittest.TestCase):
         listener = result.stdout.strip()
         self.assertEqual(listener, "127.0.0.1:7777")
         nginx = (ROOT / "deploy/nginx.conf").read_text(encoding="utf-8")
-        self.assertIn(f"proxy_pass http://{listener};", nginx)
+        # 只匹配生效的单行指令，允许缩进、额外空白和行尾注释。
+        active = {" ".join(line.partition("#")[0].split()) for line in nginx.splitlines()}
         for directive in (
+            f"proxy_pass http://{listener};",
             "client_max_body_size 1m;",
             "include /etc/nginx/agno-routes/*.conf;",
             "proxy_set_header Host $http_host;",
@@ -125,7 +127,7 @@ class BuildTest(unittest.TestCase):
             "proxy_read_timeout 120s;",
             "proxy_hide_header X-Run-Key;",
         ):
-            self.assertIn(directive, nginx)
+            self.assertIn(directive, active)
 
     def run_script(self, stage: str, expected: int, calls: list[str], *, existing=True):
         with tempfile.TemporaryDirectory() as tmp:

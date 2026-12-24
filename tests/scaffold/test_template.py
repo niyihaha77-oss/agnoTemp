@@ -55,6 +55,7 @@ RESOURCES = (
     ),
 )
 
+PROJECT_SKILLS = ("agno-architecture", "agno-entry-development", "agno-frontend-design")
 DEVELOPMENT_SKILLS = (
     ".agents/skills/authoring/SKILL.md",
     ".agents/skills/authoring/agents/openai.yaml",
@@ -434,20 +435,21 @@ class TemplateTest(unittest.TestCase):
                 )
 
             git("init", "--quiet")
-            for name in (".gitignore", ".gitattributes"):
-                shutil.copy(ROOT / name, root)
+            shutil.copy(ROOT / ".gitattributes", root)
             private = root / "backend/app/config/dev.openai.local.yml"
             private.parent.mkdir(parents=True, exist_ok=True)
-            private.write_text("api_key: synthetic-only\n", encoding="utf-8")
+            private.write_bytes(b"api_key: synthetic-only\n")
             example = private.with_name("openai.example.yml")
             shutil.copy(ROOT / "backend/app/config/openai.example.yml", example)
             excluded = root / "frontend/src/features/secrets/index.tsx"
             excluded.parent.mkdir(parents=True, exist_ok=True)
             excluded.write_bytes(b"")
-            self.assertIn(
-                b"export-ignore: set",
-                git("check-attr", "export-ignore", "--", excluded.relative_to(root).as_posix()),
-            )
+            # 先在临时索引登记两个合成文件，让归档排除规则独立于 .gitignore 接受验证。
+            protected = [p.relative_to(root).as_posix() for p in (private, excluded)]
+            git("add", "--", *protected)
+            for name in protected:
+                self.assertIn(b"export-ignore: set", git("check-attr", "export-ignore", "--", name))
+            shutil.copy(ROOT / ".gitignore", root)
             for name in (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -460,8 +462,8 @@ class TemplateTest(unittest.TestCase):
             git("diff", "--cached", "--check")
             tree = git("write-tree").decode().strip()
             with zipfile.ZipFile(io.BytesIO(git("archive", "--format=zip", tree))) as archive:
-                self.assertNotIn(private.relative_to(root).as_posix(), archive.namelist())
-                self.assertNotIn(excluded.relative_to(root).as_posix(), archive.namelist())
+                for name in protected:
+                    self.assertNotIn(name, archive.namelist())
                 self.assertIn(b'api_key: ""', archive.read(example.relative_to(root).as_posix()))
                 self.assertNotIn(".agents/skills/authoring.zip", archive.namelist())
                 for name in (*RESOURCES, *TEST_DATA, *DEVELOPMENT_SKILLS):
@@ -514,9 +516,28 @@ class TemplateTest(unittest.TestCase):
             files = [p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()]
             self.assertCountEqual(files, runtime)
 
+    def test_development_skill_metadata(self):
+        for skill in PROJECT_SKILLS:
+            folder = ROOT / ".agents/skills" / skill
+            instructions = (folder / "SKILL.md").read_text(encoding="utf-8")
+            self.assertTrue(instructions.startswith("---\n"), skill)
+            header, end, _ = instructions[4:].partition("\n---\n")
+            self.assertTrue(end, skill)
+            self.assertIn(f"name: {skill}", header.splitlines())
+            self.assertRegex(header, r"(?m)^description:[ \t]+\S", skill)
+            metadata = (folder / "agents/openai.yaml").read_text(encoding="utf-8")
+            self.assertRegex(metadata, r"(?m)^ +display_name:[ \t]+\S", skill)
+            self.assertIn(f"${skill}", metadata)
+            self.assertNotRegex(metadata, r"allow_implicit_invocation:\s*false\b", skill)
+
     def test_standalone_copy_omits_local_data_and_rejects_overwrite(self):
+        def inventory(folder):
+            return {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
+
         with tempfile.TemporaryDirectory() as tmp:
             root = copy_template(tmp)
+            # 先记录干净副本。生成后必须恰好增加合成的交付资源，不能带入本机文件。
+            expected = inventory(root)
             private = [
                 *LOCAL_ONLY,
                 "backend/app/config/dev.env",
@@ -534,19 +555,10 @@ class TemplateTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b"{}" if name in delivered else b"local")
             service = create_service("data-check", root)
+            self.assertSetEqual(inventory(service), expected | set(delivered))
             self.assertFalse(list((service / ".agents/skills").rglob("*.zip")))
-            for skill in ("agno-architecture", "agno-entry-development", "agno-frontend-design"):
+            for skill in PROJECT_SKILLS:
                 folder = Path(".agents/skills") / skill
-                instructions = (service / folder / "SKILL.md").read_text(encoding="utf-8")
-                self.assertTrue(instructions.startswith("---\n"), skill)
-                header, end, _ = instructions[4:].partition("\n---\n")
-                self.assertTrue(end, skill)
-                self.assertIn(f"name: {skill}", header.splitlines())
-                self.assertRegex(header, r"(?m)^description:[ \t]+\S", skill)
-                metadata = (service / folder / "agents/openai.yaml").read_text(encoding="utf-8")
-                self.assertRegex(metadata, r"(?m)^ +display_name:[ \t]+\S", skill)
-                self.assertIn(f"${skill}", metadata)
-                self.assertNotRegex(metadata, r"allow_implicit_invocation:\s*false\b", skill)
                 for file in ("SKILL.md", "agents/openai.yaml"):
                     name = folder / file
                     self.assertEqual(
@@ -557,89 +569,25 @@ class TemplateTest(unittest.TestCase):
                 self.assertFalse((service / name).exists(), name)
             for name in delivered:
                 self.assertEqual((service / name).read_bytes(), (root / name).read_bytes(), name)
+            # 初始副本与生成器共用来源筛选，关键入口须独立核对。
             for name in (
-                "README.md",
-                "README.en.md",
-                "AGENTS.md",
-                "backend/app/agents/runner.py",
-                "backend/app/agents/factory.py",
+                "backend/app/main.py",
                 "backend/app/registry.py",
-                "backend/app/teams/__init__.py",
-                "backend/app/teams/factory.py",
-                "backend/app/workflows/runner.py",
-                "backend/app/harness/outputs.py",
-                "backend/app/harness/deadline.py",
-                "backend/app/tools/__init__.py",
-                "backend/app/skills/__init__.py",
-                "backend/app/core/profile.py",
-                "backend/app/core/observability.py",
-                "backend/app/core/tracing.py",
-                "backend/app/core/trace_report.py",
-                "backend/app/harness/execution.py",
-                "backend/app/models/factory.py",
-                "backend/app/models/observed.py",
-                "backend/app/models/azure.py",
-                "backend/app/models/local.py",
-                "backend/app/resources/agent_id.json",
-                "backend/app/api/routes.py",
-                "backend/app/api/middleware.py",
-                "backend/app/api/events.py",
-                "backend/app/api/control.py",
-                "backend/tests/test_control.py",
-                "frontend/src/features/catalog.tsx",
-                "documents/需求分析与架构选型指南.md",
-                "documents/日志与可观测性规范.md",
-                "tests/evals/evaluation.py",
-                "tests/evals/test_evaluation.py",
-                "backend/app/config/prod.env.example",
-                "backend/app/config/openai.example.yml",
-                "frontend/src/features/agents.ts",
-                "frontend/.env.example",
+                "frontend/index.html",
+                "frontend/src/main.tsx",
+                "frontend/src/pages/Workbench.tsx",
+                "Dockerfile",
+                "compose.yaml",
                 "deploy/entrypoint.sh",
-                "deploy/compose.openai.yaml",
-                "deploy/compose.tracing.yaml",
-                "build_.sh",
-                "scripts/docker_archive.py",
+                "deploy/nginx.conf",
+                "scripts/new_service.py",
                 "scripts/check_boundaries.py",
-                "scripts/check_env.py",
-                "scripts/codex_boundary.py",
                 ".codex/hooks.json",
                 ".githooks/pre-commit",
-                ".github/workflows/boundaries.yml",
+                "backend/tests/conftest.py",
+                "frontend/tests/vitest.config.ts",
                 "tests/__main__.py",
                 "tests/ci.py",
-                "tests/integration/smoke.py",
-                "tests/integration/test_smoke.py",
-                "tests/integration/migration.py",
-                "tests/integration/test_migration.py",
-                "tests/packaging/test_build.py",
-                "tests/governance/test_boundaries.py",
-                "tests/scaffold/test_template.py",
-                "tests/scaffold/test_environment.py",
-                "tests/scaffold/test_handbook.py",
-                "backend/tests/conftest.py",
-                "backend/tests/test_multipart.py",
-                "backend/tests/test_observability.py",
-                "backend/tests/test_tracing.py",
-                "backend/app/core/tracing.py",
-                "backend/app/core/trace_report.py",
-                "backend/tests/test_registry.py",
-                "backend/tests/pytest.ini",
-                "backend/tests/.coveragerc",
-                "frontend/tests/vitest.config.ts",
-                "frontend/tests/tsconfig.json",
-                "frontend/tests/agents.test.ts",
-                "frontend/tests/proxy.test.ts",
-                "frontend/tests/liveService.ts",
-                "frontend/tests/previewCases.ts",
-                "frontend/tests/Workbench.live.test.tsx",
-                "frontend/tests/Workbench.deployed.test.ts",
-                "tests/README.md",
-                "documents/Docker打包准则.md",
-                "compose.yaml",
-                "documents/Agent开发操作手册.md",
-                "backend/tests/probe.py",
-                "frontend/tests/probe.tsx",
             ):
                 self.assertTrue((service / name).is_file(), name)
             self.assertFalse((service / "scripts/tests").exists())

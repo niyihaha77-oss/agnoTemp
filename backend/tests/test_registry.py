@@ -5,7 +5,7 @@ from typing import Literal
 import httpx
 import pytest
 from agno.agent import Agent
-from probe import probe_spec
+from probe import agui, events, probe_spec
 from pydantic import BaseModel, RootModel
 from tests.integration.smoke import SAMPLES
 
@@ -61,24 +61,11 @@ async def test_one_definition_registers_json_native_and_stream(settings, monkeyp
         native = await client.post(f"/agents/{agent_id}/runs", data=form)
         assert native.status_code == 200
         assert native.json()["content"] == expected
-        stream = await client.post(
-            path + "/agui",
-            json={
-                "threadId": "thread",
-                "runId": "run",
-                "messages": [{"id": "message", "role": "user", "content": text}],
-                "state": {},
-                "tools": [],
-                "context": [],
-                "forwardedProps": {},
-            },
-        )
-        events = [json.loads(s[5:]) for s in stream.text.splitlines() if s.startswith("data:")]
-        assert stream.status_code == 200
-        assert events[0]["type"] == "RUN_STARTED"
-        assert events[-1]["type"] == "RUN_FINISHED"
-        assert not any(e["type"] == "RUN_ERROR" for e in events)
-        assert json.loads("".join(e.get("delta", "") for e in events)) == expected
+        frames = events(await client.post(path + "/agui", json=agui(text)))
+        assert frames[0]["type"] == "RUN_STARTED"
+        assert frames[-1]["type"] == "RUN_FINISHED"
+        assert not any(e["type"] == "RUN_ERROR" for e in frames)
+        assert json.loads("".join(e.get("delta", "") for e in frames)) == expected
 
 
 async def test_custom_json_maps_validated_fields_to_agent_input(

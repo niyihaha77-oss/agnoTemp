@@ -1,15 +1,18 @@
 """GitHub、Forgejo 和本机共用的定向用例。每组都可从仓库根单独运行。"""
 
+TEMPLATE = "tests.scaffold.test_template.TemplateTest"
+
 CHECKS = {
     "governance": ("tests.governance.test_boundaries",),
     "archive": (
-        "tests.scaffold.test_template.TemplateTest.test_documented_zip_matches_project_folder_and_readme",
-        "tests.scaffold.test_template.TemplateTest.test_git_ignores_local_files_but_keeps_team_hooks",
-        "tests.scaffold.test_template.TemplateTest.test_zip_preserves_resources_and_fixture_bytes",
+        f"{TEMPLATE}.test_documented_zip_matches_project_folder_and_readme",
+        f"{TEMPLATE}.test_git_ignores_local_files_but_keeps_team_hooks",
+        f"{TEMPLATE}.test_zip_preserves_resources_and_fixture_bytes",
     ),
     "standalone": (
-        "tests.scaffold.test_template.TemplateTest.test_standalone_copy_omits_local_data_and_rejects_overwrite",
-        "tests.scaffold.test_template.TemplateTest.test_service_setup_survives_edited_heading_and_folding",
+        f"{TEMPLATE}.test_development_skill_metadata",
+        f"{TEMPLATE}.test_standalone_copy_omits_local_data_and_rejects_overwrite",
+        f"{TEMPLATE}.test_service_setup_survives_edited_heading_and_folding",
     ),
     "platform": (
         "tests.evals.test_evaluation",

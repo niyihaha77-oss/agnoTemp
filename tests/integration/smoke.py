@@ -15,13 +15,17 @@ from uuid import uuid4
 @dataclass(frozen=True)
 class Sample:
     text: str
-    expected: dict | Callable[[dict], None]
+    expected: dict
     json_path: str | None = None
     stream_path: str | None = None
     label: str = ""
     fields: dict | None = None
     steps: tuple[str, ...] = ()
     stream_expected: dict | None = None
+
+    def __post_init__(self):
+        if not isinstance(self.expected, dict):
+            raise TypeError("Sample.expected 必须是独立填写的 JSON 对象")
 
 
 # 首次安装清单为空。每次注册都要补充独立的验收预期。
@@ -284,9 +288,7 @@ def check(port: int, *, check_page: bool = False, run_timeout: int = 10) -> None
             result = json.load(response)
         if not isinstance(result, dict):
             raise RuntimeError(f"{agent_id} 没有返回 JSON 对象")
-        if callable(sample.expected):
-            sample.expected(result)
-        elif not same_json(result, sample.expected):
+        if not same_json(result, sample.expected):
             raise RuntimeError(f"{agent_id} 内容与验收样例不符")
         count = compare_stream(
             request, stream_path, sample, result, workflow, require_step_ids="step-id" in features
