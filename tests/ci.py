@@ -40,6 +40,7 @@ PYTEST = {
         "tests/test_multipart.py",
         "tests/test_capabilities.py",
         "tests/test_task_context.py",
+        "tests/test_budget.py",
         "tests/test_observability.py",
         "tests/test_tracing.py",
     ),

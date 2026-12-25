@@ -122,6 +122,23 @@ Azure 适配器保留严格对象结构，将长度、数值范围、正则等�
 
 OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，使用 Bearer 鉴权和 `response_format.type=json_object`。Agno 在系统消息中添加输出字段说明。普通响应和流式最终结果均由 Pydantic 校验。配置与调试见[接入步骤](../documents/Agent开发操作手册.md#接入-openai-兼容接口)。
 
+## 整次运行预算
+
+默认只应用原有组件限额和超时。需要跨成员约束时，在业务应用创建后、接收请求前安装[预算中间件](app/harness/budget.py)。额度由服务端指定，不接受模型或请求参数覆盖。
+
+```python
+from app.harness.budget import BudgetMiddleware, RunLimits
+
+limits = RunLimits(tools=12, concurrency=3, tokens=24000, per_turn=4000)
+app.add_middleware(BudgetMiddleware, limits=limits)
+```
+
+独立 Python 调用用 `with limits.activate():` 包围 `await team.arun(...)` 或整个异步消费循环。未填的维度不限，tokens 与 per_turn 一起设置。移除中间件或作用域即可关闭。可另给协调成员绑定 [bounded-investigation](app/skills/bounded-investigation/SKILL.md) 引导优先级和停止重复查询，执行器独立强制限额。
+
+- 每次顶层运行分配一次，子工作流、Team、成员复用。每次进入项目模型适配器的工具执行前扣一次，失败不退。委派也计次，但等待成员时不占并发槽。并发限制覆盖叶子工具与异步生成器消费；叶子工具内再次嵌套启动工具会被拒绝，请用 Team 编排。已进入阻塞线程或外部系统的动作无法撤销。
+- 普通和流式每轮模型请求前同步预占 per_turn，不足即停止。按实际输入加输出结算，不重复加缓存和推理分项。缺任一项、失败或中断不退预占额，已知用量更高时补扣。预留应覆盖输入、工具定义及最大输出。若实际超出总额，拒绝继续和成功终态，已发生的费用和已发送的分片无法收回。
+- 范围为同一事件循环中经公共执行器和项目 ObservedModel 的异步调用。SDK 内部重试、模型外的普通函数步骤、自定义客户端、第三方工具内部 I/O 不单独扣次。限额约束下一轮准入，无法保证供应商账单硬上限；严格费用控制另需供应端配额。运行日志的工具开始事件可早于实际执行。内部错误码为 TOOL_BUDGET_EXCEEDED、TOKEN_BUDGET_EXCEEDED 或 NESTED_TOOL_LIMIT，对外沿用 RUN_FAILED。
+
 ## 按需上下文
 
 默认不保存历史也不注册分页工具。按需给 `build_structured_agent` 传入 `tools=(lookup, recall_history)`、`paged_context=True` 和 `skill_names=("task-context",)`。只要分页时省去 `recall_history`。运行时 [Skill](app/skills/task-context/SKILL.md) 提供取证指引，实际隔离和压缩由[工具适配器](app/tools/context.py)执行。离线模型需自行决定何时调用工具，见[多轮用例](tests/test_task_context.py)。
