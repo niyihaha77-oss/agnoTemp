@@ -136,6 +136,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
         ("Compose", ("docker", "compose", "version", "--short"), "安装 Compose 2.24.0 或更高版本"),
     ]
+    # 本机入口脚本回归要用 wait -n -p，容器运行使用镜像自己的 Bash。
+    # Windows 测试从 Git 安装目录定位 Bash，不按 PATH 查找。
+    if os.name != "nt":
+        checks.append(
+            ("Bash", ("bash", "--version"), "本机容器入口测试需要 Bash 5.1+，请检查 PATH")
+        )
     failed = False
     guides = ("AGENTS.md", "backend/AGENTS.md", "frontend/AGENTS.md")
     registry = "backend/app/registry.py"
@@ -152,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(f"[通过] SPRING_PROFILES_ACTIVE={profile}")
     for name, command, hint in checks:
-        optional = name in {"Docker", "Compose"} and not args.require_docker
+        optional = name == "Bash" or (name in {"Docker", "Compose"} and not args.require_docker)
         try:
             output = version(command)
             release = numbers(output)
@@ -174,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("未检测到 Linux 引擎")
                 display += " linux"
             if name == "Compose" and release < (2, 24, 0):
+                raise ValueError(display)
+            if name == "Bash" and release < (5, 1, 0):
                 raise ValueError(display)
         except ValueError as exc:
             print(f"[{'可选' if optional else '失败'}] {name} · {exc} · {hint}")

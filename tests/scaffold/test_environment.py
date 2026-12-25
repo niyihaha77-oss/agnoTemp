@@ -49,6 +49,7 @@ class EnvironmentTest(unittest.TestCase):
             "uv": "uv 0.11.25",
             "node": "v22.22.2",
             "pnpm": "11.28.5",
+            "bash": "GNU bash, version 5.1.0(1)-release",
             "docker": "29.7.2 linux",
             "compose": "v2.24.0-desktop.1",
             **overrides,
@@ -193,6 +194,22 @@ class EnvironmentTest(unittest.TestCase):
         with patch("os.access", return_value=False):
             _, report = self.run_checks(hooks={"config": ".githooks"})
             self.assertIn("不可执行", report)
+
+    @unittest.skipIf(os.name == "nt", "Windows 入口测试单独查找 Git Bash")
+    def test_entrypoint_bash_requirement_is_advisory(self):
+        for change in (
+            {"missing": "bash"},
+            {"bash": "GNU bash, version 3.2.57(1)-release"},
+            {"bash": "5.0.18"},
+        ):
+            with self.subTest(change=change):
+                status, report = self.run_checks("--require-docker", **change)
+                self.assertEqual(status, 0)
+                self.assertIn("[可选] Bash", report)
+                self.assertIn("5.1", report)
+        status, report = self.run_checks()
+        self.assertEqual(status, 0)
+        self.assertIn("[通过] Bash 5.1.0", report)
 
     def test_container_requirements_are_optional_for_local_development(self):
         for change in (

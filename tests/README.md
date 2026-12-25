@@ -80,6 +80,8 @@ JSON 就是最终成果时直接使用 `eval`。有额外必验项且响应可�
 
 使用 uv 和 Python 3.13。按本次变更选命令，`check` 必须给出具体模块或用例。镜像脚本回归需要 Bash，Windows 可用 Git Bash。
 
+`tests.scaffold.test_environment` 和 `tests.packaging.test_build` 会在本机执行容器入口脚本。脚本用到关联数组和 `wait -n -p`，需要 Bash 5.1 及以上。macOS 自带的 Bash 3.2 会报 `declare: -A: invalid option`。请将新版 Bash 所在目录放到当前终端的 `PATH` 前面，用 `bash --version` 确认后再运行测试。仅启动本机服务或通过 Compose 启动镜像无需升级宿主机 Bash。
+
 ```sh
 uv run python -m tests check tests.governance.test_boundaries
 uv run python -m tests check tests.integration.test_smoke
