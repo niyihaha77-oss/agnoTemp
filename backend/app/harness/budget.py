@@ -108,7 +108,8 @@ class Budget:
             used = max(self.limits.per_turn, incoming or 0, outgoing or 0)
         self.remaining += self.limits.per_turn - used
         if self.remaining < 0:
-            self._stop("TOKEN_BUDGET_EXCEEDED")
+            # 让 SDK 先登记已经发生的模型用量。后续工具、模型与成功终态均会检查。
+            self.failure = "TOKEN_BUDGET_EXCEEDED"
 
 
 def current_budget() -> Budget | None:

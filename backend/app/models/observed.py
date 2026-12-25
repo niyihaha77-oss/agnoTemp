@@ -9,6 +9,7 @@ from time import perf_counter, time_ns
 from agno.models.response import ModelResponse, ModelResponseEvent
 
 from app.core.tracing import record_detail
+from app.harness.budget import BudgetExceeded
 from app.harness.execution import active_run, error_code, milliseconds
 
 
@@ -43,6 +44,9 @@ def _observe_model(model, kwargs):
     outcome = "error"
     try:
         yield
+    except BudgetExceeded:
+        # 未通过预占的下一轮尚未调用模型，不计入失败请求。
+        raise
     except (asyncio.CancelledError, GeneratorExit):
         failure = "RUN_CANCELLED"
         outcome = "cancelled"

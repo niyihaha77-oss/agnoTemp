@@ -98,13 +98,14 @@ async def test_team_exhaustion_blocks_success(settings, monkeypatch, service_log
     if reason == "tokens":
         assert len(calls) <= 2
     [row] = service_logs("run.finished")
+    assert row["model_calls"] == len(calls)
     assert row["error_code"] == (
         "TOKEN_BUDGET_EXCEEDED" if reason == "tokens" else "TOOL_BUDGET_EXCEEDED"
     )
 
 
 @pytest.mark.parametrize("used,expected", [(None, 6), (3, 7), (0, 10), (5, 5), (12, -2)])
-async def test_charge_actual_or_keep_reservation(used, expected):
+async def test_charge_actual_or_keep_reservation(used, expected, service_logs):
     reserved = []
 
     class Meter(ProbeModel):
@@ -132,6 +133,24 @@ async def test_charge_actual_or_keep_reservation(used, expected):
         else:
             assert (await agent.arun("go")).content.value == "ok"
     assert reserved[0].remaining == expected
+    [row] = service_logs("run.finished")
+    assert row["model_calls"] == 1
+    if used:
+        assert row["input_tokens"] == used
+
+
+async def test_partial_usage_no_refund_and_nested_tool_fails_closed():
+    budget = Budget(RunLimits(concurrency=1, tokens=20, per_turn=6))
+    budget.reserve_turn()
+    budget.settle(None, 2)
+    assert budget.remaining == 14
+    budget.reserve_turn()
+    budget.settle(7, None)
+    assert budget.remaining == 7
+    with pytest.raises(BudgetExceeded, match="NESTED_TOOL_LIMIT"):
+        async with budget.slot("outer"), budget.slot("inner"):
+            pytest.fail("不应执行嵌套工具")
+    assert not budget.slots.locked()
 
 
 async def test_cancel_waiter_and_holder_release_slots():
