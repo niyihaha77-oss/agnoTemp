@@ -19,6 +19,7 @@
 - 新 PRD、技术方案或重大变更先用[需求分析与架构选型](.agents/skills/agno-architecture/SKILL.md)。本轮只分析，给出建议并请求确认后停下。即使材料同时涉及前后端，也等用户确认后再使用开发技能。
 - 方案确认后，新增或修改 Agent、Team、Workflow 公开入口时使用[入口开发与联调](.agents/skills/agno-entry-development/SKILL.md)。
 - 涉及组件选型、页面设计或定制结果展示时使用[前端选型与视觉规范](.agents/skills/agno-frontend-design/SKILL.md)。跨端开发同时使用两项相关技能，仅后端改动跳过前端技能。
+- 已确认的入口自检、模型切换或交付验证可用[开发自检与评测](.agents/skills/agno-selfcheck/SKILL.md)，在仓库根目录按影响选择离线组。
 
 使用开发技能时遵守本项目的方案确认、测试隔离与发布授权规则。Agno 运行时技能单独放在 [backend/app/skills/](backend/app/skills/)，由组件显式绑定。
 

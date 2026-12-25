@@ -49,7 +49,7 @@ git diff --cached --stat
 
 </details>
 
-使用 Codex 开发时，打开 `git rev-parse --show-toplevel` 输出的项目根目录，新建会话并[核对三个开发技能](#开发助手技能)。
+使用 Codex 开发时，打开 `git rev-parse --show-toplevel` 输出的项目根目录，新建会话并[核对四个开发技能](#开发助手技能)。
 
 ### Docker 快速启动
 
@@ -117,9 +117,9 @@ agnoTemp/
 │   │   ├── agents/      单 Agent 工厂与执行
 │   │   ├── teams/       多 Agent 协作
 │   │   ├── workflows/   步骤与组合编排
-│   │   ├── tools/       显式绑定的工具
+│   │   ├── tools/       显式绑定的工具、按需历史与分页
 │   │   ├── skills/      Agno 运行时只读技能
-│   │   ├── harness/     执行时限、输出校验与运行统计
+│   │   ├── harness/     执行时限、共享预算、输出校验与运行统计
 │   │   ├── api/         HTTP、鉴权、运行控制、AG-UI 与步骤事件
 │   │   ├── models/      本地、Azure、OpenAI 兼容适配与调用统计
 │   │   ├── core/        请求契约、配置读取、日志与本机追踪
@@ -156,19 +156,20 @@ agnoTemp/
 
 ### 开发助手技能
 
-项目根目录同时包含 [AGENTS.md](AGENTS.md#按任务读取开发技能)、[`.agents/skills/`](.agents/skills/)、`backend/` 和 `frontend/`。未建库时单独打开前后端子目录，可能缺少根目录规范和技能。请在根目录新建会话，打开技能列表（Codex CLI 可输入 `/skills` 或 `$`），核对以下三项。
+项目根目录同时包含 [AGENTS.md](AGENTS.md#按任务读取开发技能)、[`.agents/skills/`](.agents/skills/)、`backend/` 和 `frontend/`。未建库时单独打开前后端子目录，可能缺少根目录规范和技能。请在根目录新建会话，打开技能列表（Codex CLI 可输入 `/skills` 或 `$`），核对以下四项。
 
 | 技能 | 使用时机 |
 | --- | --- |
 | [agno-architecture](.agents/skills/agno-architecture/SKILL.md) | 分析 PRD，提出方案、验收标准和成本风险，等待用户确认 |
 | [agno-entry-development](.agents/skills/agno-entry-development/SKILL.md) | 确认后接入 Agent、Team 或 Workflow，联调并验证最终效果 |
 | [agno-frontend-design](.agents/skills/agno-frontend-design/SKILL.md) | 确认后设计 React 与 Ant Design 6 页面，按契约展示运行与交付状态 |
+| [agno-selfcheck](.agents/skills/agno-selfcheck/SKILL.md) | 选择[离线自检组](tests/README.md#开发自检)，验证协议、工具与最终交付 |
 
 首次练习在临时副本中核对[技能识别](documents/Agent开发操作手册.md#验证-codex-项目技能)，再直接提交 PRD，省略技能名。按[选型确认](documents/Agent开发操作手册.md#先确认架构)检查实际读取记录。只补充需求时继续分析，用户明确确认后再按范围开发。
 
 只读阶段无需安装依赖。已备好工具时可用 Python 3.13 执行 `python -B scripts/check_env.py`。确认后完成[环境准备](documents/Agent开发操作手册.md#准备开发环境)和[空项目验证](documents/Agent开发操作手册.md#验证空项目)，再接入首个入口。
 
-服务端另行[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。
+服务端另行[绑定运行时技能](documents/Agent开发操作手册.md#按需接入工具与技能)。可按业务启用[按需上下文](backend/README.md#按需上下文)和[整次运行预算](backend/README.md#整次运行预算)，均默认关闭。`task-context` 与 `bounded-investigation` 为可独立选用的本地指引，权限、隔离和额度由代码执行。未接入远程 SkillHub。
 
 ### 测试隔离和越界确认
 

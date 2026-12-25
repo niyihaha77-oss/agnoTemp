@@ -15,6 +15,7 @@ CHECKS = {
         f"{TEMPLATE}.test_service_setup_survives_edited_heading_and_folding",
     ),
     "platform": (
+        "tests.scaffold.test_selfcheck",
         "tests.evals.test_evaluation",
         "tests.scaffold.test_delivery.DeploymentFailureTest",
         "tests.scaffold.test_environment.EnvironmentTest",
