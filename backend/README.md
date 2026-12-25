@@ -122,6 +122,32 @@ Azure 适配器保留严格对象结构，将长度、数值范围、正则等�
 
 OpenAI 兼容模式通过 Agno `OpenAILike` 调用 `POST /chat/completions`，使用 Bearer 鉴权和 `response_format.type=json_object`。Agno 在系统消息中添加输出字段说明。普通响应和流式最终结果均由 Pydantic 校验。配置与调试见[接入步骤](../documents/Agent开发操作手册.md#接入-openai-兼容接口)。
 
+## 按需上下文
+
+默认不保存历史也不注册分页工具。按需给 `build_structured_agent` 传入 `tools=(lookup, recall_history)`、`paged_context=True` 和 `skill_names=("task-context",)`。只要分页时省去 `recall_history`。运行时 [Skill](app/skills/task-context/SKILL.md) 提供取证指引，实际隔离和压缩由[工具适配器](app/tools/context.py)执行。离线模型需自行决定何时调用工具，见[多轮用例](tests/test_task_context.py)。
+
+```python
+from agno.agent import Agent
+from app.tools.context import BriefHistory, recall_history, summarize_rows
+
+history = BriefHistory(("status", "alarm"), ttl_seconds=900)
+
+async def lookup(agent: Agent) -> str:
+    """读取当前授权范围内的报警摘要。"""
+    rows = await authorized_rows()  # 业务侧查权限并过滤
+    return await summarize_rows(agent, rows, fields=("code", "level"),
+                                key_facts={"urgent": sum(r["level"] == 1 for r in rows)})
+
+# 业务服务在验证用户、租户和会话归属后包围完整执行，流式时在范围内消费完。
+with history.bind(principal=trusted_subject, session=owned_session, component=reader.id):
+    response = await reader.arun(question)
+    history.remember("维修进度", verified_record)  # 独立核实后更新，不自动存模型输出
+```
+
+每次运行最多 4 份结果、每份 1000 行，每页 5 行，仅创建查询的 Agent 实例可读。Agno 在后续轮次压缩旧页，保留业务摘要和最近一批分页。只投影允许交给模型的短标量，最多 12 列，每值 256 字符。业务端必须自行筛掉敏感列、检查关键事实并限制最终可返回字段，原始查询及授权凭据不得传给模型。此能力不改变普通工具的返回值。
+
+跨请求按主体、会话、组件和精确主题取最近一份核实摘要，默认进程内最多 128 份，过期后读写时清理。不要从请求自报的 biz_id、threadId 直接绑定身份。无绑定、主题缺失、过期、超量或句柄不可读时返回 available=false，要求补充或重新授权查询。非法投影拒绝处理。重启不恢复，日志和追踪不作为记忆。撤销时停止绑定，去掉上述工具、选项与技能并重启。显式点名但缺少技能文件会阻止装配。
+
 ## 运行日志
 
 通过 `python -m app.main` 启动时，`service.listening` 表示监听地址已绑定，`service.ready` 表示应用初始化完成。端口冲突会记录 `PORT_IN_USE` 并退出。外部 ASGI 启动器自行管理监听，联调或部署时仍应通过 `/api/health` 检查可用性。

@@ -40,6 +40,7 @@ def milliseconds(seconds: float | None) -> float | None:
 @dataclass
 class RunStats:
     identity: dict
+    pages: dict = field(default_factory=dict, repr=False)
     tool_workers: set[asyncio.Task] = field(default_factory=set)
     errors: dict[str, str] = field(default_factory=dict)
     usage: dict[str, tuple[int, int]] = field(default_factory=dict)
@@ -296,6 +297,7 @@ async def observe_run(component, kwargs):
             fields.update(error_code="RUN_TIMEOUT", budget_ms=round(budget * 1000))
         if outcome != "success":
             await stats.cancel_pending()
+        stats.pages.clear()
         # 2.5.5 的 Workflow 中断会跳过清理。最后一段交付时也可能收到迟到的取消。
         if (isinstance(component, Workflow) and outcome != "success") or (
             context and context.run and context.run.cancelling
