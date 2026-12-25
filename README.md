@@ -187,10 +187,12 @@ agnoTemp/
 | 启动方式 | 服务参数、Azure 配置与 `AGENT_API_KEY` | OpenAI 兼容模型 | 访问端口 |
 | --- | --- | --- | --- |
 | 本机 Python | 读取 `backend/app/config/<环境>.env`，启动进程的同名变量优先 | 自动读取同目录的 `<环境>.openai.local.yml` | `AGENT_PORT`，默认 7777 |
-| [Docker Compose](compose.yaml) | `env_file` 读取同一份环境文件。宿主终端的模型参数和令牌不会自动传入容器 | 追加 [compose.openai.yaml](deploy/compose.openai.yaml) 只读挂载 | `AGENT_HTTP_PORT`，默认 7777 |
+| [Docker Compose](compose.yaml) | `env_file` 读取同一份环境文件，注意下方的变量替换规则 | 追加 [compose.openai.yaml](deploy/compose.openai.yaml) 只读挂载 | `AGENT_HTTP_PORT`，默认 7777 |
 | 直接运行镜像 | 用 `--env-file` 指定文件，另用 `--env SPRING_PROFILES_ACTIVE=环境名` 选择环境。入口脚本固定内部监听 | 通过 `--mount` 只读挂载到 `/app/app/config/<环境>.openai.local.yml` | `-p 127.0.0.1:宿主端口:80` |
 
 Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTIVE` 和 `AGENT_HTTP_PORT`。首次启动可省略这些设置。服务参数写入上表的环境文件，修改后重建容器。运行命令见[部署手册](documents/Agent开发操作手册.md#生产配置与离线交付)。
+
+共用环境文件时，请给服务参数显式赋值。Compose 遇到单独一行 `AGENT_API_KEY` 或 `AGENT_API_KEY=${AGENT_API_KEY}` 时可能取到宿主值，本机 Python 不展开变量。开发环境确实要留空时写 `AGENT_API_KEY=`。跨启动方式复用的服务令牌建议使用随机十六进制字符串，避免 `$` 触发替换。启动后核对 `/api/health` 的 `auth_required`。
 
 ### 后端加载顺序
 

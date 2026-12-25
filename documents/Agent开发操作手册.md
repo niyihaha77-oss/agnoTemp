@@ -1033,7 +1033,7 @@ docker compose -p agent-check ps -a
 
 **配置来源**
 
-本机可用进程变量覆盖服务配置。Compose 的 `env_file` 只读取 `backend/app/config/<环境>.env`，宿主终端的 `MODEL_*`、`AZURE_OPENAI_*` 和 `AGENT_API_KEY` 不会自动传入。根目录 `.env` 用于编排变量替换。兼容模型密钥始终保存在单独的私有 YAML 中。参见 [Compose 环境文件](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)和 [docker run 参数](https://docs.docker.com/reference/cli/docker/container/run/#env)。
+本机可用进程变量覆盖服务配置。Compose 的 `env_file` 读取 `backend/app/config/<环境>.env`。请显式填写 `KEY=VALUE`，避免裸键或变量引用引入宿主环境中的模型参数和令牌，详见[启动方式与配置来源](../README.md#启动方式与配置来源)。根目录 `.env` 用于编排变量替换。兼容模型密钥始终保存在单独的私有 YAML 中。参见 [Compose 环境文件](https://docs.docker.com/compose/how-tos/environment-variables/set-environment-variables/)和 [docker run 参数](https://docs.docker.com/reference/cli/docker/container/run/#env)。
 
 先按下文打包或 `docker load` 导入 `agno-starter:latest`。仅执行 `docker compose -p agent-check up --build` 时使用的是 Compose 项目标签，需要先确认实际镜像名。已有对应标签且已准备 `backend/app/config/dev.env` 时，可从根目录直接运行。容器入口固定后端监听 `127.0.0.1:7777`，可共用带本机端口的环境文件。用 `-p` 调整宿主端口，使用未占用的容器名。
 

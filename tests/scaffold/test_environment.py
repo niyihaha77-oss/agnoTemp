@@ -280,6 +280,8 @@ class ComposeProfileTest(unittest.TestCase):
             self.assertNotIn("AGENT_PORT", service["environment"])
             self.assertEqual(str(service["ports"][0]["published"]), "18778")
             self.assertEqual(service["ports"][0]["target"], 80)
+            (folder / "test.env").write_text("AGENT_API_KEY=\n", encoding="utf-8")
+            self.assertEqual(self.service(tmp, host)["environment"]["AGENT_API_KEY"], "")
             (folder / "test.env").write_text(
                 "MODEL_PROVIDER=local\nAGENT_API_KEY=file-only\nAGENT_PORT=7778\n",
                 encoding="utf-8",

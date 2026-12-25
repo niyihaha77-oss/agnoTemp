@@ -8,7 +8,7 @@ services:
         max-file: "3"
     ports:
       - "127.0.0.1:${AGENT_HTTP_PORT:-7777}:80"
-    # 模型参数和服务令牌由选定的文件提供，不自动转发宿主终端的同名变量。
+    # 在选定文件中显式赋值。裸键和变量引用可能引入宿主终端的模型参数或令牌。
     # OpenAI 兼容接口另加 -f deploy/compose.openai.yaml 只读挂载私有模型文件。
     env_file:
       - path: ./backend/app/config/${SPRING_PROFILES_ACTIVE-dev}.env
