@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from dotenv import dotenv_values
+from dotenv.parser import parse_stream
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_validator
 
 from .profile import select_profile
@@ -155,6 +155,22 @@ def trace_path(app_dir: Path, profile: str) -> Path:
     return app_dir.resolve().parent / "logs" / "traces" / f"{profile}.db"
 
 
+def _env_file(path: Path) -> dict[str, str]:
+    # dotenv_values 会跳过语法错误，可能让配置了令牌的服务在无鉴权状态下启动。
+    # 直接读取解析结果，保留原有的引号、注释和不展开变量的语义。
+    values = {}
+    with path.open(encoding="utf-8-sig") as stream:
+        for item in parse_stream(stream):
+            if item.error or (item.key is not None and item.value is None):
+                raise ValueError(f"{path.name} 第 {item.original.line} 行附近应使用 KEY=VALUE")
+            if item.key is not None:
+                values[item.key] = item.value
+    unknown = set(values) - _OVERRIDES.keys()
+    if unknown:
+        raise ValueError(f"{path.name} 存在未知配置项 {sorted(unknown)}")
+    return values
+
+
 def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = None) -> Settings:
     env = os.environ if environ is None else environ
     profile = select_profile(env)
@@ -167,13 +183,7 @@ def load_settings(app_dir: Path = APP_DIR, environ: Mapping[str, str] | None = N
         data.update(config)
 
     env_file = app_dir / "config" / f"{profile}.env"
-    if env_file.is_file():
-        values = dotenv_values(env_file, interpolate=False, encoding="utf-8-sig")
-        unknown = set(values) - _OVERRIDES.keys()
-        if unknown:
-            raise ValueError(f"{env_file.name} 存在未知配置项 {sorted(unknown)}")
-    else:
-        values = {}
+    values = _env_file(env_file) if env_file.is_file() else {}
     for key, field in _OVERRIDES.items():
         value = env.get(key, values.get(key))
         if value is not None and value.strip():

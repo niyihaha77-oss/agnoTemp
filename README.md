@@ -204,6 +204,8 @@ Compose 从宿主终端或项目根目录的 `.env` 解析 `SPRING_PROFILES_ACTI
 
 各环境的 `.env.example` 将 `MODEL_PROVIDER` 保持为注释。沿用 YAML 默认模型时无需设置该项。
 
+本机 Python 启动时会检查当前环境的 `.env`。每项写成 `KEY=VALUE`，可像样例一样用 `KEY=` 留空。只写键名、引号未闭合等语法错误会阻止启动。遇到 `INITIALIZATION_FAILED` 时，先核对所选环境文件的格式与必填项。Compose 和直接运行镜像时，环境文件由各自的启动工具解析。
+
 | 环境 | 默认模型 | 文件与行为 |
 | --- | --- | --- |
 | `dev` | `local` | [开发样例](backend/app/config/dev.env.example)，可直接启动 |

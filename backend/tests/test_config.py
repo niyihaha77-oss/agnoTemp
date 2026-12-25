@@ -122,6 +122,37 @@ def test_invalid_file_and_missing_file(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "statement",
+    ['AGENT_API_KEY="synthetic-secret', "AGENT_API_KEY", "AGENT_PORT: 9010"],
+)
+def test_broken_env_statement_prevents_startup(tmp_path, statement, caplog):
+    copytree(APP_DIR / "resources", tmp_path / "resources")
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/dev.env").write_text(
+        f"AGENT_LOG_LEVEL=INFO\n{statement}\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=r"dev\.env") as error:
+        load_settings(tmp_path, {})
+    assert "synthetic-secret" not in str(error.value) + caplog.text
+    assert load_settings(tmp_path, {"SPRING_PROFILES_ACTIVE": "test"}).profile == "test"
+
+
+def test_env_supports_example_blanks_quotes_and_literal_values(tmp_path):
+    copytree(APP_DIR / "resources", tmp_path / "resources")
+    (tmp_path / "config").mkdir()
+    path = tmp_path / "config/dev.env"
+    path.write_bytes((APP_DIR / "config/dev.env.example").read_bytes())
+    assert load_settings(tmp_path, {}).api_key is None
+    path.write_text(
+        "# local\n\nexport AGENT_PORT=\"8010\" # port\nAGENT_API_KEY='${LITERAL}#value'\n",
+        encoding="utf-8-sig",
+    )
+    settings = load_settings(tmp_path, {})
+    assert settings.port == 8010
+    assert settings.api_key.get_secret_value() == "${LITERAL}#value"
+
+
+@pytest.mark.parametrize(
     ("env", "message"),
     [
         ({"AGENT_PORT": "65536"}, "port"),
